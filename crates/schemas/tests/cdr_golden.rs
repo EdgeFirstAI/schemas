@@ -21,7 +21,9 @@ use std::path::PathBuf;
 
 use edgefirst_schemas::builtin_interfaces::{Duration, Time};
 use edgefirst_schemas::cdr::{decode_fixed, encode_fixed};
-use edgefirst_schemas::edgefirst_msgs::{self, model_info, Date, DetectBoxView, MaskView};
+use edgefirst_schemas::edgefirst_msgs::{
+    self, costmap_status, model_info, planner_status, Date, DetectBoxView, MaskView,
+};
 use edgefirst_schemas::foxglove_msgs::{
     self, FoxgloveCircleAnnotations, FoxgloveColor, FoxglovePoint2, FoxglovePointAnnotationView,
     FoxgloveTextAnnotationView,
@@ -2674,6 +2676,117 @@ fn golden_edgefirst_msgs_vibration() {
     assert_eq!(built.to_cdr(), golden);
 }
 
+// ── edgefirst_msgs/CostmapStatus ────────────────────────────────────────
+
+const RESET_STAMP: Time = Time {
+    sec: 1234567000,
+    nanosec: 500,
+};
+
+#[test]
+fn golden_edgefirst_msgs_costmap_status() {
+    let golden = read_golden("edgefirst_msgs", "CostmapStatus");
+    let view = edgefirst_msgs::CostmapStatus::from_cdr(&golden[..]).unwrap();
+    assert_eq!(view.stamp(), STAMP);
+    assert_eq!(view.frame_id(), FRAME_ID);
+    assert_eq!(view.reset_stamp(), RESET_STAMP);
+    assert_eq!(view.scans_processed(), 1200);
+    assert_eq!(view.scans_skipped(), 7);
+    assert_eq!(view.scans_dropped(), 3);
+    assert_eq!(view.class_misses(), 11);
+    assert_eq!(view.conflicts(), 42);
+    assert_eq!(
+        view.flags(),
+        costmap_status::FLAG_POSE_EXTRAPOLATED | costmap_status::FLAG_CLASS_MISS
+    );
+    assert_eq!(view.trusted_range(), 5.5);
+    assert_eq!(view.pose_source(), costmap_status::POSE_SOURCE_STATIC);
+    assert_eq!(view.source_mode(), costmap_status::SOURCE_LIDAR_CAMERA);
+    assert_eq!(view.lidar_health(), costmap_status::HEALTH_OK);
+    assert_eq!(view.camera_health(), costmap_status::HEALTH_STALE);
+    assert_eq!(view.imu_health(), costmap_status::HEALTH_MISSING);
+    let built = edgefirst_msgs::CostmapStatus::builder()
+        .stamp(STAMP)
+        .frame_id(FRAME_ID)
+        .reset_stamp(RESET_STAMP)
+        .scans_processed(1200)
+        .scans_skipped(7)
+        .scans_dropped(3)
+        .class_misses(11)
+        .conflicts(42)
+        .flags(costmap_status::FLAG_POSE_EXTRAPOLATED | costmap_status::FLAG_CLASS_MISS)
+        .trusted_range(5.5)
+        .pose_source(costmap_status::POSE_SOURCE_STATIC)
+        .source_mode(costmap_status::SOURCE_LIDAR_CAMERA)
+        .lidar_health(costmap_status::HEALTH_OK)
+        .camera_health(costmap_status::HEALTH_STALE)
+        .imu_health(costmap_status::HEALTH_MISSING)
+        .build()
+        .unwrap();
+    assert_eq!(built.to_cdr(), golden);
+}
+
+#[test]
+fn costmap_status_rejects_truncated_buffer() {
+    let golden = read_golden("edgefirst_msgs", "CostmapStatus");
+    for len in 0..golden.len() {
+        assert!(
+            edgefirst_msgs::CostmapStatus::from_cdr(&golden[..len]).is_err(),
+            "accepted {len} of {} bytes",
+            golden.len()
+        );
+    }
+}
+
+// ── edgefirst_msgs/PlannerStatus ────────────────────────────────────────
+
+#[test]
+fn golden_edgefirst_msgs_planner_status() {
+    let golden = read_golden("edgefirst_msgs", "PlannerStatus");
+    let view = edgefirst_msgs::PlannerStatus::from_cdr(&golden[..]).unwrap();
+    assert_eq!(view.stamp(), STAMP);
+    assert_eq!(view.frame_id(), FRAME_ID);
+    assert_eq!(view.reset_stamp(), RESET_STAMP);
+    assert_eq!(view.plans(), 345);
+    assert_eq!(view.failed_checks(), 12);
+    assert_eq!(view.inputs_skipped(), 4);
+    assert_eq!(view.known_free_length(), 3.25);
+    assert_eq!(view.speed_limit(), 0.75);
+    assert_eq!(view.time_to_collision(), 2.5);
+    assert_eq!(view.state(), planner_status::STATE_REPLANNING);
+    assert_eq!(
+        view.speed_limit_term(),
+        planner_status::TERM_TIME_TO_COLLISION
+    );
+    let built = edgefirst_msgs::PlannerStatus::builder()
+        .stamp(STAMP)
+        .frame_id(FRAME_ID)
+        .reset_stamp(RESET_STAMP)
+        .plans(345)
+        .failed_checks(12)
+        .inputs_skipped(4)
+        .known_free_length(3.25)
+        .speed_limit(0.75)
+        .time_to_collision(2.5)
+        .state(planner_status::STATE_REPLANNING)
+        .speed_limit_term(planner_status::TERM_TIME_TO_COLLISION)
+        .build()
+        .unwrap();
+    assert_eq!(built.to_cdr(), golden);
+}
+
+#[test]
+fn planner_status_rejects_truncated_buffer() {
+    let golden = read_golden("edgefirst_msgs", "PlannerStatus");
+    for len in 0..golden.len() {
+        assert!(
+            edgefirst_msgs::PlannerStatus::from_cdr(&golden[..len]).is_err(),
+            "accepted {len} of {} bytes",
+            golden.len()
+        );
+    }
+}
+
 // ── EDGEAI-1243 alignment regression prevention ────────────────────────
 // Every Header-prefixed buffer-backed type MUST read back the values it
 // encoded for every `frame_id` length. Sweeping 0..=16 covers every
@@ -2876,6 +2989,86 @@ fn frame_id_alignment_sweep_vibration() {
         assert_eq!(view.band_upper_hz(), 1000.0, "band_upper at len={len}");
         assert_eq!(view.vibration(), vib, "vibration at len={len}");
         assert_eq!(view.clipping(), vec![1, 2, 3], "clipping at len={len}");
+    }
+}
+
+#[test]
+fn frame_id_alignment_sweep_costmap_status() {
+    for len in 0..=16_usize {
+        let fid: String = "c".repeat(len);
+        let built = edgefirst_msgs::CostmapStatus::builder()
+            .stamp(STAMP)
+            .frame_id(&fid)
+            .reset_stamp(RESET_STAMP)
+            .scans_processed(10)
+            .conflicts(5)
+            .flags(costmap_status::FLAG_SINGLE_SCAN)
+            .trusted_range(4.0)
+            .pose_source(costmap_status::POSE_SOURCE_NONE)
+            .imu_health(costmap_status::HEALTH_OK)
+            .build()
+            .unwrap();
+        let bytes = built.to_cdr();
+        let view = edgefirst_msgs::CostmapStatus::from_cdr(&bytes[..]).unwrap();
+        assert_eq!(view.frame_id(), fid, "frame_id at len={len}");
+        assert_eq!(view.reset_stamp(), RESET_STAMP, "reset_stamp at len={len}");
+        assert_eq!(view.scans_processed(), 10, "scans_processed at len={len}");
+        assert_eq!(view.conflicts(), 5, "conflicts at len={len}");
+        assert_eq!(
+            view.flags(),
+            costmap_status::FLAG_SINGLE_SCAN,
+            "flags at len={len}"
+        );
+        assert_eq!(view.trusted_range(), 4.0, "trusted_range at len={len}");
+        assert_eq!(
+            view.pose_source(),
+            costmap_status::POSE_SOURCE_NONE,
+            "pose_source at len={len}"
+        );
+        assert_eq!(
+            view.imu_health(),
+            costmap_status::HEALTH_OK,
+            "imu_health at len={len}"
+        );
+    }
+}
+
+#[test]
+fn frame_id_alignment_sweep_planner_status() {
+    for len in 0..=16_usize {
+        let fid: String = "p".repeat(len);
+        let built = edgefirst_msgs::PlannerStatus::builder()
+            .stamp(STAMP)
+            .frame_id(&fid)
+            .reset_stamp(RESET_STAMP)
+            .plans(9)
+            .known_free_length(1.5)
+            .time_to_collision(0.25)
+            .state(planner_status::STATE_NO_PATH)
+            .speed_limit_term(planner_status::TERM_CURVATURE)
+            .build()
+            .unwrap();
+        let bytes = built.to_cdr();
+        let view = edgefirst_msgs::PlannerStatus::from_cdr(&bytes[..]).unwrap();
+        assert_eq!(view.frame_id(), fid, "frame_id at len={len}");
+        assert_eq!(view.reset_stamp(), RESET_STAMP, "reset_stamp at len={len}");
+        assert_eq!(view.plans(), 9, "plans at len={len}");
+        assert_eq!(
+            view.known_free_length(),
+            1.5,
+            "known_free_length at len={len}"
+        );
+        assert_eq!(view.time_to_collision(), 0.25, "ttc at len={len}");
+        assert_eq!(
+            view.state(),
+            planner_status::STATE_NO_PATH,
+            "state at len={len}"
+        );
+        assert_eq!(
+            view.speed_limit_term(),
+            planner_status::TERM_CURVATURE,
+            "speed_limit_term at len={len}"
+        );
     }
 }
 

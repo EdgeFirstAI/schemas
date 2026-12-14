@@ -15,6 +15,7 @@ from .geometry_msgs import Vector3
 __all__ = [
     "Box",
     "CameraFrame",
+    "CostmapStatus",
     "Date",
     "Detect",
     "DetectBox",
@@ -23,6 +24,7 @@ __all__ = [
     "MaskBox",
     "Model",
     "ModelInfo",
+    "PlannerStatus",
     "RadarCube",
     "RadarInfo",
     "Tensor",
@@ -568,6 +570,175 @@ class Vibration:
     def to_bytes(self) -> bytes: ...
     @classmethod
     def from_cdr(cls, buf: BufferLike) -> Vibration: ...
+
+
+class CostmapStatus:
+    """``edgefirst_msgs.CostmapStatus`` — counters and state published by the
+    costmap service with each grid.
+
+    **Experimental:** draft schema for testing the navigation prototype;
+    fields, constants and the CDR layout are likely to change, including
+    breaking changes, until the schema is finalized.
+
+    ``stamp`` is the stamp of the source scan. Counters count from
+    ``reset_stamp``. Unknown scalars are NaN; unknown enums are 0.
+    ``flags`` is a bitmask of the ``FLAG_*`` class attributes;
+    ``pose_source``, ``source_mode`` and the ``*_health`` fields take the
+    ``POSE_SOURCE_*``, ``SOURCE_*`` and ``HEALTH_*`` class attributes.
+    ``trusted_range`` is in metres.
+    """
+
+    FLAG_POSE_EXTRAPOLATED: ClassVar[int]
+    FLAG_SINGLE_SCAN: ClassVar[int]
+    FLAG_CLASS_MISS: ClassVar[int]
+    POSE_SOURCE_UNKNOWN: ClassVar[int]
+    POSE_SOURCE_ODOMETRY: ClassVar[int]
+    POSE_SOURCE_EXTERNAL: ClassVar[int]
+    POSE_SOURCE_STATIC: ClassVar[int]
+    POSE_SOURCE_NONE: ClassVar[int]
+    SOURCE_UNKNOWN: ClassVar[int]
+    SOURCE_LIDAR_CAMERA: ClassVar[int]
+    SOURCE_LIDAR: ClassVar[int]
+    SOURCE_CAMERA: ClassVar[int]
+    SOURCE_NONE: ClassVar[int]
+    HEALTH_UNKNOWN: ClassVar[int]
+    HEALTH_OK: ClassVar[int]
+    HEALTH_STALE: ClassVar[int]
+    HEALTH_MISSING: ClassVar[int]
+
+    def __init__(
+        self,
+        header: Header,
+        reset_stamp: Optional[Time] = None,
+        scans_processed: int = 0,
+        scans_skipped: int = 0,
+        scans_dropped: int = 0,
+        class_misses: int = 0,
+        conflicts: int = 0,
+        flags: int = 0,
+        trusted_range: float = ...,
+        pose_source: int = 0,
+        source_mode: int = 0,
+        lidar_health: int = 0,
+        camera_health: int = 0,
+        imu_health: int = 0,
+    ) -> None:
+        """``reset_stamp`` defaults to ``Time(0, 0)``; ``trusted_range``
+        defaults to NaN.
+        """
+
+    @property
+    def stamp(self) -> Time: ...
+    @property
+    def frame_id(self) -> str: ...
+    @property
+    def reset_stamp(self) -> Time: ...
+    @property
+    def scans_processed(self) -> int: ...
+    @property
+    def scans_skipped(self) -> int: ...
+    @property
+    def scans_dropped(self) -> int: ...
+    @property
+    def class_misses(self) -> int: ...
+    @property
+    def conflicts(self) -> int: ...
+    @property
+    def flags(self) -> int: ...
+    @property
+    def trusted_range(self) -> float: ...
+    @property
+    def pose_source(self) -> int: ...
+    @property
+    def source_mode(self) -> int: ...
+    @property
+    def lidar_health(self) -> int: ...
+    @property
+    def camera_health(self) -> int: ...
+    @property
+    def imu_health(self) -> int: ...
+    @property
+    def cdr_size(self) -> int: ...
+
+    def to_bytes(self) -> bytes: ...
+    @classmethod
+    def from_cdr(cls, buf: BufferLike) -> CostmapStatus: ...
+
+
+class PlannerStatus:
+    """``edgefirst_msgs.PlannerStatus`` — counters and state published by the
+    planner service each planning cycle.
+
+    **Experimental:** draft schema for testing the navigation prototype;
+    fields, constants and the CDR layout are likely to change, including
+    breaking changes, until the schema is finalized.
+
+    ``stamp`` is the stamp of the scan behind the grid the plan was last
+    checked against. Counters count from ``reset_stamp``. Unknown scalars
+    are NaN; unknown enums are 0. ``state`` takes the ``STATE_*`` class
+    attributes and ``speed_limit_term`` the ``TERM_*`` class attributes.
+    ``known_free_length`` is in metres, ``speed_limit`` in m/s and
+    ``time_to_collision`` in seconds.
+    """
+
+    STATE_UNKNOWN: ClassVar[int]
+    STATE_NO_GOAL: ClassVar[int]
+    STATE_PLANNING: ClassVar[int]
+    STATE_FOLLOWING: ClassVar[int]
+    STATE_REPLANNING: ClassVar[int]
+    STATE_NO_PATH: ClassVar[int]
+    STATE_GOAL_BLOCKED: ClassVar[int]
+    TERM_NONE: ClassVar[int]
+    TERM_STOPPING_DISTANCE: ClassVar[int]
+    TERM_TIME_TO_COLLISION: ClassVar[int]
+    TERM_CLEARANCE: ClassVar[int]
+    TERM_CURVATURE: ClassVar[int]
+
+    def __init__(
+        self,
+        header: Header,
+        reset_stamp: Optional[Time] = None,
+        plans: int = 0,
+        failed_checks: int = 0,
+        inputs_skipped: int = 0,
+        known_free_length: float = ...,
+        speed_limit: float = ...,
+        time_to_collision: float = ...,
+        state: int = 0,
+        speed_limit_term: int = 0,
+    ) -> None:
+        """``reset_stamp`` defaults to ``Time(0, 0)``; ``known_free_length``,
+        ``speed_limit`` and ``time_to_collision`` default to NaN.
+        """
+
+    @property
+    def stamp(self) -> Time: ...
+    @property
+    def frame_id(self) -> str: ...
+    @property
+    def reset_stamp(self) -> Time: ...
+    @property
+    def plans(self) -> int: ...
+    @property
+    def failed_checks(self) -> int: ...
+    @property
+    def inputs_skipped(self) -> int: ...
+    @property
+    def known_free_length(self) -> float: ...
+    @property
+    def speed_limit(self) -> float: ...
+    @property
+    def time_to_collision(self) -> float: ...
+    @property
+    def state(self) -> int: ...
+    @property
+    def speed_limit_term(self) -> int: ...
+    @property
+    def cdr_size(self) -> int: ...
+
+    def to_bytes(self) -> bytes: ...
+    @classmethod
+    def from_cdr(cls, buf: BufferLike) -> PlannerStatus: ...
 
 
 class TensorPlane:

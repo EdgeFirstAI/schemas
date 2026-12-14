@@ -5054,6 +5054,14 @@ impl_as_cdr!(nav_msgs_grid_cells_as_cdr, nav_msgs_grid_cells_t);
 impl_as_cdr!(nav_msgs_occupancy_grid_as_cdr, nav_msgs_occupancy_grid_t);
 impl_as_cdr!(nav_msgs_path_as_cdr, nav_msgs_path_t);
 impl_as_cdr!(edgefirst_msgs_vibration_as_cdr, edgefirst_msgs_vibration_t);
+impl_as_cdr!(
+    edgefirst_msgs_costmap_status_as_cdr,
+    edgefirst_msgs_costmap_status_t
+);
+impl_as_cdr!(
+    edgefirst_msgs_planner_status_as_cdr,
+    edgefirst_msgs_planner_status_t
+);
 impl_as_cdr!(mavros_msgs_altitude_as_cdr, mavros_msgs_altitude_t);
 impl_as_cdr!(mavros_msgs_vfrhud_as_cdr, mavros_msgs_vfrhud_t);
 impl_as_cdr!(
@@ -7272,6 +7280,367 @@ pub extern "C" fn edgefirst_msgs_vibration_get_clipping(
     }
     let msg = unsafe { &(*view).0 };
     copy_le_u32_seq(msg.as_cdr(), msg.clipping_seq_offset(), out, cap)
+}
+
+// =============================================================================
+// CostmapStatus (buffer-backed)
+// =============================================================================
+
+pub struct edgefirst_msgs_costmap_status_t(edgefirst_msgs::CostmapStatus<&'static [u8]>);
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_from_cdr(
+    data: *const u8,
+    len: usize,
+) -> *mut edgefirst_msgs_costmap_status_t {
+    check_null_ret_null!(data);
+    let slice = unsafe { slice::from_raw_parts(data, len) };
+    match edgefirst_msgs::CostmapStatus::from_cdr(unsafe { erase_lifetime(slice) }) {
+        Ok(v) => Box::into_raw(Box::new(edgefirst_msgs_costmap_status_t(v))),
+        Err(_) => {
+            set_errno(EBADMSG);
+            ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_free(view: *mut edgefirst_msgs_costmap_status_t) {
+    if !view.is_null() {
+        unsafe {
+            drop(Box::from_raw(view));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_stamp_sec(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> i32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.stamp().sec }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_stamp_nanosec(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.stamp().nanosec }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_frame_id(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> *const c_char {
+    if view.is_null() {
+        return ptr::null();
+    }
+    str_as_c(unsafe { (*view).0.frame_id() })
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_reset_stamp_sec(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> i32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.reset_stamp().sec }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_reset_stamp_nanosec(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.reset_stamp().nanosec }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_scans_processed(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.scans_processed() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_scans_skipped(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.scans_skipped() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_scans_dropped(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.scans_dropped() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_class_misses(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.class_misses() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_conflicts(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.conflicts() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_flags(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.flags() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_trusted_range(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> f32 {
+    if view.is_null() {
+        return 0.0;
+    }
+    unsafe { (*view).0.trusted_range() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_pose_source(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> u8 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.pose_source() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_source_mode(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> u8 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.source_mode() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_lidar_health(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> u8 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.lidar_health() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_camera_health(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> u8 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.camera_health() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_imu_health(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> u8 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.imu_health() }
+}
+// =============================================================================
+// PlannerStatus (buffer-backed)
+// =============================================================================
+
+pub struct edgefirst_msgs_planner_status_t(edgefirst_msgs::PlannerStatus<&'static [u8]>);
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_from_cdr(
+    data: *const u8,
+    len: usize,
+) -> *mut edgefirst_msgs_planner_status_t {
+    check_null_ret_null!(data);
+    let slice = unsafe { slice::from_raw_parts(data, len) };
+    match edgefirst_msgs::PlannerStatus::from_cdr(unsafe { erase_lifetime(slice) }) {
+        Ok(v) => Box::into_raw(Box::new(edgefirst_msgs_planner_status_t(v))),
+        Err(_) => {
+            set_errno(EBADMSG);
+            ptr::null_mut()
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_free(view: *mut edgefirst_msgs_planner_status_t) {
+    if !view.is_null() {
+        unsafe {
+            drop(Box::from_raw(view));
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_stamp_sec(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> i32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.stamp().sec }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_stamp_nanosec(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.stamp().nanosec }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_frame_id(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> *const c_char {
+    if view.is_null() {
+        return ptr::null();
+    }
+    str_as_c(unsafe { (*view).0.frame_id() })
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_reset_stamp_sec(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> i32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.reset_stamp().sec }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_reset_stamp_nanosec(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.reset_stamp().nanosec }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_plans(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.plans() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_failed_checks(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.failed_checks() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_inputs_skipped(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.inputs_skipped() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_known_free_length(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> f32 {
+    if view.is_null() {
+        return 0.0;
+    }
+    unsafe { (*view).0.known_free_length() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_speed_limit(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> f32 {
+    if view.is_null() {
+        return 0.0;
+    }
+    unsafe { (*view).0.speed_limit() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_time_to_collision(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> f32 {
+    if view.is_null() {
+        return 0.0;
+    }
+    unsafe { (*view).0.time_to_collision() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_state(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> u8 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.state() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_speed_limit_term(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> u8 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).0.speed_limit_term() }
 }
 
 // =============================================================================
@@ -13178,6 +13547,618 @@ pub extern "C" fn edgefirst_msgs_vibration_builder_encode_into(
     }
 }
 
+// ── edgefirst_msgs::CostmapStatus ────────────────────────────
+
+struct CostmapStatusBuilderOwned {
+    stamp_sec: i32,
+    stamp_nanosec: u32,
+    frame_id: String,
+    reset_stamp_sec: i32,
+    reset_stamp_nanosec: u32,
+    scans_processed: u32,
+    scans_skipped: u32,
+    scans_dropped: u32,
+    class_misses: u32,
+    conflicts: u32,
+    flags: u32,
+    trusted_range: f32,
+    pose_source: u8,
+    source_mode: u8,
+    lidar_health: u8,
+    camera_health: u8,
+    imu_health: u8,
+}
+
+pub struct edgefirst_msgs_costmap_status_builder_t(CostmapStatusBuilderOwned);
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_new(
+) -> *mut edgefirst_msgs_costmap_status_builder_t {
+    Box::into_raw(Box::new(edgefirst_msgs_costmap_status_builder_t(
+        CostmapStatusBuilderOwned {
+            stamp_sec: 0,
+            stamp_nanosec: 0,
+            frame_id: String::new(),
+            reset_stamp_sec: 0,
+            reset_stamp_nanosec: 0,
+            scans_processed: 0,
+            scans_skipped: 0,
+            scans_dropped: 0,
+            class_misses: 0,
+            conflicts: 0,
+            flags: 0,
+            trusted_range: f32::NAN,
+            pose_source: 0,
+            source_mode: 0,
+            lidar_health: 0,
+            camera_health: 0,
+            imu_health: 0,
+        },
+    )))
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_free(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        drop(Box::from_raw(b));
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_stamp(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    sec: i32,
+    nanosec: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    let inner = unsafe { &mut (*b).0 };
+    inner.stamp_sec = sec;
+    inner.stamp_nanosec = nanosec;
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_frame_id(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    s: *const c_char,
+) -> i32 {
+    if b.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let s_str = match unsafe { c_to_str_checked(s) } {
+        Ok(v) => v,
+        Err(_) => return -1,
+    };
+    unsafe {
+        (*b).0.frame_id = s_str.to_string();
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_reset_stamp(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    sec: i32,
+    nanosec: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    let inner = unsafe { &mut (*b).0 };
+    inner.reset_stamp_sec = sec;
+    inner.reset_stamp_nanosec = nanosec;
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_scans_processed(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    v: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.scans_processed = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_scans_skipped(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    v: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.scans_skipped = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_scans_dropped(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    v: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.scans_dropped = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_class_misses(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    v: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.class_misses = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_conflicts(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    v: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.conflicts = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_flags(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    v: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.flags = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_trusted_range(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    v: f32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.trusted_range = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_pose_source(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    v: u8,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.pose_source = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_source_mode(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    v: u8,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.source_mode = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_lidar_health(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    v: u8,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.lidar_health = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_camera_health(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    v: u8,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.camera_health = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_imu_health(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    v: u8,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.imu_health = v;
+    }
+}
+
+fn costmap_status_builder(
+    inner: &CostmapStatusBuilderOwned,
+) -> edgefirst_msgs::CostmapStatusBuilder<'_> {
+    let mut bld = edgefirst_msgs::CostmapStatus::builder();
+    bld.stamp(Time::new(inner.stamp_sec, inner.stamp_nanosec))
+        .frame_id(inner.frame_id.as_str())
+        .reset_stamp(Time::new(inner.reset_stamp_sec, inner.reset_stamp_nanosec))
+        .scans_processed(inner.scans_processed)
+        .scans_skipped(inner.scans_skipped)
+        .scans_dropped(inner.scans_dropped)
+        .class_misses(inner.class_misses)
+        .conflicts(inner.conflicts)
+        .flags(inner.flags)
+        .trusted_range(inner.trusted_range)
+        .pose_source(inner.pose_source)
+        .source_mode(inner.source_mode)
+        .lidar_health(inner.lidar_health)
+        .camera_health(inner.camera_health)
+        .imu_health(inner.imu_health);
+    bld
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_build(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    out_bytes: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    if b.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let inner = unsafe { &(*b).0 };
+    match costmap_status_builder(inner).build() {
+        Ok(v) => return_cdr_bytes(v.into_cdr(), out_bytes, out_len),
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_encode_into(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    buf: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if b.is_null() || buf.is_null() || out_len.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let inner = unsafe { &(*b).0 };
+    let dst = unsafe { slice::from_raw_parts_mut(buf, cap) };
+    match costmap_status_builder(inner).encode_into_slice(dst) {
+        Ok(n) => {
+            unsafe {
+                *out_len = n;
+            }
+            0
+        }
+        Err(edgefirst_schemas::cdr::CdrError::BufferTooShort { .. }) => {
+            set_errno(ENOBUFS);
+            -1
+        }
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+// ── edgefirst_msgs::PlannerStatus ────────────────────────────
+
+struct PlannerStatusBuilderOwned {
+    stamp_sec: i32,
+    stamp_nanosec: u32,
+    frame_id: String,
+    reset_stamp_sec: i32,
+    reset_stamp_nanosec: u32,
+    plans: u32,
+    failed_checks: u32,
+    inputs_skipped: u32,
+    known_free_length: f32,
+    speed_limit: f32,
+    time_to_collision: f32,
+    state: u8,
+    speed_limit_term: u8,
+}
+
+pub struct edgefirst_msgs_planner_status_builder_t(PlannerStatusBuilderOwned);
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_new(
+) -> *mut edgefirst_msgs_planner_status_builder_t {
+    Box::into_raw(Box::new(edgefirst_msgs_planner_status_builder_t(
+        PlannerStatusBuilderOwned {
+            stamp_sec: 0,
+            stamp_nanosec: 0,
+            frame_id: String::new(),
+            reset_stamp_sec: 0,
+            reset_stamp_nanosec: 0,
+            plans: 0,
+            failed_checks: 0,
+            inputs_skipped: 0,
+            known_free_length: f32::NAN,
+            speed_limit: f32::NAN,
+            time_to_collision: f32::NAN,
+            state: 0,
+            speed_limit_term: 0,
+        },
+    )))
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_free(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        drop(Box::from_raw(b));
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_stamp(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    sec: i32,
+    nanosec: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    let inner = unsafe { &mut (*b).0 };
+    inner.stamp_sec = sec;
+    inner.stamp_nanosec = nanosec;
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_frame_id(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    s: *const c_char,
+) -> i32 {
+    if b.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let s_str = match unsafe { c_to_str_checked(s) } {
+        Ok(v) => v,
+        Err(_) => return -1,
+    };
+    unsafe {
+        (*b).0.frame_id = s_str.to_string();
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_reset_stamp(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    sec: i32,
+    nanosec: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    let inner = unsafe { &mut (*b).0 };
+    inner.reset_stamp_sec = sec;
+    inner.reset_stamp_nanosec = nanosec;
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_plans(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    v: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.plans = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_failed_checks(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    v: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.failed_checks = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_inputs_skipped(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    v: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.inputs_skipped = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_known_free_length(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    v: f32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.known_free_length = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_speed_limit(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    v: f32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.speed_limit = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_time_to_collision(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    v: f32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.time_to_collision = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_state(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    v: u8,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.state = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_speed_limit_term(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    v: u8,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.speed_limit_term = v;
+    }
+}
+
+fn planner_status_builder(
+    inner: &PlannerStatusBuilderOwned,
+) -> edgefirst_msgs::PlannerStatusBuilder<'_> {
+    let mut bld = edgefirst_msgs::PlannerStatus::builder();
+    bld.stamp(Time::new(inner.stamp_sec, inner.stamp_nanosec))
+        .frame_id(inner.frame_id.as_str())
+        .reset_stamp(Time::new(inner.reset_stamp_sec, inner.reset_stamp_nanosec))
+        .plans(inner.plans)
+        .failed_checks(inner.failed_checks)
+        .inputs_skipped(inner.inputs_skipped)
+        .known_free_length(inner.known_free_length)
+        .speed_limit(inner.speed_limit)
+        .time_to_collision(inner.time_to_collision)
+        .state(inner.state)
+        .speed_limit_term(inner.speed_limit_term);
+    bld
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_build(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    out_bytes: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    if b.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let inner = unsafe { &(*b).0 };
+    match planner_status_builder(inner).build() {
+        Ok(v) => return_cdr_bytes(v.into_cdr(), out_bytes, out_len),
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_encode_into(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    buf: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if b.is_null() || buf.is_null() || out_len.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let inner = unsafe { &(*b).0 };
+    let dst = unsafe { slice::from_raw_parts_mut(buf, cap) };
+    match planner_status_builder(inner).encode_into_slice(dst) {
+        Ok(n) => {
+            unsafe {
+                *out_len = n;
+            }
+            0
+        }
+        Err(edgefirst_schemas::cdr::CdrError::BufferTooShort { .. }) => {
+            set_errno(ENOBUFS);
+            -1
+        }
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
 // ── foxglove_msgs::FoxgloveCompressedVideo ──────────────────────────
 
 struct FoxgloveCompressedVideoBuilderOwned {
@@ -17738,6 +18719,766 @@ pub extern "C" fn edgefirst_msgs_vibration_set_unit(buf: *mut u8, len: usize, v:
             }
         };
     match m.set_unit(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the stamp field in place on a CostmapStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_set_stamp(
+    buf: *mut u8,
+    len: usize,
+    sec: i32,
+    nsec: u32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::CostmapStatus<&mut [u8]> =
+        match edgefirst_msgs::CostmapStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_stamp(Time::new(sec, nsec)) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the reset_stamp field in place on a CostmapStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_set_reset_stamp(
+    buf: *mut u8,
+    len: usize,
+    sec: i32,
+    nsec: u32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::CostmapStatus<&mut [u8]> =
+        match edgefirst_msgs::CostmapStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_reset_stamp(Time::new(sec, nsec)) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the scans_processed field in place on a CostmapStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_set_scans_processed(
+    buf: *mut u8,
+    len: usize,
+    v: u32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::CostmapStatus<&mut [u8]> =
+        match edgefirst_msgs::CostmapStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_scans_processed(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the scans_skipped field in place on a CostmapStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_set_scans_skipped(
+    buf: *mut u8,
+    len: usize,
+    v: u32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::CostmapStatus<&mut [u8]> =
+        match edgefirst_msgs::CostmapStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_scans_skipped(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the scans_dropped field in place on a CostmapStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_set_scans_dropped(
+    buf: *mut u8,
+    len: usize,
+    v: u32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::CostmapStatus<&mut [u8]> =
+        match edgefirst_msgs::CostmapStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_scans_dropped(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the class_misses field in place on a CostmapStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_set_class_misses(
+    buf: *mut u8,
+    len: usize,
+    v: u32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::CostmapStatus<&mut [u8]> =
+        match edgefirst_msgs::CostmapStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_class_misses(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the conflicts field in place on a CostmapStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_set_conflicts(
+    buf: *mut u8,
+    len: usize,
+    v: u32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::CostmapStatus<&mut [u8]> =
+        match edgefirst_msgs::CostmapStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_conflicts(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the flags field in place on a CostmapStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_set_flags(buf: *mut u8, len: usize, v: u32) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::CostmapStatus<&mut [u8]> =
+        match edgefirst_msgs::CostmapStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_flags(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the trusted_range field in place on a CostmapStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_set_trusted_range(
+    buf: *mut u8,
+    len: usize,
+    v: f32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::CostmapStatus<&mut [u8]> =
+        match edgefirst_msgs::CostmapStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_trusted_range(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the pose_source field in place on a CostmapStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_set_pose_source(
+    buf: *mut u8,
+    len: usize,
+    v: u8,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::CostmapStatus<&mut [u8]> =
+        match edgefirst_msgs::CostmapStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_pose_source(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the source_mode field in place on a CostmapStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_set_source_mode(
+    buf: *mut u8,
+    len: usize,
+    v: u8,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::CostmapStatus<&mut [u8]> =
+        match edgefirst_msgs::CostmapStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_source_mode(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the lidar_health field in place on a CostmapStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_set_lidar_health(
+    buf: *mut u8,
+    len: usize,
+    v: u8,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::CostmapStatus<&mut [u8]> =
+        match edgefirst_msgs::CostmapStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_lidar_health(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the camera_health field in place on a CostmapStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_set_camera_health(
+    buf: *mut u8,
+    len: usize,
+    v: u8,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::CostmapStatus<&mut [u8]> =
+        match edgefirst_msgs::CostmapStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_camera_health(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the imu_health field in place on a CostmapStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_set_imu_health(
+    buf: *mut u8,
+    len: usize,
+    v: u8,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::CostmapStatus<&mut [u8]> =
+        match edgefirst_msgs::CostmapStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_imu_health(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the stamp field in place on a PlannerStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_set_stamp(
+    buf: *mut u8,
+    len: usize,
+    sec: i32,
+    nsec: u32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::PlannerStatus<&mut [u8]> =
+        match edgefirst_msgs::PlannerStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_stamp(Time::new(sec, nsec)) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the reset_stamp field in place on a PlannerStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_set_reset_stamp(
+    buf: *mut u8,
+    len: usize,
+    sec: i32,
+    nsec: u32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::PlannerStatus<&mut [u8]> =
+        match edgefirst_msgs::PlannerStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_reset_stamp(Time::new(sec, nsec)) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the plans field in place on a PlannerStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_set_plans(buf: *mut u8, len: usize, v: u32) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::PlannerStatus<&mut [u8]> =
+        match edgefirst_msgs::PlannerStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_plans(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the failed_checks field in place on a PlannerStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_set_failed_checks(
+    buf: *mut u8,
+    len: usize,
+    v: u32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::PlannerStatus<&mut [u8]> =
+        match edgefirst_msgs::PlannerStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_failed_checks(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the inputs_skipped field in place on a PlannerStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_set_inputs_skipped(
+    buf: *mut u8,
+    len: usize,
+    v: u32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::PlannerStatus<&mut [u8]> =
+        match edgefirst_msgs::PlannerStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_inputs_skipped(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the known_free_length field in place on a PlannerStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_set_known_free_length(
+    buf: *mut u8,
+    len: usize,
+    v: f32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::PlannerStatus<&mut [u8]> =
+        match edgefirst_msgs::PlannerStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_known_free_length(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the speed_limit field in place on a PlannerStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_set_speed_limit(
+    buf: *mut u8,
+    len: usize,
+    v: f32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::PlannerStatus<&mut [u8]> =
+        match edgefirst_msgs::PlannerStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_speed_limit(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the time_to_collision field in place on a PlannerStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_set_time_to_collision(
+    buf: *mut u8,
+    len: usize,
+    v: f32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::PlannerStatus<&mut [u8]> =
+        match edgefirst_msgs::PlannerStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_time_to_collision(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the state field in place on a PlannerStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_set_state(buf: *mut u8, len: usize, v: u8) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::PlannerStatus<&mut [u8]> =
+        match edgefirst_msgs::PlannerStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_state(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the speed_limit_term field in place on a PlannerStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_set_speed_limit_term(
+    buf: *mut u8,
+    len: usize,
+    v: u8,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::PlannerStatus<&mut [u8]> =
+        match edgefirst_msgs::PlannerStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_speed_limit_term(v) {
         Ok(()) => 0,
         Err(_) => {
             set_errno(EBADMSG);

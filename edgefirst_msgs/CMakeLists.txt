@@ -13,12 +13,14 @@ find_package(rosidl_default_generators REQUIRED)
 rosidl_generate_interfaces(${PROJECT_NAME}
   msg/Box.msg
   msg/CameraFrame.msg
+  msg/CostmapStatus.msg
   msg/Date.msg
   msg/Detect.msg
   msg/LocalTime.msg
   msg/Mask.msg
   msg/Model.msg
   msg/ModelInfo.msg
+  msg/PlannerStatus.msg
   msg/RadarCube.msg
   msg/RadarInfo.msg
   msg/Tensor.msg

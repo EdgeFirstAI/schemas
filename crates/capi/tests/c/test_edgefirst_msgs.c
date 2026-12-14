@@ -3,15 +3,17 @@
  * @brief Criterion tests for edgefirst_msgs types
  *
  * Buffer-backed types: Track, Box (DetectBox), Detect, Mask,
- *   RadarCube, RadarInfo, Model, ModelInfo, LocalTime
+ *   RadarCube, RadarInfo, Model, ModelInfo, LocalTime, Vibration,
+ *   CostmapStatus, PlannerStatus
  *
- * Types with builder encode: Mask
+ * Types with builder encode: Mask, CostmapStatus, PlannerStatus
  * Types without encode: Track, Box, Detect, RadarCube, RadarInfo,
  *   Model, ModelInfo, LocalTime
  */
 
 #include <criterion/criterion.h>
 #include <errno.h>
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -950,4 +952,558 @@ Test(edgefirst_msgs, vibration_getters_null) {
     cr_assert_eq(edgefirst_msgs_vibration_get_clipping(NULL, NULL, 0), 0);
     cr_assert_null(edgefirst_msgs_vibration_get_frame_id(NULL));
     edgefirst_msgs_vibration_get_vibration(NULL, NULL, NULL, NULL);
+}
+
+// ============================================================================
+// CostmapStatus Tests
+// ============================================================================
+
+static edgefirst_msgs_costmap_status_builder_t *costmap_status_golden_builder(void) {
+    edgefirst_msgs_costmap_status_builder_t *b = edgefirst_msgs_costmap_status_builder_new();
+    if (!b) return NULL;
+    edgefirst_msgs_costmap_status_builder_set_stamp(b, 1234567890, 123456789);
+    if (edgefirst_msgs_costmap_status_builder_set_frame_id(b, "test_frame") != 0) {
+        edgefirst_msgs_costmap_status_builder_free(b);
+        return NULL;
+    }
+    edgefirst_msgs_costmap_status_builder_set_reset_stamp(b, 1234567000, 500);
+    edgefirst_msgs_costmap_status_builder_set_scans_processed(b, 1200);
+    edgefirst_msgs_costmap_status_builder_set_scans_skipped(b, 7);
+    edgefirst_msgs_costmap_status_builder_set_scans_dropped(b, 3);
+    edgefirst_msgs_costmap_status_builder_set_class_misses(b, 11);
+    edgefirst_msgs_costmap_status_builder_set_conflicts(b, 42);
+    edgefirst_msgs_costmap_status_builder_set_flags(
+        b, EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_POSE_EXTRAPOLATED |
+               EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_CLASS_MISS);
+    edgefirst_msgs_costmap_status_builder_set_trusted_range(b, 5.5f);
+    edgefirst_msgs_costmap_status_builder_set_pose_source(b, EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_STATIC);
+    edgefirst_msgs_costmap_status_builder_set_source_mode(b, EDGEFIRST_MSGS_COSTMAP_STATUS_SOURCE_LIDAR_CAMERA);
+    edgefirst_msgs_costmap_status_builder_set_lidar_health(b, EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_OK);
+    edgefirst_msgs_costmap_status_builder_set_camera_health(b, EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_STALE);
+    edgefirst_msgs_costmap_status_builder_set_imu_health(b, EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_MISSING);
+    return b;
+}
+
+Test(edgefirst_msgs, costmap_status_constants) {
+    cr_assert_eq(EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_POSE_EXTRAPOLATED, 1u);
+    cr_assert_eq(EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_SINGLE_SCAN, 2u);
+    cr_assert_eq(EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_CLASS_MISS, 4u);
+    cr_assert_eq(EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_UNKNOWN, 0);
+    cr_assert_eq(EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_ODOMETRY, 1);
+    cr_assert_eq(EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_EXTERNAL, 2);
+    cr_assert_eq(EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_STATIC, 3);
+    cr_assert_eq(EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_NONE, 4);
+    cr_assert_eq(EDGEFIRST_MSGS_COSTMAP_STATUS_SOURCE_UNKNOWN, 0);
+    cr_assert_eq(EDGEFIRST_MSGS_COSTMAP_STATUS_SOURCE_LIDAR_CAMERA, 1);
+    cr_assert_eq(EDGEFIRST_MSGS_COSTMAP_STATUS_SOURCE_LIDAR, 2);
+    cr_assert_eq(EDGEFIRST_MSGS_COSTMAP_STATUS_SOURCE_CAMERA, 3);
+    cr_assert_eq(EDGEFIRST_MSGS_COSTMAP_STATUS_SOURCE_NONE, 4);
+    cr_assert_eq(EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_UNKNOWN, 0);
+    cr_assert_eq(EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_OK, 1);
+    cr_assert_eq(EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_STALE, 2);
+    cr_assert_eq(EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_MISSING, 3);
+}
+
+Test(edgefirst_msgs, costmap_status_from_golden_fixture) {
+    size_t len = 0;
+    uint8_t *b = load_fixture("testdata/cdr/edgefirst_msgs/CostmapStatus.cdr", &len);
+    cr_assert_not_null(b, "failed to load CostmapStatus fixture");
+    edgefirst_msgs_costmap_status_t *v = edgefirst_msgs_costmap_status_from_cdr(b, len);
+    cr_assert_not_null(v);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_stamp_sec(v), 1234567890);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_stamp_nanosec(v), 123456789u);
+    cr_assert_str_eq(edgefirst_msgs_costmap_status_get_frame_id(v), "test_frame");
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_reset_stamp_sec(v), 1234567000);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_reset_stamp_nanosec(v), 500u);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_scans_processed(v), 1200u);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_scans_skipped(v), 7u);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_scans_dropped(v), 3u);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_class_misses(v), 11u);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_conflicts(v), 42u);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_flags(v), 5u);
+    cr_assert_float_eq(edgefirst_msgs_costmap_status_get_trusted_range(v), 5.5f, 1e-6);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_pose_source(v), 3);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_source_mode(v), 1);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_lidar_health(v), 1);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_camera_health(v), 2);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_imu_health(v), 3);
+    size_t cdr_len = 0;
+    const uint8_t *cdr = edgefirst_msgs_costmap_status_as_cdr(v, &cdr_len);
+    cr_assert_eq(cdr, b);
+    cr_assert_eq(cdr_len, len);
+    edgefirst_msgs_costmap_status_free(v);
+    free(b);
+}
+
+Test(edgefirst_msgs, costmap_status_builder_build_matches_golden) {
+    size_t golden_len = 0;
+    uint8_t *golden = load_fixture("testdata/cdr/edgefirst_msgs/CostmapStatus.cdr", &golden_len);
+    cr_assert_not_null(golden);
+    edgefirst_msgs_costmap_status_builder_t *b = costmap_status_golden_builder();
+    cr_assert_not_null(b);
+    uint8_t *bytes = NULL;
+    size_t len = 0;
+    cr_assert_eq(edgefirst_msgs_costmap_status_builder_build(b, &bytes, &len), 0);
+    cr_assert_eq(len, golden_len);
+    cr_assert_eq(memcmp(bytes, golden, len), 0);
+    edgefirst_schemas_bytes_free(bytes, len);
+    edgefirst_msgs_costmap_status_builder_free(b);
+    free(golden);
+}
+
+Test(edgefirst_msgs, costmap_status_builder_encode_into_matches_golden) {
+    size_t golden_len = 0;
+    uint8_t *golden = load_fixture("testdata/cdr/edgefirst_msgs/CostmapStatus.cdr", &golden_len);
+    cr_assert_not_null(golden);
+    edgefirst_msgs_costmap_status_builder_t *b = costmap_status_golden_builder();
+    cr_assert_not_null(b);
+    uint8_t buf[256];
+    size_t len = 0;
+    cr_assert_eq(edgefirst_msgs_costmap_status_builder_encode_into(b, buf, sizeof(buf), &len), 0);
+    cr_assert_eq(len, golden_len);
+    cr_assert_eq(memcmp(buf, golden, len), 0);
+
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_costmap_status_builder_encode_into(b, buf, golden_len - 1, &len), -1);
+    cr_assert_eq(errno, ENOBUFS);
+
+    edgefirst_msgs_costmap_status_builder_free(b);
+    free(golden);
+}
+
+Test(edgefirst_msgs, costmap_status_builder_defaults) {
+    edgefirst_msgs_costmap_status_builder_t *b = edgefirst_msgs_costmap_status_builder_new();
+    cr_assert_not_null(b);
+    uint8_t *bytes = NULL;
+    size_t len = 0;
+    cr_assert_eq(edgefirst_msgs_costmap_status_builder_build(b, &bytes, &len), 0);
+    edgefirst_msgs_costmap_status_t *v = edgefirst_msgs_costmap_status_from_cdr(bytes, len);
+    cr_assert_not_null(v);
+    cr_assert_str_eq(edgefirst_msgs_costmap_status_get_frame_id(v), "");
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_scans_processed(v), 0u);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_flags(v), 0u);
+    cr_assert(isnan(edgefirst_msgs_costmap_status_get_trusted_range(v)));
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_pose_source(v),
+                 EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_UNKNOWN);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_imu_health(v),
+                 EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_UNKNOWN);
+    edgefirst_msgs_costmap_status_free(v);
+    edgefirst_schemas_bytes_free(bytes, len);
+    edgefirst_msgs_costmap_status_builder_free(b);
+}
+
+Test(edgefirst_msgs, costmap_status_builder_null_args) {
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_costmap_status_builder_set_frame_id(NULL, "x"), -1);
+    cr_assert_eq(errno, EINVAL);
+
+    edgefirst_msgs_costmap_status_builder_t *b = edgefirst_msgs_costmap_status_builder_new();
+    cr_assert_not_null(b);
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_costmap_status_builder_set_frame_id(b, NULL), -1);
+    cr_assert_eq(errno, EINVAL);
+
+    uint8_t *bytes = NULL;
+    size_t len = 0;
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_costmap_status_builder_build(NULL, &bytes, &len), -1);
+    cr_assert_eq(errno, EINVAL);
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_costmap_status_builder_build(b, NULL, &len), -1);
+    cr_assert_eq(errno, EINVAL);
+
+    uint8_t buf[128];
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_costmap_status_builder_encode_into(NULL, buf, sizeof(buf), &len), -1);
+    cr_assert_eq(errno, EINVAL);
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_costmap_status_builder_encode_into(b, NULL, sizeof(buf), &len), -1);
+    cr_assert_eq(errno, EINVAL);
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_costmap_status_builder_encode_into(b, buf, sizeof(buf), NULL), -1);
+    cr_assert_eq(errno, EINVAL);
+
+    edgefirst_msgs_costmap_status_builder_set_stamp(NULL, 1, 2);
+    edgefirst_msgs_costmap_status_builder_set_reset_stamp(NULL, 1, 2);
+    edgefirst_msgs_costmap_status_builder_set_scans_processed(NULL, 1);
+    edgefirst_msgs_costmap_status_builder_set_trusted_range(NULL, 1.0f);
+    edgefirst_msgs_costmap_status_builder_set_imu_health(NULL, 1);
+    edgefirst_msgs_costmap_status_builder_free(NULL);
+    edgefirst_msgs_costmap_status_builder_free(b);
+}
+
+Test(edgefirst_msgs, costmap_status_in_place_setters) {
+    size_t len = 0;
+    uint8_t *b = load_fixture("testdata/cdr/edgefirst_msgs/CostmapStatus.cdr", &len);
+    cr_assert_not_null(b);
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_stamp(b, len, 10, 20), 0);
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_reset_stamp(b, len, 30, 40), 0);
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_scans_processed(b, len, 101), 0);
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_scans_skipped(b, len, 102), 0);
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_scans_dropped(b, len, 103), 0);
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_class_misses(b, len, 104), 0);
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_conflicts(b, len, 105), 0);
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_flags(
+                     b, len, EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_SINGLE_SCAN), 0);
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_trusted_range(b, len, 12.25f), 0);
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_pose_source(
+                     b, len, EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_NONE), 0);
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_source_mode(
+                     b, len, EDGEFIRST_MSGS_COSTMAP_STATUS_SOURCE_CAMERA), 0);
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_lidar_health(
+                     b, len, EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_MISSING), 0);
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_camera_health(
+                     b, len, EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_OK), 0);
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_imu_health(
+                     b, len, EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_STALE), 0);
+
+    edgefirst_msgs_costmap_status_t *v = edgefirst_msgs_costmap_status_from_cdr(b, len);
+    cr_assert_not_null(v);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_stamp_sec(v), 10);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_stamp_nanosec(v), 20u);
+    cr_assert_str_eq(edgefirst_msgs_costmap_status_get_frame_id(v), "test_frame");
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_reset_stamp_sec(v), 30);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_reset_stamp_nanosec(v), 40u);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_scans_processed(v), 101u);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_scans_skipped(v), 102u);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_scans_dropped(v), 103u);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_class_misses(v), 104u);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_conflicts(v), 105u);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_flags(v), EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_SINGLE_SCAN);
+    cr_assert_float_eq(edgefirst_msgs_costmap_status_get_trusted_range(v), 12.25f, 1e-6);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_pose_source(v), EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_NONE);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_source_mode(v), EDGEFIRST_MSGS_COSTMAP_STATUS_SOURCE_CAMERA);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_lidar_health(v), EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_MISSING);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_camera_health(v), EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_OK);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_imu_health(v), EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_STALE);
+    edgefirst_msgs_costmap_status_free(v);
+    free(b);
+}
+
+Test(edgefirst_msgs, costmap_status_in_place_setter_errors) {
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_stamp(NULL, 0, 1, 2), -1);
+    cr_assert_eq(errno, EINVAL);
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_reset_stamp(NULL, 0, 1, 2), -1);
+    cr_assert_eq(errno, EINVAL);
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_trusted_range(NULL, 0, 1.0f), -1);
+    cr_assert_eq(errno, EINVAL);
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_imu_health(NULL, 0, 1), -1);
+    cr_assert_eq(errno, EINVAL);
+
+    size_t len = 0;
+    uint8_t *b = load_fixture("testdata/cdr/edgefirst_msgs/CostmapStatus.cdr", &len);
+    cr_assert_not_null(b);
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_costmap_status_set_flags(b, len - 1, 1), -1);
+    cr_assert_eq(errno, EBADMSG);
+    free(b);
+}
+
+Test(edgefirst_msgs, costmap_status_from_cdr_null) {
+    errno = 0;
+    cr_assert_null(edgefirst_msgs_costmap_status_from_cdr(NULL, 100));
+    cr_assert_eq(errno, EINVAL);
+}
+
+Test(edgefirst_msgs, costmap_status_from_cdr_invalid) {
+    uint8_t bad[] = {0xDE, 0xAD, 0xBE, 0xEF};
+    errno = 0;
+    cr_assert_null(edgefirst_msgs_costmap_status_from_cdr(bad, sizeof(bad)));
+    cr_assert_eq(errno, EBADMSG);
+}
+
+Test(edgefirst_msgs, costmap_status_from_cdr_truncated) {
+    size_t len = 0;
+    uint8_t *b = load_fixture("testdata/cdr/edgefirst_msgs/CostmapStatus.cdr", &len);
+    cr_assert_not_null(b);
+    errno = 0;
+    cr_assert_null(edgefirst_msgs_costmap_status_from_cdr(b, len - 1));
+    cr_assert_eq(errno, EBADMSG);
+    free(b);
+}
+
+Test(edgefirst_msgs, costmap_status_free_null) {
+    edgefirst_msgs_costmap_status_free(NULL);
+}
+
+Test(edgefirst_msgs, costmap_status_getters_null) {
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_stamp_sec(NULL), 0);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_stamp_nanosec(NULL), 0u);
+    cr_assert_null(edgefirst_msgs_costmap_status_get_frame_id(NULL));
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_reset_stamp_sec(NULL), 0);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_reset_stamp_nanosec(NULL), 0u);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_scans_processed(NULL), 0u);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_flags(NULL), 0u);
+    cr_assert_float_eq(edgefirst_msgs_costmap_status_get_trusted_range(NULL), 0.0f, 0.0);
+    cr_assert_eq(edgefirst_msgs_costmap_status_get_imu_health(NULL), 0);
+    size_t out_len = 99;
+    cr_assert_null(edgefirst_msgs_costmap_status_as_cdr(NULL, &out_len));
+    cr_assert_eq(out_len, 0u);
+}
+
+// ============================================================================
+// PlannerStatus Tests
+// ============================================================================
+
+static edgefirst_msgs_planner_status_builder_t *planner_status_golden_builder(void) {
+    edgefirst_msgs_planner_status_builder_t *b = edgefirst_msgs_planner_status_builder_new();
+    if (!b) return NULL;
+    edgefirst_msgs_planner_status_builder_set_stamp(b, 1234567890, 123456789);
+    if (edgefirst_msgs_planner_status_builder_set_frame_id(b, "test_frame") != 0) {
+        edgefirst_msgs_planner_status_builder_free(b);
+        return NULL;
+    }
+    edgefirst_msgs_planner_status_builder_set_reset_stamp(b, 1234567000, 500);
+    edgefirst_msgs_planner_status_builder_set_plans(b, 345);
+    edgefirst_msgs_planner_status_builder_set_failed_checks(b, 12);
+    edgefirst_msgs_planner_status_builder_set_inputs_skipped(b, 4);
+    edgefirst_msgs_planner_status_builder_set_known_free_length(b, 3.25f);
+    edgefirst_msgs_planner_status_builder_set_speed_limit(b, 0.75f);
+    edgefirst_msgs_planner_status_builder_set_time_to_collision(b, 2.5f);
+    edgefirst_msgs_planner_status_builder_set_state(b, EDGEFIRST_MSGS_PLANNER_STATUS_STATE_REPLANNING);
+    edgefirst_msgs_planner_status_builder_set_speed_limit_term(
+        b, EDGEFIRST_MSGS_PLANNER_STATUS_TERM_TIME_TO_COLLISION);
+    return b;
+}
+
+Test(edgefirst_msgs, planner_status_constants) {
+    cr_assert_eq(EDGEFIRST_MSGS_PLANNER_STATUS_STATE_UNKNOWN, 0);
+    cr_assert_eq(EDGEFIRST_MSGS_PLANNER_STATUS_STATE_NO_GOAL, 1);
+    cr_assert_eq(EDGEFIRST_MSGS_PLANNER_STATUS_STATE_PLANNING, 2);
+    cr_assert_eq(EDGEFIRST_MSGS_PLANNER_STATUS_STATE_FOLLOWING, 3);
+    cr_assert_eq(EDGEFIRST_MSGS_PLANNER_STATUS_STATE_REPLANNING, 4);
+    cr_assert_eq(EDGEFIRST_MSGS_PLANNER_STATUS_STATE_NO_PATH, 5);
+    cr_assert_eq(EDGEFIRST_MSGS_PLANNER_STATUS_STATE_GOAL_BLOCKED, 6);
+    cr_assert_eq(EDGEFIRST_MSGS_PLANNER_STATUS_TERM_NONE, 0);
+    cr_assert_eq(EDGEFIRST_MSGS_PLANNER_STATUS_TERM_STOPPING_DISTANCE, 1);
+    cr_assert_eq(EDGEFIRST_MSGS_PLANNER_STATUS_TERM_TIME_TO_COLLISION, 2);
+    cr_assert_eq(EDGEFIRST_MSGS_PLANNER_STATUS_TERM_CLEARANCE, 3);
+    cr_assert_eq(EDGEFIRST_MSGS_PLANNER_STATUS_TERM_CURVATURE, 4);
+}
+
+Test(edgefirst_msgs, planner_status_from_golden_fixture) {
+    size_t len = 0;
+    uint8_t *b = load_fixture("testdata/cdr/edgefirst_msgs/PlannerStatus.cdr", &len);
+    cr_assert_not_null(b, "failed to load PlannerStatus fixture");
+    edgefirst_msgs_planner_status_t *v = edgefirst_msgs_planner_status_from_cdr(b, len);
+    cr_assert_not_null(v);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_stamp_sec(v), 1234567890);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_stamp_nanosec(v), 123456789u);
+    cr_assert_str_eq(edgefirst_msgs_planner_status_get_frame_id(v), "test_frame");
+    cr_assert_eq(edgefirst_msgs_planner_status_get_reset_stamp_sec(v), 1234567000);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_reset_stamp_nanosec(v), 500u);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_plans(v), 345u);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_failed_checks(v), 12u);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_inputs_skipped(v), 4u);
+    cr_assert_float_eq(edgefirst_msgs_planner_status_get_known_free_length(v), 3.25f, 1e-6);
+    cr_assert_float_eq(edgefirst_msgs_planner_status_get_speed_limit(v), 0.75f, 1e-6);
+    cr_assert_float_eq(edgefirst_msgs_planner_status_get_time_to_collision(v), 2.5f, 1e-6);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_state(v), 4);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_speed_limit_term(v), 2);
+    size_t cdr_len = 0;
+    const uint8_t *cdr = edgefirst_msgs_planner_status_as_cdr(v, &cdr_len);
+    cr_assert_eq(cdr, b);
+    cr_assert_eq(cdr_len, len);
+    edgefirst_msgs_planner_status_free(v);
+    free(b);
+}
+
+Test(edgefirst_msgs, planner_status_builder_build_matches_golden) {
+    size_t golden_len = 0;
+    uint8_t *golden = load_fixture("testdata/cdr/edgefirst_msgs/PlannerStatus.cdr", &golden_len);
+    cr_assert_not_null(golden);
+    edgefirst_msgs_planner_status_builder_t *b = planner_status_golden_builder();
+    cr_assert_not_null(b);
+    uint8_t *bytes = NULL;
+    size_t len = 0;
+    cr_assert_eq(edgefirst_msgs_planner_status_builder_build(b, &bytes, &len), 0);
+    cr_assert_eq(len, golden_len);
+    cr_assert_eq(memcmp(bytes, golden, len), 0);
+    edgefirst_schemas_bytes_free(bytes, len);
+    edgefirst_msgs_planner_status_builder_free(b);
+    free(golden);
+}
+
+Test(edgefirst_msgs, planner_status_builder_encode_into_matches_golden) {
+    size_t golden_len = 0;
+    uint8_t *golden = load_fixture("testdata/cdr/edgefirst_msgs/PlannerStatus.cdr", &golden_len);
+    cr_assert_not_null(golden);
+    edgefirst_msgs_planner_status_builder_t *b = planner_status_golden_builder();
+    cr_assert_not_null(b);
+    uint8_t buf[256];
+    size_t len = 0;
+    cr_assert_eq(edgefirst_msgs_planner_status_builder_encode_into(b, buf, sizeof(buf), &len), 0);
+    cr_assert_eq(len, golden_len);
+    cr_assert_eq(memcmp(buf, golden, len), 0);
+
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_planner_status_builder_encode_into(b, buf, golden_len - 1, &len), -1);
+    cr_assert_eq(errno, ENOBUFS);
+
+    edgefirst_msgs_planner_status_builder_free(b);
+    free(golden);
+}
+
+Test(edgefirst_msgs, planner_status_builder_defaults) {
+    edgefirst_msgs_planner_status_builder_t *b = edgefirst_msgs_planner_status_builder_new();
+    cr_assert_not_null(b);
+    uint8_t *bytes = NULL;
+    size_t len = 0;
+    cr_assert_eq(edgefirst_msgs_planner_status_builder_build(b, &bytes, &len), 0);
+    edgefirst_msgs_planner_status_t *v = edgefirst_msgs_planner_status_from_cdr(bytes, len);
+    cr_assert_not_null(v);
+    cr_assert_str_eq(edgefirst_msgs_planner_status_get_frame_id(v), "");
+    cr_assert_eq(edgefirst_msgs_planner_status_get_plans(v), 0u);
+    cr_assert(isnan(edgefirst_msgs_planner_status_get_known_free_length(v)));
+    cr_assert(isnan(edgefirst_msgs_planner_status_get_speed_limit(v)));
+    cr_assert(isnan(edgefirst_msgs_planner_status_get_time_to_collision(v)));
+    cr_assert_eq(edgefirst_msgs_planner_status_get_state(v), EDGEFIRST_MSGS_PLANNER_STATUS_STATE_UNKNOWN);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_speed_limit_term(v), EDGEFIRST_MSGS_PLANNER_STATUS_TERM_NONE);
+    edgefirst_msgs_planner_status_free(v);
+    edgefirst_schemas_bytes_free(bytes, len);
+    edgefirst_msgs_planner_status_builder_free(b);
+}
+
+Test(edgefirst_msgs, planner_status_builder_null_args) {
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_planner_status_builder_set_frame_id(NULL, "x"), -1);
+    cr_assert_eq(errno, EINVAL);
+
+    edgefirst_msgs_planner_status_builder_t *b = edgefirst_msgs_planner_status_builder_new();
+    cr_assert_not_null(b);
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_planner_status_builder_set_frame_id(b, NULL), -1);
+    cr_assert_eq(errno, EINVAL);
+
+    uint8_t *bytes = NULL;
+    size_t len = 0;
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_planner_status_builder_build(NULL, &bytes, &len), -1);
+    cr_assert_eq(errno, EINVAL);
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_planner_status_builder_build(b, &bytes, NULL), -1);
+    cr_assert_eq(errno, EINVAL);
+
+    uint8_t buf[128];
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_planner_status_builder_encode_into(NULL, buf, sizeof(buf), &len), -1);
+    cr_assert_eq(errno, EINVAL);
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_planner_status_builder_encode_into(b, NULL, sizeof(buf), &len), -1);
+    cr_assert_eq(errno, EINVAL);
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_planner_status_builder_encode_into(b, buf, sizeof(buf), NULL), -1);
+    cr_assert_eq(errno, EINVAL);
+
+    edgefirst_msgs_planner_status_builder_set_stamp(NULL, 1, 2);
+    edgefirst_msgs_planner_status_builder_set_reset_stamp(NULL, 1, 2);
+    edgefirst_msgs_planner_status_builder_set_plans(NULL, 1);
+    edgefirst_msgs_planner_status_builder_set_speed_limit(NULL, 1.0f);
+    edgefirst_msgs_planner_status_builder_set_state(NULL, 1);
+    edgefirst_msgs_planner_status_builder_free(NULL);
+    edgefirst_msgs_planner_status_builder_free(b);
+}
+
+Test(edgefirst_msgs, planner_status_in_place_setters) {
+    size_t len = 0;
+    uint8_t *b = load_fixture("testdata/cdr/edgefirst_msgs/PlannerStatus.cdr", &len);
+    cr_assert_not_null(b);
+    cr_assert_eq(edgefirst_msgs_planner_status_set_stamp(b, len, 10, 20), 0);
+    cr_assert_eq(edgefirst_msgs_planner_status_set_reset_stamp(b, len, 30, 40), 0);
+    cr_assert_eq(edgefirst_msgs_planner_status_set_plans(b, len, 201), 0);
+    cr_assert_eq(edgefirst_msgs_planner_status_set_failed_checks(b, len, 202), 0);
+    cr_assert_eq(edgefirst_msgs_planner_status_set_inputs_skipped(b, len, 203), 0);
+    cr_assert_eq(edgefirst_msgs_planner_status_set_known_free_length(b, len, 7.5f), 0);
+    cr_assert_eq(edgefirst_msgs_planner_status_set_speed_limit(b, len, 1.25f), 0);
+    cr_assert_eq(edgefirst_msgs_planner_status_set_time_to_collision(b, len, NAN), 0);
+    cr_assert_eq(edgefirst_msgs_planner_status_set_state(
+                     b, len, EDGEFIRST_MSGS_PLANNER_STATUS_STATE_GOAL_BLOCKED), 0);
+    cr_assert_eq(edgefirst_msgs_planner_status_set_speed_limit_term(
+                     b, len, EDGEFIRST_MSGS_PLANNER_STATUS_TERM_CURVATURE), 0);
+
+    edgefirst_msgs_planner_status_t *v = edgefirst_msgs_planner_status_from_cdr(b, len);
+    cr_assert_not_null(v);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_stamp_sec(v), 10);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_stamp_nanosec(v), 20u);
+    cr_assert_str_eq(edgefirst_msgs_planner_status_get_frame_id(v), "test_frame");
+    cr_assert_eq(edgefirst_msgs_planner_status_get_reset_stamp_sec(v), 30);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_reset_stamp_nanosec(v), 40u);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_plans(v), 201u);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_failed_checks(v), 202u);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_inputs_skipped(v), 203u);
+    cr_assert_float_eq(edgefirst_msgs_planner_status_get_known_free_length(v), 7.5f, 1e-6);
+    cr_assert_float_eq(edgefirst_msgs_planner_status_get_speed_limit(v), 1.25f, 1e-6);
+    cr_assert(isnan(edgefirst_msgs_planner_status_get_time_to_collision(v)));
+    cr_assert_eq(edgefirst_msgs_planner_status_get_state(v), EDGEFIRST_MSGS_PLANNER_STATUS_STATE_GOAL_BLOCKED);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_speed_limit_term(v), EDGEFIRST_MSGS_PLANNER_STATUS_TERM_CURVATURE);
+    edgefirst_msgs_planner_status_free(v);
+    free(b);
+}
+
+Test(edgefirst_msgs, planner_status_in_place_setter_errors) {
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_planner_status_set_stamp(NULL, 0, 1, 2), -1);
+    cr_assert_eq(errno, EINVAL);
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_planner_status_set_reset_stamp(NULL, 0, 1, 2), -1);
+    cr_assert_eq(errno, EINVAL);
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_planner_status_set_speed_limit(NULL, 0, 1.0f), -1);
+    cr_assert_eq(errno, EINVAL);
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_planner_status_set_state(NULL, 0, 1), -1);
+    cr_assert_eq(errno, EINVAL);
+
+    size_t len = 0;
+    uint8_t *b = load_fixture("testdata/cdr/edgefirst_msgs/PlannerStatus.cdr", &len);
+    cr_assert_not_null(b);
+    errno = 0;
+    cr_assert_eq(edgefirst_msgs_planner_status_set_plans(b, len - 1, 1), -1);
+    cr_assert_eq(errno, EBADMSG);
+    free(b);
+}
+
+Test(edgefirst_msgs, planner_status_from_cdr_null) {
+    errno = 0;
+    cr_assert_null(edgefirst_msgs_planner_status_from_cdr(NULL, 100));
+    cr_assert_eq(errno, EINVAL);
+}
+
+Test(edgefirst_msgs, planner_status_from_cdr_invalid) {
+    uint8_t bad[] = {0xDE, 0xAD, 0xBE, 0xEF};
+    errno = 0;
+    cr_assert_null(edgefirst_msgs_planner_status_from_cdr(bad, sizeof(bad)));
+    cr_assert_eq(errno, EBADMSG);
+}
+
+Test(edgefirst_msgs, planner_status_from_cdr_truncated) {
+    size_t len = 0;
+    uint8_t *b = load_fixture("testdata/cdr/edgefirst_msgs/PlannerStatus.cdr", &len);
+    cr_assert_not_null(b);
+    errno = 0;
+    cr_assert_null(edgefirst_msgs_planner_status_from_cdr(b, len - 1));
+    cr_assert_eq(errno, EBADMSG);
+    free(b);
+}
+
+Test(edgefirst_msgs, planner_status_free_null) {
+    edgefirst_msgs_planner_status_free(NULL);
+}
+
+Test(edgefirst_msgs, planner_status_getters_null) {
+    cr_assert_eq(edgefirst_msgs_planner_status_get_stamp_sec(NULL), 0);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_stamp_nanosec(NULL), 0u);
+    cr_assert_null(edgefirst_msgs_planner_status_get_frame_id(NULL));
+    cr_assert_eq(edgefirst_msgs_planner_status_get_reset_stamp_sec(NULL), 0);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_reset_stamp_nanosec(NULL), 0u);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_plans(NULL), 0u);
+    cr_assert_float_eq(edgefirst_msgs_planner_status_get_speed_limit(NULL), 0.0f, 0.0);
+    cr_assert_eq(edgefirst_msgs_planner_status_get_state(NULL), 0);
+    size_t out_len = 99;
+    cr_assert_null(edgefirst_msgs_planner_status_as_cdr(NULL, &out_len));
+    cr_assert_eq(out_len, 0u);
 }

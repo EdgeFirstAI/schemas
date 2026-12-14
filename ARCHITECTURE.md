@@ -207,7 +207,9 @@ edgefirst_msgs/msg/
 ├── ModelInfo.msg
 ├── Mask.msg
 ├── Date.msg
-└── LocalTime.msg
+├── LocalTime.msg
+├── CostmapStatus.msg      # experimental
+└── PlannerStatus.msg      # experimental
 ```
 
 ---

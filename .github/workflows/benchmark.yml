@@ -22,14 +22,20 @@ jobs:
 
       - name: Build benchmark binaries
         run: |
-          # Build all benchmark binaries in release mode
-          cargo bench --no-run
-
-          # Find and copy benchmark binaries (using -print0/xargs for robustness)
+          # Build all benchmark binaries in release mode and copy each bench
+          # executable cargo reports
+          set -o pipefail
           mkdir -p benchmark-binaries
-          find target/release/deps -maxdepth 1 -type f -executable -name "serialization*" \
-            ! -name '*.so' ! -name '*.a' ! -name '*.d' ! -name '*.rlib' -print0 | \
-            xargs -0 -I{} sh -c 'cp "$1" benchmark-binaries/ && echo "Copied: $(basename "$1")"' sh '{}'
+          cargo bench --no-run --message-format=json \
+            | jq -r 'select(.reason == "compiler-artifact" and .executable != null and (.target.kind | index("bench"))) | .executable' \
+            | while read -r bin; do
+                cp "$bin" benchmark-binaries/
+                echo "Copied: $(basename "$bin")"
+              done
+          if [ -z "$(ls -A benchmark-binaries)" ]; then
+            echo "::error::cargo bench --no-run produced no bench executables"
+            exit 1
+          fi
 
           ls -la benchmark-binaries/
 

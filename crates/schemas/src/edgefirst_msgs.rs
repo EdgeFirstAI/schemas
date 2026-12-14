@@ -8,6 +8,9 @@
 //! Buffer-backed: `Mask` (`MaskView`), `LocalTime`,
 //! `RadarCube`, `RadarInfo`, `Track`, `DetectBox` (`DetectBoxView`),
 //! `Detect`, `Model`, `ModelInfo`, `TensorStamped`, `CameraFrame`
+//!
+//! Experimental (navigation prototype; may change incompatibly):
+//! `CostmapStatus`, `PlannerStatus`
 
 use crate::builtin_interfaces::{Duration, Time};
 use crate::cdr::*;
@@ -3337,6 +3340,695 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Vibration<B> {
     }
 }
 
+// ── CostmapStatus<B> — edgefirst_msgs/msg/CostmapStatus ─────────────
+//
+// CDR layout: Header → pad to 4 → offsets[0]. Every later field is 4-byte
+// aligned or a trailing u8, so each sits at a constant delta from
+// offsets[0]:
+//
+//   reset_stamp      +0   (Time, 8 B)
+//   scans_processed  +8   (u32)
+//   scans_skipped    +12  (u32)
+//   scans_dropped    +16  (u32)
+//   class_misses     +20  (u32)
+//   conflicts        +24  (u32)
+//   flags            +28  (u32)
+//   trusted_range    +32  (f32)
+//   pose_source      +36  (u8)
+//   source_mode      +37  (u8)
+//   lidar_health     +38  (u8)
+//   camera_health    +39  (u8)
+//   imu_health       +40  (u8)
+
+/// Constants for [`CostmapStatus`] fields.
+///
+/// **Experimental:** values may change until the schema is finalized.
+pub mod costmap_status {
+    /// `flags` bit: pose extrapolated from the last pose and twist.
+    pub const FLAG_POSE_EXTRAPOLATED: u32 = 1;
+    /// `flags` bit: grid built from this scan alone, with no accumulation.
+    pub const FLAG_SINGLE_SCAN: u32 = 2;
+    /// `flags` bit: this scan was used with class unknown.
+    pub const FLAG_CLASS_MISS: u32 = 4;
+
+    pub const POSE_SOURCE_UNKNOWN: u8 = 0;
+    pub const POSE_SOURCE_ODOMETRY: u8 = 1;
+    pub const POSE_SOURCE_EXTERNAL: u8 = 2;
+    pub const POSE_SOURCE_STATIC: u8 = 3;
+    pub const POSE_SOURCE_NONE: u8 = 4;
+
+    pub const SOURCE_UNKNOWN: u8 = 0;
+    pub const SOURCE_LIDAR_CAMERA: u8 = 1;
+    pub const SOURCE_LIDAR: u8 = 2;
+    pub const SOURCE_CAMERA: u8 = 3;
+    pub const SOURCE_NONE: u8 = 4;
+
+    pub const HEALTH_UNKNOWN: u8 = 0;
+    pub const HEALTH_OK: u8 = 1;
+    pub const HEALTH_STALE: u8 = 2;
+    pub const HEALTH_MISSING: u8 = 3;
+}
+
+/// `edgefirst_msgs/msg/CostmapStatus`: counters and state published by the
+/// costmap service with each grid.
+///
+/// **Experimental:** a draft schema for testing the navigation prototype.
+/// Fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `stamp()` is the stamp of the source scan. Counters count from
+/// `reset_stamp()`. Unknown scalars are NaN; unknown enums are 0.
+pub struct CostmapStatus<B> {
+    buf: B,
+    offsets: [usize; 1],
+}
+
+const COSTMAP_STATUS_FIXED_LEN: usize = 41;
+
+impl<B> CostmapStatus<B> {
+    /// Convert the buffer type without re-parsing the offset table.
+    #[inline]
+    pub fn map_buffer<C>(self, f: impl FnOnce(B) -> C) -> CostmapStatus<C> {
+        CostmapStatus {
+            buf: f(self.buf),
+            offsets: self.offsets,
+        }
+    }
+}
+
+impl<B: AsRef<[u8]>> CostmapStatus<B> {
+    /// Wraps a CDR buffer, validating that every field is present.
+    ///
+    /// # Errors
+    /// Returns a [`CdrError`] if the buffer is truncated or malformed.
+    pub fn from_cdr(buf: B) -> Result<Self, CdrError> {
+        let header = Header::<&[u8]>::from_cdr(buf.as_ref())?;
+        let mut c = CdrCursor::resume(buf.as_ref(), header.end_offset());
+        c.align(4);
+        let o0 = c.offset();
+        c.skip(COSTMAP_STATUS_FIXED_LEN)?;
+        Ok(CostmapStatus { offsets: [o0], buf })
+    }
+
+    pub fn header(&self) -> Header<&[u8]> {
+        Header::from_cdr(self.buf.as_ref()).expect("header bytes validated during from_cdr")
+    }
+    pub fn stamp(&self) -> Time {
+        rd_time(self.buf.as_ref(), CDR_HEADER_SIZE)
+    }
+    pub fn frame_id(&self) -> &str {
+        rd_string(self.buf.as_ref(), CDR_HEADER_SIZE + 8).0
+    }
+    pub fn reset_stamp(&self) -> Time {
+        rd_time(self.buf.as_ref(), self.offsets[0])
+    }
+    pub fn scans_processed(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0] + 8)
+    }
+    pub fn scans_skipped(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0] + 12)
+    }
+    pub fn scans_dropped(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0] + 16)
+    }
+    pub fn class_misses(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0] + 20)
+    }
+    pub fn conflicts(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0] + 24)
+    }
+    /// Bitmask of [`costmap_status`] `FLAG_*` values.
+    pub fn flags(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0] + 28)
+    }
+    /// Trusted range in metres; NaN when unknown.
+    pub fn trusted_range(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[0] + 32)
+    }
+    /// One of the [`costmap_status`] `POSE_SOURCE_*` values.
+    pub fn pose_source(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), self.offsets[0] + 36)
+    }
+    /// One of the [`costmap_status`] `SOURCE_*` values.
+    pub fn source_mode(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), self.offsets[0] + 37)
+    }
+    /// One of the [`costmap_status`] `HEALTH_*` values.
+    pub fn lidar_health(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), self.offsets[0] + 38)
+    }
+    /// One of the [`costmap_status`] `HEALTH_*` values.
+    pub fn camera_health(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), self.offsets[0] + 39)
+    }
+    /// One of the [`costmap_status`] `HEALTH_*` values.
+    pub fn imu_health(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), self.offsets[0] + 40)
+    }
+    pub fn as_cdr(&self) -> &[u8] {
+        self.buf.as_ref()
+    }
+    pub fn to_cdr(&self) -> Vec<u8> {
+        self.buf.as_ref().to_vec()
+    }
+}
+
+impl CostmapStatus<Vec<u8>> {
+    pub fn into_cdr(self) -> Vec<u8> {
+        self.buf
+    }
+
+    /// Start a new [`CostmapStatusBuilder`]. Counters, flags and enums
+    /// default to zero; `trusted_range` defaults to NaN.
+    pub fn builder<'a>() -> CostmapStatusBuilder<'a> {
+        CostmapStatusBuilder::new()
+    }
+}
+
+// ── CostmapStatusBuilder<'a> ────────────────────────────────────────
+
+/// Builder for `CostmapStatus<Vec<u8>>` with buffer-reuse finalizers.
+pub struct CostmapStatusBuilder<'a> {
+    stamp: Time,
+    frame_id: std::borrow::Cow<'a, str>,
+    reset_stamp: Time,
+    scans_processed: u32,
+    scans_skipped: u32,
+    scans_dropped: u32,
+    class_misses: u32,
+    conflicts: u32,
+    flags: u32,
+    trusted_range: f32,
+    pose_source: u8,
+    source_mode: u8,
+    lidar_health: u8,
+    camera_health: u8,
+    imu_health: u8,
+}
+
+impl<'a> Default for CostmapStatusBuilder<'a> {
+    fn default() -> Self {
+        Self {
+            stamp: Time { sec: 0, nanosec: 0 },
+            frame_id: std::borrow::Cow::Borrowed(""),
+            reset_stamp: Time { sec: 0, nanosec: 0 },
+            scans_processed: 0,
+            scans_skipped: 0,
+            scans_dropped: 0,
+            class_misses: 0,
+            conflicts: 0,
+            flags: 0,
+            trusted_range: f32::NAN,
+            pose_source: 0,
+            source_mode: 0,
+            lidar_health: 0,
+            camera_health: 0,
+            imu_health: 0,
+        }
+    }
+}
+
+impl<'a> CostmapStatusBuilder<'a> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn stamp(&mut self, t: Time) -> &mut Self {
+        self.stamp = t;
+        self
+    }
+    pub fn frame_id(&mut self, s: impl Into<std::borrow::Cow<'a, str>>) -> &mut Self {
+        self.frame_id = s.into();
+        self
+    }
+    pub fn reset_stamp(&mut self, t: Time) -> &mut Self {
+        self.reset_stamp = t;
+        self
+    }
+    pub fn scans_processed(&mut self, v: u32) -> &mut Self {
+        self.scans_processed = v;
+        self
+    }
+    pub fn scans_skipped(&mut self, v: u32) -> &mut Self {
+        self.scans_skipped = v;
+        self
+    }
+    pub fn scans_dropped(&mut self, v: u32) -> &mut Self {
+        self.scans_dropped = v;
+        self
+    }
+    pub fn class_misses(&mut self, v: u32) -> &mut Self {
+        self.class_misses = v;
+        self
+    }
+    pub fn conflicts(&mut self, v: u32) -> &mut Self {
+        self.conflicts = v;
+        self
+    }
+    pub fn flags(&mut self, v: u32) -> &mut Self {
+        self.flags = v;
+        self
+    }
+    pub fn trusted_range(&mut self, v: f32) -> &mut Self {
+        self.trusted_range = v;
+        self
+    }
+    pub fn pose_source(&mut self, v: u8) -> &mut Self {
+        self.pose_source = v;
+        self
+    }
+    pub fn source_mode(&mut self, v: u8) -> &mut Self {
+        self.source_mode = v;
+        self
+    }
+    pub fn lidar_health(&mut self, v: u8) -> &mut Self {
+        self.lidar_health = v;
+        self
+    }
+    pub fn camera_health(&mut self, v: u8) -> &mut Self {
+        self.camera_health = v;
+        self
+    }
+    pub fn imu_health(&mut self, v: u8) -> &mut Self {
+        self.imu_health = v;
+        self
+    }
+
+    fn size(&self) -> usize {
+        let mut s = CdrSizer::new();
+        Time::size_cdr(&mut s);
+        s.size_string(&self.frame_id);
+        s.align(4);
+        s.size_raw(COSTMAP_STATUS_FIXED_LEN);
+        s.size()
+    }
+
+    fn write_into(&self, buf: &mut [u8]) -> Result<(), CdrError> {
+        let mut w = CdrWriter::new(buf)?;
+        self.stamp.write_cdr(&mut w);
+        w.write_string(&self.frame_id);
+        self.reset_stamp.write_cdr(&mut w);
+        w.write_u32(self.scans_processed);
+        w.write_u32(self.scans_skipped);
+        w.write_u32(self.scans_dropped);
+        w.write_u32(self.class_misses);
+        w.write_u32(self.conflicts);
+        w.write_u32(self.flags);
+        w.write_f32(self.trusted_range);
+        w.write_u8(self.pose_source);
+        w.write_u8(self.source_mode);
+        w.write_u8(self.lidar_health);
+        w.write_u8(self.camera_health);
+        w.write_u8(self.imu_health);
+        w.finish()
+    }
+
+    pub fn build(&self) -> Result<CostmapStatus<Vec<u8>>, CdrError> {
+        let mut buf = vec![0u8; self.size()];
+        self.write_into(&mut buf)?;
+        CostmapStatus::from_cdr(buf)
+    }
+
+    pub fn encode_into_vec(&self, buf: &mut Vec<u8>) -> Result<(), CdrError> {
+        buf.resize(self.size(), 0);
+        self.write_into(buf)
+    }
+
+    pub fn encode_into_slice(&self, buf: &mut [u8]) -> Result<usize, CdrError> {
+        let need = self.size();
+        if buf.len() < need {
+            return Err(CdrError::BufferTooShort {
+                need,
+                have: buf.len(),
+            });
+        }
+        self.write_into(&mut buf[..need])?;
+        Ok(need)
+    }
+}
+
+impl<B: AsRef<[u8]> + AsMut<[u8]>> CostmapStatus<B> {
+    pub fn set_stamp(&mut self, t: Time) -> Result<(), CdrError> {
+        let b = self.buf.as_mut();
+        wr_i32(b, CDR_HEADER_SIZE, t.sec)?;
+        wr_u32(b, CDR_HEADER_SIZE + 4, t.nanosec)
+    }
+    pub fn set_reset_stamp(&mut self, t: Time) -> Result<(), CdrError> {
+        let b = self.buf.as_mut();
+        wr_i32(b, self.offsets[0], t.sec)?;
+        wr_u32(b, self.offsets[0] + 4, t.nanosec)
+    }
+    pub fn set_scans_processed(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[0] + 8, v)
+    }
+    pub fn set_scans_skipped(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[0] + 12, v)
+    }
+    pub fn set_scans_dropped(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[0] + 16, v)
+    }
+    pub fn set_class_misses(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[0] + 20, v)
+    }
+    pub fn set_conflicts(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[0] + 24, v)
+    }
+    pub fn set_flags(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[0] + 28, v)
+    }
+    pub fn set_trusted_range(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[0] + 32, v)
+    }
+    pub fn set_pose_source(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), self.offsets[0] + 36, v)
+    }
+    pub fn set_source_mode(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), self.offsets[0] + 37, v)
+    }
+    pub fn set_lidar_health(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), self.offsets[0] + 38, v)
+    }
+    pub fn set_camera_health(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), self.offsets[0] + 39, v)
+    }
+    pub fn set_imu_health(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), self.offsets[0] + 40, v)
+    }
+}
+
+// ── PlannerStatus<B> — edgefirst_msgs/msg/PlannerStatus ─────────────
+//
+// CDR layout: Header → pad to 4 → offsets[0], then at constant deltas:
+//
+//   reset_stamp        +0   (Time, 8 B)
+//   plans              +8   (u32)
+//   failed_checks      +12  (u32)
+//   inputs_skipped     +16  (u32)
+//   known_free_length  +20  (f32)
+//   speed_limit        +24  (f32)
+//   time_to_collision  +28  (f32)
+//   state              +32  (u8)
+//   speed_limit_term   +33  (u8)
+
+/// Constants for [`PlannerStatus`] fields.
+///
+/// **Experimental:** values may change until the schema is finalized.
+pub mod planner_status {
+    pub const STATE_UNKNOWN: u8 = 0;
+    /// No goal set; planning toward the best exit.
+    pub const STATE_NO_GOAL: u8 = 1;
+    /// Goal set; no plan computed yet.
+    pub const STATE_PLANNING: u8 = 2;
+    /// The plan is clear on the latest grid.
+    pub const STATE_FOLLOWING: u8 = 3;
+    /// The plan failed a check; the part still clear is published.
+    pub const STATE_REPLANNING: u8 = 4;
+    /// A completed field found no path.
+    pub const STATE_NO_PATH: u8 = 5;
+    /// The goal cell is occupied or hidden.
+    pub const STATE_GOAL_BLOCKED: u8 = 6;
+
+    pub const TERM_NONE: u8 = 0;
+    pub const TERM_STOPPING_DISTANCE: u8 = 1;
+    pub const TERM_TIME_TO_COLLISION: u8 = 2;
+    pub const TERM_CLEARANCE: u8 = 3;
+    pub const TERM_CURVATURE: u8 = 4;
+}
+
+/// `edgefirst_msgs/msg/PlannerStatus`: counters and state published by the
+/// planner service each planning cycle.
+///
+/// **Experimental:** a draft schema for testing the navigation prototype.
+/// Fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `stamp()` is the stamp of the scan behind the grid the plan was last
+/// checked against. Counters count from `reset_stamp()`. Unknown scalars are
+/// NaN; unknown enums are 0.
+pub struct PlannerStatus<B> {
+    buf: B,
+    offsets: [usize; 1],
+}
+
+const PLANNER_STATUS_FIXED_LEN: usize = 34;
+
+impl<B> PlannerStatus<B> {
+    /// Convert the buffer type without re-parsing the offset table.
+    #[inline]
+    pub fn map_buffer<C>(self, f: impl FnOnce(B) -> C) -> PlannerStatus<C> {
+        PlannerStatus {
+            buf: f(self.buf),
+            offsets: self.offsets,
+        }
+    }
+}
+
+impl<B: AsRef<[u8]>> PlannerStatus<B> {
+    /// Wraps a CDR buffer, validating that every field is present.
+    ///
+    /// # Errors
+    /// Returns a [`CdrError`] if the buffer is truncated or malformed.
+    pub fn from_cdr(buf: B) -> Result<Self, CdrError> {
+        let header = Header::<&[u8]>::from_cdr(buf.as_ref())?;
+        let mut c = CdrCursor::resume(buf.as_ref(), header.end_offset());
+        c.align(4);
+        let o0 = c.offset();
+        c.skip(PLANNER_STATUS_FIXED_LEN)?;
+        Ok(PlannerStatus { offsets: [o0], buf })
+    }
+
+    pub fn header(&self) -> Header<&[u8]> {
+        Header::from_cdr(self.buf.as_ref()).expect("header bytes validated during from_cdr")
+    }
+    pub fn stamp(&self) -> Time {
+        rd_time(self.buf.as_ref(), CDR_HEADER_SIZE)
+    }
+    pub fn frame_id(&self) -> &str {
+        rd_string(self.buf.as_ref(), CDR_HEADER_SIZE + 8).0
+    }
+    pub fn reset_stamp(&self) -> Time {
+        rd_time(self.buf.as_ref(), self.offsets[0])
+    }
+    pub fn plans(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0] + 8)
+    }
+    pub fn failed_checks(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0] + 12)
+    }
+    pub fn inputs_skipped(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0] + 16)
+    }
+    /// Known-free length of the plan in metres; NaN when unknown.
+    pub fn known_free_length(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[0] + 20)
+    }
+    /// Advisory speed limit in m/s; NaN when none was computed.
+    pub fn speed_limit(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[0] + 24)
+    }
+    /// Time to collision in seconds; NaN when none was computed.
+    pub fn time_to_collision(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[0] + 28)
+    }
+    /// One of the [`planner_status`] `STATE_*` values.
+    pub fn state(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), self.offsets[0] + 32)
+    }
+    /// One of the [`planner_status`] `TERM_*` values.
+    pub fn speed_limit_term(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), self.offsets[0] + 33)
+    }
+    pub fn as_cdr(&self) -> &[u8] {
+        self.buf.as_ref()
+    }
+    pub fn to_cdr(&self) -> Vec<u8> {
+        self.buf.as_ref().to_vec()
+    }
+}
+
+impl PlannerStatus<Vec<u8>> {
+    pub fn into_cdr(self) -> Vec<u8> {
+        self.buf
+    }
+
+    /// Start a new [`PlannerStatusBuilder`]. Counters and enums default to
+    /// zero; lengths, limits and times default to NaN.
+    pub fn builder<'a>() -> PlannerStatusBuilder<'a> {
+        PlannerStatusBuilder::new()
+    }
+}
+
+// ── PlannerStatusBuilder<'a> ────────────────────────────────────────
+
+/// Builder for `PlannerStatus<Vec<u8>>` with buffer-reuse finalizers.
+pub struct PlannerStatusBuilder<'a> {
+    stamp: Time,
+    frame_id: std::borrow::Cow<'a, str>,
+    reset_stamp: Time,
+    plans: u32,
+    failed_checks: u32,
+    inputs_skipped: u32,
+    known_free_length: f32,
+    speed_limit: f32,
+    time_to_collision: f32,
+    state: u8,
+    speed_limit_term: u8,
+}
+
+impl<'a> Default for PlannerStatusBuilder<'a> {
+    fn default() -> Self {
+        Self {
+            stamp: Time { sec: 0, nanosec: 0 },
+            frame_id: std::borrow::Cow::Borrowed(""),
+            reset_stamp: Time { sec: 0, nanosec: 0 },
+            plans: 0,
+            failed_checks: 0,
+            inputs_skipped: 0,
+            known_free_length: f32::NAN,
+            speed_limit: f32::NAN,
+            time_to_collision: f32::NAN,
+            state: 0,
+            speed_limit_term: 0,
+        }
+    }
+}
+
+impl<'a> PlannerStatusBuilder<'a> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn stamp(&mut self, t: Time) -> &mut Self {
+        self.stamp = t;
+        self
+    }
+    pub fn frame_id(&mut self, s: impl Into<std::borrow::Cow<'a, str>>) -> &mut Self {
+        self.frame_id = s.into();
+        self
+    }
+    pub fn reset_stamp(&mut self, t: Time) -> &mut Self {
+        self.reset_stamp = t;
+        self
+    }
+    pub fn plans(&mut self, v: u32) -> &mut Self {
+        self.plans = v;
+        self
+    }
+    pub fn failed_checks(&mut self, v: u32) -> &mut Self {
+        self.failed_checks = v;
+        self
+    }
+    pub fn inputs_skipped(&mut self, v: u32) -> &mut Self {
+        self.inputs_skipped = v;
+        self
+    }
+    pub fn known_free_length(&mut self, v: f32) -> &mut Self {
+        self.known_free_length = v;
+        self
+    }
+    pub fn speed_limit(&mut self, v: f32) -> &mut Self {
+        self.speed_limit = v;
+        self
+    }
+    pub fn time_to_collision(&mut self, v: f32) -> &mut Self {
+        self.time_to_collision = v;
+        self
+    }
+    pub fn state(&mut self, v: u8) -> &mut Self {
+        self.state = v;
+        self
+    }
+    pub fn speed_limit_term(&mut self, v: u8) -> &mut Self {
+        self.speed_limit_term = v;
+        self
+    }
+
+    fn size(&self) -> usize {
+        let mut s = CdrSizer::new();
+        Time::size_cdr(&mut s);
+        s.size_string(&self.frame_id);
+        s.align(4);
+        s.size_raw(PLANNER_STATUS_FIXED_LEN);
+        s.size()
+    }
+
+    fn write_into(&self, buf: &mut [u8]) -> Result<(), CdrError> {
+        let mut w = CdrWriter::new(buf)?;
+        self.stamp.write_cdr(&mut w);
+        w.write_string(&self.frame_id);
+        self.reset_stamp.write_cdr(&mut w);
+        w.write_u32(self.plans);
+        w.write_u32(self.failed_checks);
+        w.write_u32(self.inputs_skipped);
+        w.write_f32(self.known_free_length);
+        w.write_f32(self.speed_limit);
+        w.write_f32(self.time_to_collision);
+        w.write_u8(self.state);
+        w.write_u8(self.speed_limit_term);
+        w.finish()
+    }
+
+    pub fn build(&self) -> Result<PlannerStatus<Vec<u8>>, CdrError> {
+        let mut buf = vec![0u8; self.size()];
+        self.write_into(&mut buf)?;
+        PlannerStatus::from_cdr(buf)
+    }
+
+    pub fn encode_into_vec(&self, buf: &mut Vec<u8>) -> Result<(), CdrError> {
+        buf.resize(self.size(), 0);
+        self.write_into(buf)
+    }
+
+    pub fn encode_into_slice(&self, buf: &mut [u8]) -> Result<usize, CdrError> {
+        let need = self.size();
+        if buf.len() < need {
+            return Err(CdrError::BufferTooShort {
+                need,
+                have: buf.len(),
+            });
+        }
+        self.write_into(&mut buf[..need])?;
+        Ok(need)
+    }
+}
+
+impl<B: AsRef<[u8]> + AsMut<[u8]>> PlannerStatus<B> {
+    pub fn set_stamp(&mut self, t: Time) -> Result<(), CdrError> {
+        let b = self.buf.as_mut();
+        wr_i32(b, CDR_HEADER_SIZE, t.sec)?;
+        wr_u32(b, CDR_HEADER_SIZE + 4, t.nanosec)
+    }
+    pub fn set_reset_stamp(&mut self, t: Time) -> Result<(), CdrError> {
+        let b = self.buf.as_mut();
+        wr_i32(b, self.offsets[0], t.sec)?;
+        wr_u32(b, self.offsets[0] + 4, t.nanosec)
+    }
+    pub fn set_plans(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[0] + 8, v)
+    }
+    pub fn set_failed_checks(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[0] + 12, v)
+    }
+    pub fn set_inputs_skipped(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[0] + 16, v)
+    }
+    pub fn set_known_free_length(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[0] + 20, v)
+    }
+    pub fn set_speed_limit(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[0] + 24, v)
+    }
+    pub fn set_time_to_collision(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[0] + 28, v)
+    }
+    pub fn set_state(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), self.offsets[0] + 32, v)
+    }
+    pub fn set_speed_limit_term(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), self.offsets[0] + 33, v)
+    }
+}
+
 // ── Registry ────────────────────────────────────────────────────────
 
 /// Check if a type name is supported by this module.
@@ -3345,12 +4037,14 @@ pub fn is_type_supported(type_name: &str) -> bool {
         type_name,
         "Box"
             | "CameraFrame"
+            | "CostmapStatus"
             | "Date"
             | "Detect"
             | "LocalTime"
             | "Mask"
             | "Model"
             | "ModelInfo"
+            | "PlannerStatus"
             | "RadarCube"
             | "RadarInfo"
             | "Tensor"
@@ -3366,12 +4060,14 @@ pub fn list_types() -> &'static [&'static str] {
     &[
         "edgefirst_msgs/msg/Box",
         "edgefirst_msgs/msg/CameraFrame",
+        "edgefirst_msgs/msg/CostmapStatus",
         "edgefirst_msgs/msg/Date",
         "edgefirst_msgs/msg/Detect",
         "edgefirst_msgs/msg/LocalTime",
         "edgefirst_msgs/msg/Mask",
         "edgefirst_msgs/msg/Model",
         "edgefirst_msgs/msg/ModelInfo",
+        "edgefirst_msgs/msg/PlannerStatus",
         "edgefirst_msgs/msg/RadarCube",
         "edgefirst_msgs/msg/RadarInfo",
         "edgefirst_msgs/msg/Tensor",
@@ -3387,6 +4083,14 @@ use crate::schema_registry::SchemaType;
 
 impl SchemaType for Date {
     const SCHEMA_NAME: &str = "edgefirst_msgs/msg/Date";
+}
+
+impl SchemaType for CostmapStatus<Vec<u8>> {
+    const SCHEMA_NAME: &str = "edgefirst_msgs/msg/CostmapStatus";
+}
+
+impl SchemaType for PlannerStatus<Vec<u8>> {
+    const SCHEMA_NAME: &str = "edgefirst_msgs/msg/PlannerStatus";
 }
 
 #[cfg(test)]
@@ -4304,5 +5008,119 @@ mod tests {
         let v = CameraFrame::<&[u8]>::from_cdr(&big_enough[..n]).unwrap();
         assert_eq!(v.seq(), 1);
         assert_eq!(v.tensor().shape().collect::<Vec<_>>(), vec![4u64]);
+    }
+
+    #[test]
+    fn costmap_status_builder_defaults_unknown_scalars_to_nan() {
+        let m = CostmapStatus::builder().build().unwrap();
+        assert!(m.trusted_range().is_nan());
+        assert_eq!(m.flags(), 0);
+        assert_eq!(m.pose_source(), costmap_status::POSE_SOURCE_UNKNOWN);
+        assert_eq!(m.lidar_health(), costmap_status::HEALTH_UNKNOWN);
+    }
+
+    #[test]
+    fn costmap_status_in_place_setters() {
+        let mut m = CostmapStatus::builder()
+            .frame_id("base_footprint")
+            .build()
+            .unwrap();
+        m.set_stamp(Time::new(10, 20)).unwrap();
+        m.set_reset_stamp(Time::new(1, 2)).unwrap();
+        m.set_scans_processed(100).unwrap();
+        m.set_scans_skipped(2).unwrap();
+        m.set_scans_dropped(3).unwrap();
+        m.set_class_misses(4).unwrap();
+        m.set_conflicts(5).unwrap();
+        m.set_flags(costmap_status::FLAG_SINGLE_SCAN).unwrap();
+        m.set_trusted_range(6.5).unwrap();
+        m.set_pose_source(costmap_status::POSE_SOURCE_EXTERNAL)
+            .unwrap();
+        m.set_source_mode(costmap_status::SOURCE_LIDAR).unwrap();
+        m.set_lidar_health(costmap_status::HEALTH_OK).unwrap();
+        m.set_camera_health(costmap_status::HEALTH_MISSING).unwrap();
+        m.set_imu_health(costmap_status::HEALTH_STALE).unwrap();
+        let v = CostmapStatus::from_cdr(m.to_cdr()).unwrap();
+        assert_eq!(v.stamp(), Time::new(10, 20));
+        assert_eq!(v.frame_id(), "base_footprint");
+        assert_eq!(v.reset_stamp(), Time::new(1, 2));
+        assert_eq!(v.scans_processed(), 100);
+        assert_eq!(v.scans_skipped(), 2);
+        assert_eq!(v.scans_dropped(), 3);
+        assert_eq!(v.class_misses(), 4);
+        assert_eq!(v.conflicts(), 5);
+        assert_eq!(v.flags(), costmap_status::FLAG_SINGLE_SCAN);
+        assert_eq!(v.trusted_range(), 6.5);
+        assert_eq!(v.pose_source(), costmap_status::POSE_SOURCE_EXTERNAL);
+        assert_eq!(v.source_mode(), costmap_status::SOURCE_LIDAR);
+        assert_eq!(v.lidar_health(), costmap_status::HEALTH_OK);
+        assert_eq!(v.camera_health(), costmap_status::HEALTH_MISSING);
+        assert_eq!(v.imu_health(), costmap_status::HEALTH_STALE);
+    }
+
+    #[test]
+    fn planner_status_builder_defaults_unknown_scalars_to_nan() {
+        let m = PlannerStatus::builder().build().unwrap();
+        assert!(m.known_free_length().is_nan());
+        assert!(m.speed_limit().is_nan());
+        assert!(m.time_to_collision().is_nan());
+        assert_eq!(m.state(), planner_status::STATE_UNKNOWN);
+        assert_eq!(m.speed_limit_term(), planner_status::TERM_NONE);
+    }
+
+    #[test]
+    fn planner_status_in_place_setters() {
+        let mut m = PlannerStatus::builder().frame_id("odom").build().unwrap();
+        m.set_stamp(Time::new(10, 20)).unwrap();
+        m.set_reset_stamp(Time::new(1, 2)).unwrap();
+        m.set_plans(7).unwrap();
+        m.set_failed_checks(8).unwrap();
+        m.set_inputs_skipped(9).unwrap();
+        m.set_known_free_length(2.5).unwrap();
+        m.set_speed_limit(0.5).unwrap();
+        m.set_time_to_collision(1.25).unwrap();
+        m.set_state(planner_status::STATE_GOAL_BLOCKED).unwrap();
+        m.set_speed_limit_term(planner_status::TERM_CLEARANCE)
+            .unwrap();
+        let v = PlannerStatus::from_cdr(m.to_cdr()).unwrap();
+        assert_eq!(v.stamp(), Time::new(10, 20));
+        assert_eq!(v.frame_id(), "odom");
+        assert_eq!(v.reset_stamp(), Time::new(1, 2));
+        assert_eq!(v.plans(), 7);
+        assert_eq!(v.failed_checks(), 8);
+        assert_eq!(v.inputs_skipped(), 9);
+        assert_eq!(v.known_free_length(), 2.5);
+        assert_eq!(v.speed_limit(), 0.5);
+        assert_eq!(v.time_to_collision(), 1.25);
+        assert_eq!(v.state(), planner_status::STATE_GOAL_BLOCKED);
+        assert_eq!(v.speed_limit_term(), planner_status::TERM_CLEARANCE);
+    }
+
+    #[test]
+    fn status_builders_encode_into_reused_buffers() {
+        let mut buf = Vec::new();
+        CostmapStatus::builder()
+            .scans_processed(3)
+            .encode_into_vec(&mut buf)
+            .unwrap();
+        assert_eq!(
+            CostmapStatus::from_cdr(&buf[..]).unwrap().scans_processed(),
+            3
+        );
+        PlannerStatus::builder()
+            .plans(4)
+            .encode_into_vec(&mut buf)
+            .unwrap();
+        assert_eq!(PlannerStatus::from_cdr(&buf[..]).unwrap().plans(), 4);
+
+        let mut small = [0u8; 8];
+        assert!(PlannerStatus::builder()
+            .encode_into_slice(&mut small)
+            .is_err());
+        let mut big = [0u8; 128];
+        let n = CostmapStatus::builder()
+            .encode_into_slice(&mut big)
+            .unwrap();
+        assert!(CostmapStatus::from_cdr(&big[..n]).is_ok());
     }
 }

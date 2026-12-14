@@ -55,6 +55,8 @@ enum edgefirst_msgs_detect_builder_t {}
 enum edgefirst_msgs_model_builder_t {}
 enum edgefirst_msgs_model_info_builder_t {}
 enum edgefirst_msgs_vibration_builder_t {}
+enum edgefirst_msgs_costmap_status_builder_t {}
+enum edgefirst_msgs_planner_status_builder_t {}
 enum foxglove_msgs_compressed_video_builder_t {}
 enum foxglove_msgs_compressed_image_builder_t {}
 enum foxglove_msgs_text_annotation_builder_t {}
@@ -1048,6 +1050,144 @@ extern "C" {
     ) -> i32;
     fn edgefirst_msgs_vibration_builder_encode_into(
         b: *mut edgefirst_msgs_vibration_builder_t,
+        buf: *mut u8,
+        cap: usize,
+        out_len: *mut usize,
+    ) -> i32;
+
+    // CostmapStatus
+    fn edgefirst_msgs_costmap_status_builder_new() -> *mut edgefirst_msgs_costmap_status_builder_t;
+    fn edgefirst_msgs_costmap_status_builder_free(b: *mut edgefirst_msgs_costmap_status_builder_t);
+    fn edgefirst_msgs_costmap_status_builder_set_stamp(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        sec: i32,
+        nsec: u32,
+    );
+    fn edgefirst_msgs_costmap_status_builder_set_frame_id(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        s: *const c_char,
+    ) -> i32;
+    fn edgefirst_msgs_costmap_status_builder_set_reset_stamp(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        sec: i32,
+        nsec: u32,
+    );
+    fn edgefirst_msgs_costmap_status_builder_set_scans_processed(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        v: u32,
+    );
+    fn edgefirst_msgs_costmap_status_builder_set_scans_skipped(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        v: u32,
+    );
+    fn edgefirst_msgs_costmap_status_builder_set_scans_dropped(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        v: u32,
+    );
+    fn edgefirst_msgs_costmap_status_builder_set_class_misses(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        v: u32,
+    );
+    fn edgefirst_msgs_costmap_status_builder_set_conflicts(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        v: u32,
+    );
+    fn edgefirst_msgs_costmap_status_builder_set_flags(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        v: u32,
+    );
+    fn edgefirst_msgs_costmap_status_builder_set_trusted_range(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        v: f32,
+    );
+    fn edgefirst_msgs_costmap_status_builder_set_pose_source(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        v: u8,
+    );
+    fn edgefirst_msgs_costmap_status_builder_set_source_mode(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        v: u8,
+    );
+    fn edgefirst_msgs_costmap_status_builder_set_lidar_health(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        v: u8,
+    );
+    fn edgefirst_msgs_costmap_status_builder_set_camera_health(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        v: u8,
+    );
+    fn edgefirst_msgs_costmap_status_builder_set_imu_health(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        v: u8,
+    );
+    fn edgefirst_msgs_costmap_status_builder_build(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        out_bytes: *mut *mut u8,
+        out_len: *mut usize,
+    ) -> i32;
+    fn edgefirst_msgs_costmap_status_builder_encode_into(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        buf: *mut u8,
+        cap: usize,
+        out_len: *mut usize,
+    ) -> i32;
+
+    // PlannerStatus
+    fn edgefirst_msgs_planner_status_builder_new() -> *mut edgefirst_msgs_planner_status_builder_t;
+    fn edgefirst_msgs_planner_status_builder_free(b: *mut edgefirst_msgs_planner_status_builder_t);
+    fn edgefirst_msgs_planner_status_builder_set_stamp(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        sec: i32,
+        nsec: u32,
+    );
+    fn edgefirst_msgs_planner_status_builder_set_frame_id(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        s: *const c_char,
+    ) -> i32;
+    fn edgefirst_msgs_planner_status_builder_set_reset_stamp(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        sec: i32,
+        nsec: u32,
+    );
+    fn edgefirst_msgs_planner_status_builder_set_plans(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        v: u32,
+    );
+    fn edgefirst_msgs_planner_status_builder_set_failed_checks(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        v: u32,
+    );
+    fn edgefirst_msgs_planner_status_builder_set_inputs_skipped(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        v: u32,
+    );
+    fn edgefirst_msgs_planner_status_builder_set_known_free_length(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        v: f32,
+    );
+    fn edgefirst_msgs_planner_status_builder_set_speed_limit(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        v: f32,
+    );
+    fn edgefirst_msgs_planner_status_builder_set_time_to_collision(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        v: f32,
+    );
+    fn edgefirst_msgs_planner_status_builder_set_state(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        v: u8,
+    );
+    fn edgefirst_msgs_planner_status_builder_set_speed_limit_term(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        v: u8,
+    );
+    fn edgefirst_msgs_planner_status_builder_build(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        out_bytes: *mut *mut u8,
+        out_len: *mut usize,
+    ) -> i32;
+    fn edgefirst_msgs_planner_status_builder_encode_into(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
         buf: *mut u8,
         cap: usize,
         out_len: *mut usize,
@@ -2472,6 +2612,184 @@ fn edgefirst_msgs_vibration_builder_encode_into_matches_rust_builder() {
         assert_eq!(&buf[..out_len], via_rust.as_cdr());
 
         edgefirst_msgs_vibration_builder_free(b);
+    }
+}
+
+#[test]
+fn edgefirst_msgs_costmap_status_builder_encode_into_matches_rust_builder() {
+    use edgefirst_msgs::costmap_status as cs;
+    unsafe {
+        let b = edgefirst_msgs_costmap_status_builder_new();
+        assert!(!b.is_null());
+        edgefirst_msgs_costmap_status_builder_set_stamp(b, 5, 6);
+        let frame = CString::new("map").unwrap();
+        assert_eq!(
+            edgefirst_msgs_costmap_status_builder_set_frame_id(b, frame.as_ptr()),
+            0
+        );
+        edgefirst_msgs_costmap_status_builder_set_reset_stamp(b, 1, 2);
+        edgefirst_msgs_costmap_status_builder_set_scans_processed(b, 100);
+        edgefirst_msgs_costmap_status_builder_set_scans_skipped(b, 4);
+        edgefirst_msgs_costmap_status_builder_set_scans_dropped(b, 3);
+        edgefirst_msgs_costmap_status_builder_set_class_misses(b, 2);
+        edgefirst_msgs_costmap_status_builder_set_conflicts(b, 9);
+        edgefirst_msgs_costmap_status_builder_set_flags(b, cs::FLAG_SINGLE_SCAN);
+        edgefirst_msgs_costmap_status_builder_set_trusted_range(b, 8.5);
+        edgefirst_msgs_costmap_status_builder_set_pose_source(b, cs::POSE_SOURCE_ODOMETRY);
+        edgefirst_msgs_costmap_status_builder_set_source_mode(b, cs::SOURCE_LIDAR);
+        edgefirst_msgs_costmap_status_builder_set_lidar_health(b, cs::HEALTH_OK);
+        edgefirst_msgs_costmap_status_builder_set_camera_health(b, cs::HEALTH_MISSING);
+        edgefirst_msgs_costmap_status_builder_set_imu_health(b, cs::HEALTH_STALE);
+
+        let mut buf = [0u8; 256];
+        let mut out_len: usize = 0;
+        let rc = edgefirst_msgs_costmap_status_builder_encode_into(
+            b,
+            buf.as_mut_ptr(),
+            buf.len(),
+            &mut out_len,
+        );
+        assert_eq!(rc, 0);
+
+        let via_rust = edgefirst_msgs::CostmapStatus::builder()
+            .stamp(Time::new(5, 6))
+            .frame_id("map")
+            .reset_stamp(Time::new(1, 2))
+            .scans_processed(100)
+            .scans_skipped(4)
+            .scans_dropped(3)
+            .class_misses(2)
+            .conflicts(9)
+            .flags(cs::FLAG_SINGLE_SCAN)
+            .trusted_range(8.5)
+            .pose_source(cs::POSE_SOURCE_ODOMETRY)
+            .source_mode(cs::SOURCE_LIDAR)
+            .lidar_health(cs::HEALTH_OK)
+            .camera_health(cs::HEALTH_MISSING)
+            .imu_health(cs::HEALTH_STALE)
+            .build()
+            .expect("rust builder.build()");
+        assert_eq!(&buf[..out_len], via_rust.as_cdr());
+
+        let mut out_bytes: *mut u8 = std::ptr::null_mut();
+        let mut built_len: usize = 0;
+        assert_eq!(
+            edgefirst_msgs_costmap_status_builder_build(b, &mut out_bytes, &mut built_len),
+            0
+        );
+        assert_eq!(
+            std::slice::from_raw_parts(out_bytes, built_len),
+            via_rust.as_cdr()
+        );
+        crate::edgefirst_schemas_bytes_free(out_bytes, built_len);
+
+        edgefirst_msgs_costmap_status_builder_free(b);
+    }
+}
+
+#[test]
+fn edgefirst_msgs_costmap_status_builder_defaults_match_rust_builder() {
+    unsafe {
+        let b = edgefirst_msgs_costmap_status_builder_new();
+        let mut buf = [0u8; 256];
+        let mut out_len: usize = 0;
+        assert_eq!(
+            edgefirst_msgs_costmap_status_builder_encode_into(
+                b,
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut out_len,
+            ),
+            0
+        );
+        let via_rust = edgefirst_msgs::CostmapStatus::builder().build().unwrap();
+        assert_eq!(&buf[..out_len], via_rust.as_cdr());
+        edgefirst_msgs_costmap_status_builder_free(b);
+    }
+}
+
+#[test]
+fn edgefirst_msgs_planner_status_builder_encode_into_matches_rust_builder() {
+    use edgefirst_msgs::planner_status as ps;
+    unsafe {
+        let b = edgefirst_msgs_planner_status_builder_new();
+        assert!(!b.is_null());
+        edgefirst_msgs_planner_status_builder_set_stamp(b, 7, 8);
+        let frame = CString::new("odom").unwrap();
+        assert_eq!(
+            edgefirst_msgs_planner_status_builder_set_frame_id(b, frame.as_ptr()),
+            0
+        );
+        edgefirst_msgs_planner_status_builder_set_reset_stamp(b, 3, 4);
+        edgefirst_msgs_planner_status_builder_set_plans(b, 55);
+        edgefirst_msgs_planner_status_builder_set_failed_checks(b, 6);
+        edgefirst_msgs_planner_status_builder_set_inputs_skipped(b, 1);
+        edgefirst_msgs_planner_status_builder_set_known_free_length(b, 4.75);
+        edgefirst_msgs_planner_status_builder_set_speed_limit(b, 1.5);
+        edgefirst_msgs_planner_status_builder_set_time_to_collision(b, f32::NAN);
+        edgefirst_msgs_planner_status_builder_set_state(b, ps::STATE_FOLLOWING);
+        edgefirst_msgs_planner_status_builder_set_speed_limit_term(b, ps::TERM_CLEARANCE);
+
+        let mut buf = [0u8; 256];
+        let mut out_len: usize = 0;
+        let rc = edgefirst_msgs_planner_status_builder_encode_into(
+            b,
+            buf.as_mut_ptr(),
+            buf.len(),
+            &mut out_len,
+        );
+        assert_eq!(rc, 0);
+
+        let via_rust = edgefirst_msgs::PlannerStatus::builder()
+            .stamp(Time::new(7, 8))
+            .frame_id("odom")
+            .reset_stamp(Time::new(3, 4))
+            .plans(55)
+            .failed_checks(6)
+            .inputs_skipped(1)
+            .known_free_length(4.75)
+            .speed_limit(1.5)
+            .time_to_collision(f32::NAN)
+            .state(ps::STATE_FOLLOWING)
+            .speed_limit_term(ps::TERM_CLEARANCE)
+            .build()
+            .expect("rust builder.build()");
+        assert_eq!(&buf[..out_len], via_rust.as_cdr());
+
+        let mut out_bytes: *mut u8 = std::ptr::null_mut();
+        let mut built_len: usize = 0;
+        assert_eq!(
+            edgefirst_msgs_planner_status_builder_build(b, &mut out_bytes, &mut built_len),
+            0
+        );
+        assert_eq!(
+            std::slice::from_raw_parts(out_bytes, built_len),
+            via_rust.as_cdr()
+        );
+        crate::edgefirst_schemas_bytes_free(out_bytes, built_len);
+
+        edgefirst_msgs_planner_status_builder_free(b);
+    }
+}
+
+#[test]
+fn edgefirst_msgs_planner_status_builder_defaults_match_rust_builder() {
+    unsafe {
+        let b = edgefirst_msgs_planner_status_builder_new();
+        let mut buf = [0u8; 256];
+        let mut out_len: usize = 0;
+        assert_eq!(
+            edgefirst_msgs_planner_status_builder_encode_into(
+                b,
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut out_len,
+            ),
+            0
+        );
+        let via_rust = edgefirst_msgs::PlannerStatus::builder().build().unwrap();
+        assert_eq!(&buf[..out_len], via_rust.as_cdr());
+        edgefirst_msgs_planner_status_builder_free(b);
     }
 }
 

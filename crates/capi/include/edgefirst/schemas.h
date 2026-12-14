@@ -3681,6 +3681,186 @@ uint32_t edgefirst_msgs_vibration_get_clipping(const edgefirst_msgs_vibration_t*
                                     uint32_t* out, size_t cap);
 const uint8_t* edgefirst_msgs_vibration_as_cdr(const edgefirst_msgs_vibration_t* view, size_t* out_len);
 
+/* =========================================================================
+ * edgefirst_msgs/CostmapStatus  (buffer-backed)
+ * =========================================================================
+ */
+/**
+ * @name CostmapStatus constants
+ * @{
+ */
+/** flags values. */
+#define EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_POSE_EXTRAPOLATED 1u
+#define EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_SINGLE_SCAN       2u
+#define EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_CLASS_MISS        4u
+/** pose_source values. */
+#define EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_UNKNOWN  0
+#define EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_ODOMETRY 1
+#define EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_EXTERNAL 2
+#define EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_STATIC   3
+#define EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_NONE     4
+/** source_mode values. */
+#define EDGEFIRST_MSGS_COSTMAP_STATUS_SOURCE_UNKNOWN      0
+#define EDGEFIRST_MSGS_COSTMAP_STATUS_SOURCE_LIDAR_CAMERA 1
+#define EDGEFIRST_MSGS_COSTMAP_STATUS_SOURCE_LIDAR        2
+#define EDGEFIRST_MSGS_COSTMAP_STATUS_SOURCE_CAMERA       3
+#define EDGEFIRST_MSGS_COSTMAP_STATUS_SOURCE_NONE         4
+/** lidar_health / camera_health / imu_health values. */
+#define EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_UNKNOWN 0
+#define EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_OK      1
+#define EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_STALE   2
+#define EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_MISSING 3
+/** @} */
+
+/**
+ * @brief Opaque view over an edgefirst_msgs/CostmapStatus CDR buffer.
+ *
+ * Counters and state published by the costmap service with each grid.
+ *
+ * Experimental: draft schema for testing the navigation prototype; fields,
+ * constants and the CDR layout are likely to change, including breaking
+ * changes, until the schema is finalized.
+ *
+ * The header stamp is the stamp of the source scan. Counters count from
+ * reset_stamp. Unknown float fields are NaN; unknown enum fields are 0.
+ */
+typedef struct edgefirst_msgs_costmap_status_t edgefirst_msgs_costmap_status_t;
+
+/**
+ * @brief Create a CostmapStatus view from CDR bytes.
+ * @param data CDR encoded bytes (borrowed; must outlive the returned handle)
+ * @param len Length of data
+ * @return Opaque handle or NULL on error (errno: EINVAL for NULL data,
+ *         EBADMSG for malformed CDR). Free with edgefirst_msgs_costmap_status_free().
+ */
+edgefirst_msgs_costmap_status_t* edgefirst_msgs_costmap_status_from_cdr(const uint8_t* data, size_t len);
+
+/** @brief Free a CostmapStatus view. NULL-safe. */
+void edgefirst_msgs_costmap_status_free(edgefirst_msgs_costmap_status_t* view);
+
+/**
+ * @name CostmapStatus getters
+ * Each getter returns 0 (or NULL for frame_id) when @p view is NULL.
+ * @{
+ */
+int32_t edgefirst_msgs_costmap_status_get_stamp_sec(const edgefirst_msgs_costmap_status_t* view);
+uint32_t edgefirst_msgs_costmap_status_get_stamp_nanosec(const edgefirst_msgs_costmap_status_t* view);
+/** @brief Header frame_id; borrowed from the CDR buffer, valid while the view lives. */
+const char* edgefirst_msgs_costmap_status_get_frame_id(const edgefirst_msgs_costmap_status_t* view);
+int32_t edgefirst_msgs_costmap_status_get_reset_stamp_sec(const edgefirst_msgs_costmap_status_t* view);
+uint32_t edgefirst_msgs_costmap_status_get_reset_stamp_nanosec(const edgefirst_msgs_costmap_status_t* view);
+/** @brief Scans turned into a grid. */
+uint32_t edgefirst_msgs_costmap_status_get_scans_processed(const edgefirst_msgs_costmap_status_t* view);
+/** @brief Scans passed over because a newer scan was waiting. */
+uint32_t edgefirst_msgs_costmap_status_get_scans_skipped(const edgefirst_msgs_costmap_status_t* view);
+/** @brief Scans missing from the input, counted from gaps in the scan stamps. */
+uint32_t edgefirst_msgs_costmap_status_get_scans_dropped(const edgefirst_msgs_costmap_status_t* view);
+/** @brief Scans whose class results missed the deadline and were used with class unknown. */
+uint32_t edgefirst_msgs_costmap_status_get_class_misses(const edgefirst_msgs_costmap_status_t* view);
+/** @brief Cells where the LiDAR saw free space and the camera saw an obstacle class. */
+uint32_t edgefirst_msgs_costmap_status_get_conflicts(const edgefirst_msgs_costmap_status_t* view);
+/** @brief Bitmask of EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_* values. */
+uint32_t edgefirst_msgs_costmap_status_get_flags(const edgefirst_msgs_costmap_status_t* view);
+/** @brief Range in metres inside which the grid is trusted; NaN when unknown. */
+float edgefirst_msgs_costmap_status_get_trusted_range(const edgefirst_msgs_costmap_status_t* view);
+/** @brief One of the EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_* values. */
+uint8_t edgefirst_msgs_costmap_status_get_pose_source(const edgefirst_msgs_costmap_status_t* view);
+/** @brief One of the EDGEFIRST_MSGS_COSTMAP_STATUS_SOURCE_* values. */
+uint8_t edgefirst_msgs_costmap_status_get_source_mode(const edgefirst_msgs_costmap_status_t* view);
+/** @brief One of the EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_* values. */
+uint8_t edgefirst_msgs_costmap_status_get_lidar_health(const edgefirst_msgs_costmap_status_t* view);
+/** @brief One of the EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_* values. */
+uint8_t edgefirst_msgs_costmap_status_get_camera_health(const edgefirst_msgs_costmap_status_t* view);
+/** @brief One of the EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_* values. */
+uint8_t edgefirst_msgs_costmap_status_get_imu_health(const edgefirst_msgs_costmap_status_t* view);
+/** @} */
+
+/** @brief Borrow raw CDR bytes from the handle. */
+const uint8_t* edgefirst_msgs_costmap_status_as_cdr(const edgefirst_msgs_costmap_status_t* view, size_t* out_len);
+
+/* =========================================================================
+ * edgefirst_msgs/PlannerStatus  (buffer-backed)
+ * =========================================================================
+ */
+/**
+ * @name PlannerStatus constants
+ * @{
+ */
+/** state values. */
+#define EDGEFIRST_MSGS_PLANNER_STATUS_STATE_UNKNOWN      0
+#define EDGEFIRST_MSGS_PLANNER_STATUS_STATE_NO_GOAL      1
+#define EDGEFIRST_MSGS_PLANNER_STATUS_STATE_PLANNING     2
+#define EDGEFIRST_MSGS_PLANNER_STATUS_STATE_FOLLOWING    3
+#define EDGEFIRST_MSGS_PLANNER_STATUS_STATE_REPLANNING   4
+#define EDGEFIRST_MSGS_PLANNER_STATUS_STATE_NO_PATH      5
+#define EDGEFIRST_MSGS_PLANNER_STATUS_STATE_GOAL_BLOCKED 6
+/** speed_limit_term values. */
+#define EDGEFIRST_MSGS_PLANNER_STATUS_TERM_NONE              0
+#define EDGEFIRST_MSGS_PLANNER_STATUS_TERM_STOPPING_DISTANCE 1
+#define EDGEFIRST_MSGS_PLANNER_STATUS_TERM_TIME_TO_COLLISION 2
+#define EDGEFIRST_MSGS_PLANNER_STATUS_TERM_CLEARANCE         3
+#define EDGEFIRST_MSGS_PLANNER_STATUS_TERM_CURVATURE         4
+/** @} */
+
+/**
+ * @brief Opaque view over an edgefirst_msgs/PlannerStatus CDR buffer.
+ *
+ * Counters and state published by the planner service each planning cycle.
+ *
+ * Experimental: draft schema for testing the navigation prototype; fields,
+ * constants and the CDR layout are likely to change, including breaking
+ * changes, until the schema is finalized.
+ *
+ * The header stamp is the stamp of the scan behind the grid the plan was last
+ * checked against. Counters count from reset_stamp. Unknown float fields are
+ * NaN; unknown enum fields are 0.
+ */
+typedef struct edgefirst_msgs_planner_status_t edgefirst_msgs_planner_status_t;
+
+/**
+ * @brief Create a PlannerStatus view from CDR bytes.
+ * @param data CDR encoded bytes (borrowed; must outlive the returned handle)
+ * @param len Length of data
+ * @return Opaque handle or NULL on error (errno: EINVAL for NULL data,
+ *         EBADMSG for malformed CDR). Free with edgefirst_msgs_planner_status_free().
+ */
+edgefirst_msgs_planner_status_t* edgefirst_msgs_planner_status_from_cdr(const uint8_t* data, size_t len);
+
+/** @brief Free a PlannerStatus view. NULL-safe. */
+void edgefirst_msgs_planner_status_free(edgefirst_msgs_planner_status_t* view);
+
+/**
+ * @name PlannerStatus getters
+ * Each getter returns 0 (or NULL for frame_id) when @p view is NULL.
+ * @{
+ */
+int32_t edgefirst_msgs_planner_status_get_stamp_sec(const edgefirst_msgs_planner_status_t* view);
+uint32_t edgefirst_msgs_planner_status_get_stamp_nanosec(const edgefirst_msgs_planner_status_t* view);
+/** @brief Header frame_id; borrowed from the CDR buffer, valid while the view lives. */
+const char* edgefirst_msgs_planner_status_get_frame_id(const edgefirst_msgs_planner_status_t* view);
+int32_t edgefirst_msgs_planner_status_get_reset_stamp_sec(const edgefirst_msgs_planner_status_t* view);
+uint32_t edgefirst_msgs_planner_status_get_reset_stamp_nanosec(const edgefirst_msgs_planner_status_t* view);
+/** @brief Planning fields completed. */
+uint32_t edgefirst_msgs_planner_status_get_plans(const edgefirst_msgs_planner_status_t* view);
+/** @brief Checks of the current plan against a new grid that failed and caused a replan. */
+uint32_t edgefirst_msgs_planner_status_get_failed_checks(const edgefirst_msgs_planner_status_t* view);
+/** @brief Inputs passed over because a newer input was waiting. */
+uint32_t edgefirst_msgs_planner_status_get_inputs_skipped(const edgefirst_msgs_planner_status_t* view);
+/** @brief Length in metres of the plan that lies on cells known to be free; NaN when unknown. */
+float edgefirst_msgs_planner_status_get_known_free_length(const edgefirst_msgs_planner_status_t* view);
+/** @brief Advisory speed limit in m/s; NaN when none was computed. */
+float edgefirst_msgs_planner_status_get_speed_limit(const edgefirst_msgs_planner_status_t* view);
+/** @brief Time to collision with a tracked obstacle in seconds; NaN when none was computed. */
+float edgefirst_msgs_planner_status_get_time_to_collision(const edgefirst_msgs_planner_status_t* view);
+/** @brief One of the EDGEFIRST_MSGS_PLANNER_STATUS_STATE_* values. */
+uint8_t edgefirst_msgs_planner_status_get_state(const edgefirst_msgs_planner_status_t* view);
+/** @brief One of the EDGEFIRST_MSGS_PLANNER_STATUS_TERM_* values. */
+uint8_t edgefirst_msgs_planner_status_get_speed_limit_term(const edgefirst_msgs_planner_status_t* view);
+/** @} */
+
+/** @brief Borrow raw CDR bytes from the handle. */
+const uint8_t* edgefirst_msgs_planner_status_as_cdr(const edgefirst_msgs_planner_status_t* view, size_t* out_len);
+
 /* ============================================================================
  * edgefirst_msgs - Mask (builder, 3.2.0+)
  * ========================================================================= */
@@ -4030,6 +4210,118 @@ int  edgefirst_msgs_vibration_builder_build(edgefirst_msgs_vibration_builder_t* 
 int  edgefirst_msgs_vibration_builder_encode_into(edgefirst_msgs_vibration_builder_t* b,
                                        uint8_t* buf, size_t cap,
                                        size_t* out_len);
+
+/* ============================================================================
+ * edgefirst_msgs - CostmapStatus (builder)
+ * ========================================================================= */
+
+/** @brief Opaque builder handle for edgefirst_msgs/CostmapStatus messages. */
+typedef struct edgefirst_msgs_costmap_status_builder_s edgefirst_msgs_costmap_status_builder_t;
+
+/**
+ * @brief Allocate a new CostmapStatus builder.
+ *
+ * Counters, flags and enums default to 0; trusted_range defaults to NaN.
+ * Must be freed with edgefirst_msgs_costmap_status_builder_free.
+ */
+edgefirst_msgs_costmap_status_builder_t* edgefirst_msgs_costmap_status_builder_new(void);
+
+/** @brief Free a CostmapStatus builder. NULL-safe. */
+void edgefirst_msgs_costmap_status_builder_free(edgefirst_msgs_costmap_status_builder_t* b);
+
+/** @brief Set the header stamp (sec, nanosec). */
+void edgefirst_msgs_costmap_status_builder_set_stamp(edgefirst_msgs_costmap_status_builder_t* b, int32_t sec, uint32_t nanosec);
+
+/**
+ * @brief Set the header frame_id string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_costmap_status_builder_set_frame_id(edgefirst_msgs_costmap_status_builder_t* b, const char* s);
+
+/** @brief Set reset_stamp (sec, nanosec). */
+void edgefirst_msgs_costmap_status_builder_set_reset_stamp(edgefirst_msgs_costmap_status_builder_t* b, int32_t sec, uint32_t nanosec);
+
+void edgefirst_msgs_costmap_status_builder_set_scans_processed(edgefirst_msgs_costmap_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_costmap_status_builder_set_scans_skipped(edgefirst_msgs_costmap_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_costmap_status_builder_set_scans_dropped(edgefirst_msgs_costmap_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_costmap_status_builder_set_class_misses(edgefirst_msgs_costmap_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_costmap_status_builder_set_conflicts(edgefirst_msgs_costmap_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_costmap_status_builder_set_flags(edgefirst_msgs_costmap_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_costmap_status_builder_set_trusted_range(edgefirst_msgs_costmap_status_builder_t* b, float v);
+void edgefirst_msgs_costmap_status_builder_set_pose_source(edgefirst_msgs_costmap_status_builder_t* b, uint8_t v);
+void edgefirst_msgs_costmap_status_builder_set_source_mode(edgefirst_msgs_costmap_status_builder_t* b, uint8_t v);
+void edgefirst_msgs_costmap_status_builder_set_lidar_health(edgefirst_msgs_costmap_status_builder_t* b, uint8_t v);
+void edgefirst_msgs_costmap_status_builder_set_camera_health(edgefirst_msgs_costmap_status_builder_t* b, uint8_t v);
+void edgefirst_msgs_costmap_status_builder_set_imu_health(edgefirst_msgs_costmap_status_builder_t* b, uint8_t v);
+
+/**
+ * @brief Build a CostmapStatus CDR message into a heap allocation.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, EBADMSG for
+ *         encoding error). Release with edgefirst_schemas_bytes_free().
+ */
+int  edgefirst_msgs_costmap_status_builder_build(edgefirst_msgs_costmap_status_builder_t* b, uint8_t** out_bytes, size_t* out_len);
+
+/**
+ * @brief Encode a CostmapStatus CDR message into a caller-supplied buffer.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, ENOBUFS for
+ *         buffer too small, EBADMSG for encoding error).
+ */
+int  edgefirst_msgs_costmap_status_builder_encode_into(edgefirst_msgs_costmap_status_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
+
+/* ============================================================================
+ * edgefirst_msgs - PlannerStatus (builder)
+ * ========================================================================= */
+
+/** @brief Opaque builder handle for edgefirst_msgs/PlannerStatus messages. */
+typedef struct edgefirst_msgs_planner_status_builder_s edgefirst_msgs_planner_status_builder_t;
+
+/**
+ * @brief Allocate a new PlannerStatus builder.
+ *
+ * Counters, flags and enums default to 0; known_free_length, speed_limit, time_to_collision default to NaN.
+ * Must be freed with edgefirst_msgs_planner_status_builder_free.
+ */
+edgefirst_msgs_planner_status_builder_t* edgefirst_msgs_planner_status_builder_new(void);
+
+/** @brief Free a PlannerStatus builder. NULL-safe. */
+void edgefirst_msgs_planner_status_builder_free(edgefirst_msgs_planner_status_builder_t* b);
+
+/** @brief Set the header stamp (sec, nanosec). */
+void edgefirst_msgs_planner_status_builder_set_stamp(edgefirst_msgs_planner_status_builder_t* b, int32_t sec, uint32_t nanosec);
+
+/**
+ * @brief Set the header frame_id string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_planner_status_builder_set_frame_id(edgefirst_msgs_planner_status_builder_t* b, const char* s);
+
+/** @brief Set reset_stamp (sec, nanosec). */
+void edgefirst_msgs_planner_status_builder_set_reset_stamp(edgefirst_msgs_planner_status_builder_t* b, int32_t sec, uint32_t nanosec);
+
+void edgefirst_msgs_planner_status_builder_set_plans(edgefirst_msgs_planner_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_planner_status_builder_set_failed_checks(edgefirst_msgs_planner_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_planner_status_builder_set_inputs_skipped(edgefirst_msgs_planner_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_planner_status_builder_set_known_free_length(edgefirst_msgs_planner_status_builder_t* b, float v);
+void edgefirst_msgs_planner_status_builder_set_speed_limit(edgefirst_msgs_planner_status_builder_t* b, float v);
+void edgefirst_msgs_planner_status_builder_set_time_to_collision(edgefirst_msgs_planner_status_builder_t* b, float v);
+void edgefirst_msgs_planner_status_builder_set_state(edgefirst_msgs_planner_status_builder_t* b, uint8_t v);
+void edgefirst_msgs_planner_status_builder_set_speed_limit_term(edgefirst_msgs_planner_status_builder_t* b, uint8_t v);
+
+/**
+ * @brief Build a PlannerStatus CDR message into a heap allocation.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, EBADMSG for
+ *         encoding error). Release with edgefirst_schemas_bytes_free().
+ */
+int  edgefirst_msgs_planner_status_builder_build(edgefirst_msgs_planner_status_builder_t* b, uint8_t** out_bytes, size_t* out_len);
+
+/**
+ * @brief Encode a PlannerStatus CDR message into a caller-supplied buffer.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, ENOBUFS for
+ *         buffer too small, EBADMSG for encoding error).
+ */
+int  edgefirst_msgs_planner_status_builder_encode_into(edgefirst_msgs_planner_status_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
 
 /* ============================================================================
  * foxglove_msgs - CompressedVideo (builder, 3.2.0+)
@@ -5824,6 +6116,62 @@ int32_t edgefirst_msgs_vibration_set_measurement_type(uint8_t* buf, size_t len, 
  *         if buf is not a valid encoded message of this type).
  */
 int32_t edgefirst_msgs_vibration_set_unit(uint8_t* buf, size_t len, uint8_t v);
+
+/* ---- edgefirst_msgs - CostmapStatus ---- */
+
+/**
+ * @name CostmapStatus in-place setters
+ *
+ * Each setter re-parses the buffer to locate the field offset, then writes
+ * the value directly.
+ *
+ * @p buf is the CDR buffer to mutate; @p len is its length in bytes (must
+ * match the encoded CDR length). Each returns 0 on success, -1 on error
+ * (errno: EINVAL for NULL buf, EBADMSG if buf is not a valid encoded
+ * CostmapStatus).
+ * @{
+ */
+int32_t edgefirst_msgs_costmap_status_set_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+int32_t edgefirst_msgs_costmap_status_set_reset_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+int32_t edgefirst_msgs_costmap_status_set_scans_processed(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_costmap_status_set_scans_skipped(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_costmap_status_set_scans_dropped(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_costmap_status_set_class_misses(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_costmap_status_set_conflicts(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_costmap_status_set_flags(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_costmap_status_set_trusted_range(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_costmap_status_set_pose_source(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_costmap_status_set_source_mode(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_costmap_status_set_lidar_health(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_costmap_status_set_camera_health(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_costmap_status_set_imu_health(uint8_t* buf, size_t len, uint8_t v);
+/** @} */
+
+/* ---- edgefirst_msgs - PlannerStatus ---- */
+
+/**
+ * @name PlannerStatus in-place setters
+ *
+ * Each setter re-parses the buffer to locate the field offset, then writes
+ * the value directly.
+ *
+ * @p buf is the CDR buffer to mutate; @p len is its length in bytes (must
+ * match the encoded CDR length). Each returns 0 on success, -1 on error
+ * (errno: EINVAL for NULL buf, EBADMSG if buf is not a valid encoded
+ * PlannerStatus).
+ * @{
+ */
+int32_t edgefirst_msgs_planner_status_set_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+int32_t edgefirst_msgs_planner_status_set_reset_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+int32_t edgefirst_msgs_planner_status_set_plans(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_planner_status_set_failed_checks(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_planner_status_set_inputs_skipped(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_planner_status_set_known_free_length(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_planner_status_set_speed_limit(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_planner_status_set_time_to_collision(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_planner_status_set_state(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_planner_status_set_speed_limit_term(uint8_t* buf, size_t len, uint8_t v);
+/** @} */
 
 /* ---- foxglove_msgs - FoxgloveCompressedVideo ---- */
 
