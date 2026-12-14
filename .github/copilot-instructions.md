@@ -572,7 +572,7 @@ fakeroot debian/rules build
 1. `Cargo.toml` `[workspace.package]` — the single source; every crate inherits it, and the Python wheel and `edgefirst.schemas.__version__` use its PEP 440 form (`4.1.0-rc.1` → `4.1.0rc1`)
 2. `edgefirst_msgs/package.xml` — ROS2 package version (release part only)
 
-**Current version:** 4.1.0
+**Current version:** 4.2.0
 
 **Semantic Versioning (SemVer 2.0.0):**
 - **MAJOR**: Breaking CDR wire format changes, removed message types, incompatible API changes

@@ -465,13 +465,13 @@ The workspace `Cargo.toml` is the single source of the version:
 1. **Cargo.toml** (Rust crates, C library, and the Python wheel):
    ```toml
    [workspace.package]
-   version = "4.1.0"
+   version = "4.2.0"
    ```
-   Every crate under `crates/` inherits it with `version.workspace = true`. The Python wheel declares `dynamic = ["version"]`, so maturin publishes the PEP 440 spelling of the Cargo version (`4.1.0-rc.1` becomes `4.1.0rc1` on PyPI).
+   Every crate under `crates/` inherits it with `version.workspace = true`. The Python wheel declares `dynamic = ["version"]`, so maturin publishes the PEP 440 spelling of the Cargo version (`4.2.0-rc.1` becomes `4.2.0rc1` on PyPI).
 
 2. **edgefirst_msgs/package.xml** (ROS2 / Debian packages):
    ```xml
-   <version>4.1.0</version>
+   <version>4.2.0</version>
    ```
    REP 149 allows no pre-release suffix, so it carries the release part only. `cargo release replace` updates it for final releases; for a release candidate, set it to the release the candidate previews.
 
@@ -480,19 +480,19 @@ The workspace `Cargo.toml` is the single source of the version:
 **Rust**: Version is embedded in crate metadata
 ```rust
 // Automatically available via Cargo.toml
-const VERSION: &str = env!("CARGO_PKG_VERSION");  // "4.1.0-rc.1"
+const VERSION: &str = env!("CARGO_PKG_VERSION");  // "4.2.0-rc.1"
 ```
 
 **Python**: Version accessible via `__version__` attribute, in PEP 440 form
 ```python
 import edgefirst.schemas
-print(edgefirst.schemas.__version__)  # "4.1.0rc1"
+print(edgefirst.schemas.__version__)  # "4.2.0rc1"
 ```
 
 **Installed package**: Use `importlib.metadata`, which reports the same string
 ```python
 from importlib.metadata import version
-print(version("edgefirst-schemas"))  # "4.1.0rc1"
+print(version("edgefirst-schemas"))  # "4.2.0rc1"
 ```
 
 #### Semantic Versioning

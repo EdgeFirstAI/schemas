@@ -1,7 +1,7 @@
 # EdgeFirst Perception Schemas - Architecture
 
-**Version:** 4.1.0
-**Last Updated:** August 2026
+**Version:** 4.2.0
+**Last Updated:** December 2026
 **Target Audience:** Developers implementing or integrating EdgeFirst Perception
 
 ---

@@ -7,7 +7,7 @@ members = ["crates/*"]
 default-members = ["crates/schemas", "crates/capi"]
 
 [workspace.package]
-version = "4.1.0"
+version = "4.2.0"
 authors = ["Au-Zone Technologies <support@au-zone.com>"]
 edition = "2021"
 license = "Apache-2.0"
@@ -23,7 +23,7 @@ memmap2 = "0.9"
 rand = "0.10.3"
 cbindgen = "0.29.2"
 # The authority for Tensor dtype and storage_kind codes; tests only.
-edgefirst-tensor-abi = "0.36.0"
+edgefirst-tensor-abi = "0.42.0"
 
 # Release profile: optimized, stripped, no debug info
 [profile.release]

@@ -7,9 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-14
+
 ### Added
 
 - Experimental `edgefirst_msgs/CostmapStatus` and `edgefirst_msgs/PlannerStatus` messages for the navigation prototype, in Rust, C, C++ and Python, with golden CDR fixtures encoded by pycdr2. Both carry the source scan's stamp in the header, the time of the service's last reset (`reset_stamp`) and counters since that reset. `CostmapStatus` adds flags, the trusted range, the pose source, the source mode and the health of the LiDAR, camera and IMU inputs. `PlannerStatus` adds the planner state (including `STATE_REPLANNING`), the known-free length, the speed limit and the term that set it, and the time to collision. These are draft schemas: their fields, constants and CDR layout are likely to change, including breaking changes, until they are finalized.
+
+### Changed
+
+- Build and test dependencies updated to their latest compatible versions, including `serde_json` 1.0.157 (RUSTSEC-2026-0649, RUSTSEC-2026-0650, RUSTSEC-2026-0659), which reaches the build only through `cbindgen` and `criterion`. The test-only `edgefirst-tensor-abi` moves to 0.42. The published libraries take only patch updates: `errno` 0.3.15 in the C library and `rustc-hash` 2.1.4 in the Python module.
 
 ### Fixed
 
@@ -1324,7 +1330,8 @@ CDR serialization. No migration required.
 - Python build issues with wheel generation
 - Removed auxiliary files from ROS2 schemas not required for this project
 
-[Unreleased]: https://github.com/EdgeFirstAI/schemas/compare/v4.1.0...HEAD
+[Unreleased]: https://github.com/EdgeFirstAI/schemas/compare/v4.2.0...HEAD
+[4.2.0]: https://github.com/EdgeFirstAI/schemas/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/EdgeFirstAI/schemas/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/EdgeFirstAI/schemas/compare/v3.5.0...v4.0.0
 [3.5.0]: https://github.com/EdgeFirstAI/schemas/compare/v3.4.3...v3.5.0
