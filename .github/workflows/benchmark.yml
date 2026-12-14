@@ -24,6 +24,7 @@ jobs:
         run: |
           # Build all benchmark binaries in release mode and copy each bench
           # executable cargo reports
+          set -o pipefail
           mkdir -p benchmark-binaries
           cargo bench --no-run --message-format=json \
             | jq -r 'select(.reason == "compiler-artifact" and .executable != null and (.target.kind | index("bench"))) | .executable' \

@@ -471,7 +471,12 @@ def _assert_header_fields(msg):
     assert msg.stamp.sec == _GOLDEN_HEADER["sec"]
     assert msg.stamp.nanosec == _GOLDEN_HEADER["nanosec"]
     assert msg.frame_id == _GOLDEN_HEADER["frame_id"]
-    assert (msg.reset_stamp.sec, msg.reset_stamp.nanosec) == _GOLDEN_RESET
+    _assert_reset_stamp(msg)
+
+
+def _assert_reset_stamp(msg):
+    assert msg.reset_stamp.sec == _GOLDEN_RESET[0]
+    assert msg.reset_stamp.nanosec == _GOLDEN_RESET[1]
 
 
 class TestCostmapStatus:
@@ -507,7 +512,7 @@ class TestCostmapStatus:
         restored = CostmapStatus.from_cdr(msg.to_bytes())
         assert restored.frame_id == frame_id
         assert (restored.stamp.sec, restored.stamp.nanosec) == (7, 9)
-        assert (restored.reset_stamp.sec, restored.reset_stamp.nanosec) == _GOLDEN_RESET
+        _assert_reset_stamp(restored)
         for name, value in _COSTMAP_GOLDEN_FIELDS.items():
             assert getattr(restored, name) == value, name
 
@@ -575,7 +580,7 @@ class TestPlannerStatus:
         restored = PlannerStatus.from_cdr(msg.to_bytes())
         assert restored.frame_id == frame_id
         assert (restored.stamp.sec, restored.stamp.nanosec) == (7, 9)
-        assert (restored.reset_stamp.sec, restored.reset_stamp.nanosec) == _GOLDEN_RESET
+        _assert_reset_stamp(restored)
         for name, value in _PLANNER_GOLDEN_FIELDS.items():
             assert getattr(restored, name) == value, name
 
