@@ -76,8 +76,9 @@ CXXLDFLAGS_ASAN = $(CXXLDFLAGS) -fsanitize=address,undefined
 # C++ test sources and binaries
 CPP_TEST_DIR = crates/capi/tests/cpp
 CPP_TEST_SOURCES = $(wildcard $(CPP_TEST_DIR)/test_*.cpp)
-CPP_TEST_BINARIES = $(patsubst $(CPP_TEST_DIR)/%.cpp,$(BUILD_DIR)/%,$(CPP_TEST_SOURCES))
-CPP_TEST_BINARIES_ASAN = $(patsubst $(CPP_TEST_DIR)/%.cpp,$(BUILD_DIR)/%_asan,$(CPP_TEST_SOURCES))
+CPP_BUILD_DIR = $(BUILD_DIR)/cpp
+CPP_TEST_BINARIES = $(patsubst $(CPP_TEST_DIR)/%.cpp,$(CPP_BUILD_DIR)/%,$(CPP_TEST_SOURCES))
+CPP_TEST_BINARIES_ASAN = $(patsubst $(CPP_TEST_DIR)/%.cpp,$(CPP_BUILD_DIR)/%_asan,$(CPP_TEST_SOURCES))
 
 # Install prefix and destdir (standard GNU conventions)
 DESTDIR ?=
@@ -137,6 +138,9 @@ endif
 $(BUILD_DIR):
 	@mkdir -p $(BUILD_DIR)
 
+$(CPP_BUILD_DIR):
+	@mkdir -p $(CPP_BUILD_DIR)
+
 # Build C test binaries (depends on library)
 $(BUILD_DIR)/%: $(TEST_DIR)/%.c lib | $(BUILD_DIR)
 	@echo "Compiling $@..."
@@ -169,19 +173,19 @@ test-c-xml: $(TEST_BINARIES)
 	@echo "Test results written to $(BUILD_DIR)/test-results/"
 
 # Build C++ test binaries (depends on library)
-$(BUILD_DIR)/test_%: $(CPP_TEST_DIR)/test_%.cpp lib | $(BUILD_DIR)
+$(CPP_BUILD_DIR)/test_%: $(CPP_TEST_DIR)/test_%.cpp lib | $(CPP_BUILD_DIR)
 	@echo "Compiling $@ (C++)..."
 	@$(CXX) $(CXXFLAGS) -o $@ $< $(CXXLDFLAGS)
 
-$(BUILD_DIR)/test_%_asan: $(CPP_TEST_DIR)/test_%.cpp lib | $(BUILD_DIR)
+$(CPP_BUILD_DIR)/test_%_asan: $(CPP_TEST_DIR)/test_%.cpp lib | $(CPP_BUILD_DIR)
 	@echo "Compiling $@ (C++ ASan)..."
 	@$(CXX) $(CXXFLAGS_ASAN) -o $@ $< $(CXXLDFLAGS_ASAN)
 
 # test_zero_copy deliberately overrides operator new with __builtin_malloc,
 # which GCC 15 flags as mismatched. The suppression is scoped to this one
 # translation unit only.
-$(BUILD_DIR)/test_zero_copy:      CXXFLAGS += -Wno-mismatched-new-delete
-$(BUILD_DIR)/test_zero_copy_asan: CXXFLAGS_ASAN += -Wno-mismatched-new-delete
+$(CPP_BUILD_DIR)/test_zero_copy:      CXXFLAGS += -Wno-mismatched-new-delete
+$(CPP_BUILD_DIR)/test_zero_copy_asan: CXXFLAGS_ASAN += -Wno-mismatched-new-delete
 
 # Run C++ tests
 test-cpp: $(CPP_TEST_BINARIES)
@@ -220,7 +224,7 @@ test-cpp-xml: $(CPP_TEST_BINARIES)
 	@for test in $(CPP_TEST_BINARIES); do \
 		name=$$(basename $$test); \
 		echo "Running $$name..."; \
-		./$$test --reporter junit --out $(BUILD_DIR)/test-results/$$name.xml || exit 1; \
+		./$$test --reporter junit --out $(BUILD_DIR)/test-results/cpp_$$name.xml || exit 1; \
 	done
 	@echo "Test results written to $(BUILD_DIR)/test-results/"
 
@@ -231,7 +235,7 @@ test-cpp-asan-xml: $(CPP_TEST_BINARIES_ASAN)
 	@for test in $(CPP_TEST_BINARIES_ASAN); do \
 		name=$$(basename $$test); \
 		echo "Running $$name..."; \
-		./$$test --reporter junit --out $(BUILD_DIR)/test-results/$$name.xml || exit 1; \
+		./$$test --reporter junit --out $(BUILD_DIR)/test-results/cpp_$$name.xml || exit 1; \
 	done
 	@echo "ASan test results written to $(BUILD_DIR)/test-results/"
 

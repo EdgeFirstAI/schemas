@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Experimental `edgefirst_msgs/CostmapStatus` and `edgefirst_msgs/PlannerStatus` messages for the navigation prototype, in Rust, C, C++ and Python, with golden CDR fixtures encoded by pycdr2. Both carry the source scan's stamp in the header, the time of the service's last reset (`reset_stamp`) and counters since that reset. `CostmapStatus` adds flags, the trusted range, the pose source, the source mode and the health of the LiDAR, camera and IMU inputs. `PlannerStatus` adds the planner state (including `STATE_REPLANNING`), the known-free length, the speed limit and the term that set it, and the time to collision. These are draft schemas: their fields, constants and CDR layout are likely to change, including breaking changes, until they are finalized.
+
+### Fixed
+
+- `make test-c` runs the C `test_tensor` suite again. The C and C++ suites both had a `test_tensor` source, so both built to `build/test_tensor`. With GNU Make 4 the C++ rule took that name, so `make test-c` ran the Catch2 binary with Criterion's `--verbose` flag and failed. With GNU Make 3.81 (macOS) the C rule took it, so `make test-cpp` ran the C suite in place of the C++ one. C++ test binaries now build into `build/cpp/`, and their JUnit results are written as `build/test-results/cpp_<name>.xml` so they no longer overwrite the C results.
+
 ## [4.1.0] - 2026-10-23
 
 ### Added

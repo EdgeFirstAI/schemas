@@ -418,3 +418,185 @@ class TestVibration:
         assert abs(restored.vibration.x - 0.1) < 1e-9
         assert abs(restored.band_lower_hz - 10.0) < 1e-9
         assert abs(restored.band_upper_hz - 1000.0) < 1e-9
+
+
+# ── CostmapStatus / PlannerStatus ─────────────────────────────────
+
+import math
+
+from edgefirst.schemas.edgefirst_msgs import CostmapStatus, PlannerStatus
+
+_GOLDEN_HEADER = dict(sec=1234567890, nanosec=123456789, frame_id="test_frame")
+_GOLDEN_RESET = (1234567000, 500)
+
+_COSTMAP_GOLDEN_FIELDS = dict(
+    scans_processed=1200,
+    scans_skipped=7,
+    scans_dropped=3,
+    class_misses=11,
+    conflicts=42,
+    flags=5,
+    trusted_range=5.5,
+    pose_source=3,
+    source_mode=1,
+    lidar_health=1,
+    camera_health=2,
+    imu_health=3,
+)
+
+_PLANNER_GOLDEN_FIELDS = dict(
+    plans=345,
+    failed_checks=12,
+    inputs_skipped=4,
+    known_free_length=3.25,
+    speed_limit=0.75,
+    time_to_collision=2.5,
+    state=4,
+    speed_limit_term=2,
+)
+
+
+def _golden_header():
+    return Header(
+        stamp=Time(sec=_GOLDEN_HEADER["sec"], nanosec=_GOLDEN_HEADER["nanosec"]),
+        frame_id=_GOLDEN_HEADER["frame_id"],
+    )
+
+
+def _golden_reset():
+    return Time(sec=_GOLDEN_RESET[0], nanosec=_GOLDEN_RESET[1])
+
+
+def _assert_header_fields(msg):
+    assert msg.stamp.sec == _GOLDEN_HEADER["sec"]
+    assert msg.stamp.nanosec == _GOLDEN_HEADER["nanosec"]
+    assert msg.frame_id == _GOLDEN_HEADER["frame_id"]
+    assert (msg.reset_stamp.sec, msg.reset_stamp.nanosec) == _GOLDEN_RESET
+
+
+class TestCostmapStatus:
+    def test_from_golden(self):
+        msg = CostmapStatus.from_cdr(_read_golden("CostmapStatus"))
+        _assert_header_fields(msg)
+        for name, value in _COSTMAP_GOLDEN_FIELDS.items():
+            assert getattr(msg, name) == value, name
+
+    def test_build_matches_golden(self):
+        golden = _read_golden("CostmapStatus")
+        msg = CostmapStatus(
+            header=_golden_header(), reset_stamp=_golden_reset(), **_COSTMAP_GOLDEN_FIELDS
+        )
+        assert msg.to_bytes() == golden
+        assert msg.cdr_size == len(golden)
+
+    def test_defaults(self, sample_header):
+        msg = CostmapStatus(header=sample_header)
+        assert (msg.reset_stamp.sec, msg.reset_stamp.nanosec) == (0, 0)
+        assert math.isnan(msg.trusted_range)
+        for name in _COSTMAP_GOLDEN_FIELDS:
+            if name != "trusted_range":
+                assert getattr(msg, name) == 0, name
+        restored = CostmapStatus.from_cdr(msg.to_bytes())
+        assert math.isnan(restored.trusted_range)
+
+    @pytest.mark.parametrize("length", range(17))
+    def test_round_trip_frame_id_lengths(self, length):
+        frame_id = "abcdefghijklmnopq"[:length]
+        header = Header(stamp=Time(sec=7, nanosec=9), frame_id=frame_id)
+        msg = CostmapStatus(header=header, reset_stamp=_golden_reset(), **_COSTMAP_GOLDEN_FIELDS)
+        restored = CostmapStatus.from_cdr(msg.to_bytes())
+        assert restored.frame_id == frame_id
+        assert (restored.stamp.sec, restored.stamp.nanosec) == (7, 9)
+        assert (restored.reset_stamp.sec, restored.reset_stamp.nanosec) == _GOLDEN_RESET
+        for name, value in _COSTMAP_GOLDEN_FIELDS.items():
+            assert getattr(restored, name) == value, name
+
+    def test_truncated_buffer_rejected(self):
+        golden = _read_golden("CostmapStatus")
+        with pytest.raises(ValueError):
+            CostmapStatus.from_cdr(golden[:-1])
+
+    def test_constants(self):
+        assert CostmapStatus.FLAG_POSE_EXTRAPOLATED == 1
+        assert CostmapStatus.FLAG_SINGLE_SCAN == 2
+        assert CostmapStatus.FLAG_CLASS_MISS == 4
+        assert CostmapStatus.POSE_SOURCE_UNKNOWN == 0
+        assert CostmapStatus.POSE_SOURCE_ODOMETRY == 1
+        assert CostmapStatus.POSE_SOURCE_EXTERNAL == 2
+        assert CostmapStatus.POSE_SOURCE_STATIC == 3
+        assert CostmapStatus.POSE_SOURCE_NONE == 4
+        assert CostmapStatus.SOURCE_UNKNOWN == 0
+        assert CostmapStatus.SOURCE_LIDAR_CAMERA == 1
+        assert CostmapStatus.SOURCE_LIDAR == 2
+        assert CostmapStatus.SOURCE_CAMERA == 3
+        assert CostmapStatus.SOURCE_NONE == 4
+        assert CostmapStatus.HEALTH_UNKNOWN == 0
+        assert CostmapStatus.HEALTH_OK == 1
+        assert CostmapStatus.HEALTH_STALE == 2
+        assert CostmapStatus.HEALTH_MISSING == 3
+
+    def test_experimental_doc(self):
+        assert "Experimental" in CostmapStatus.__doc__
+
+
+class TestPlannerStatus:
+    def test_from_golden(self):
+        msg = PlannerStatus.from_cdr(_read_golden("PlannerStatus"))
+        _assert_header_fields(msg)
+        for name, value in _PLANNER_GOLDEN_FIELDS.items():
+            assert getattr(msg, name) == value, name
+
+    def test_build_matches_golden(self):
+        golden = _read_golden("PlannerStatus")
+        msg = PlannerStatus(
+            header=_golden_header(), reset_stamp=_golden_reset(), **_PLANNER_GOLDEN_FIELDS
+        )
+        assert msg.to_bytes() == golden
+        assert msg.cdr_size == len(golden)
+
+    def test_defaults(self, sample_header):
+        nan_fields = ("known_free_length", "speed_limit", "time_to_collision")
+        msg = PlannerStatus(header=sample_header)
+        assert (msg.reset_stamp.sec, msg.reset_stamp.nanosec) == (0, 0)
+        for name in _PLANNER_GOLDEN_FIELDS:
+            if name in nan_fields:
+                assert math.isnan(getattr(msg, name)), name
+            else:
+                assert getattr(msg, name) == 0, name
+        restored = PlannerStatus.from_cdr(msg.to_bytes())
+        for name in nan_fields:
+            assert math.isnan(getattr(restored, name)), name
+
+    @pytest.mark.parametrize("length", range(17))
+    def test_round_trip_frame_id_lengths(self, length):
+        frame_id = "abcdefghijklmnopq"[:length]
+        header = Header(stamp=Time(sec=7, nanosec=9), frame_id=frame_id)
+        msg = PlannerStatus(header=header, reset_stamp=_golden_reset(), **_PLANNER_GOLDEN_FIELDS)
+        restored = PlannerStatus.from_cdr(msg.to_bytes())
+        assert restored.frame_id == frame_id
+        assert (restored.stamp.sec, restored.stamp.nanosec) == (7, 9)
+        assert (restored.reset_stamp.sec, restored.reset_stamp.nanosec) == _GOLDEN_RESET
+        for name, value in _PLANNER_GOLDEN_FIELDS.items():
+            assert getattr(restored, name) == value, name
+
+    def test_truncated_buffer_rejected(self):
+        golden = _read_golden("PlannerStatus")
+        with pytest.raises(ValueError):
+            PlannerStatus.from_cdr(golden[:-1])
+
+    def test_constants(self):
+        assert PlannerStatus.STATE_UNKNOWN == 0
+        assert PlannerStatus.STATE_NO_GOAL == 1
+        assert PlannerStatus.STATE_PLANNING == 2
+        assert PlannerStatus.STATE_FOLLOWING == 3
+        assert PlannerStatus.STATE_REPLANNING == 4
+        assert PlannerStatus.STATE_NO_PATH == 5
+        assert PlannerStatus.STATE_GOAL_BLOCKED == 6
+        assert PlannerStatus.TERM_NONE == 0
+        assert PlannerStatus.TERM_STOPPING_DISTANCE == 1
+        assert PlannerStatus.TERM_TIME_TO_COLLISION == 2
+        assert PlannerStatus.TERM_CLEARANCE == 3
+        assert PlannerStatus.TERM_CURVATURE == 4
+
+    def test_experimental_doc(self):
+        assert "Experimental" in PlannerStatus.__doc__

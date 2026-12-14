@@ -35,8 +35,9 @@ use std::os::raw::c_char;
 use edgefirst_schemas::builtin_interfaces::{Duration, Time};
 use edgefirst_schemas::cdr::{decode_fixed, encode_fixed};
 use edgefirst_schemas::edgefirst_msgs::{
-    model_info, CameraFrame, Date, Detect, DetectBoxView, LocalTime, Mask, MaskView, Model,
-    ModelInfo, RadarCube, RadarInfo, TensorStamped, Track, Vibration,
+    costmap_status, model_info, planner_status, CameraFrame, CostmapStatus, Date, Detect,
+    DetectBoxView, LocalTime, Mask, MaskView, Model, ModelInfo, PlannerStatus, RadarCube,
+    RadarInfo, TensorStamped, Track, Vibration,
 };
 use edgefirst_schemas::foxglove_msgs::{
     FoxgloveCircleAnnotations, FoxgloveColor, FoxgloveCompressedImage, FoxgloveCompressedVideo,
@@ -5043,6 +5044,365 @@ impl PyVibration {
     }
 }
 
+// ── edgefirst_msgs.CostmapStatus (buffer-backed) ────────────────────
+
+/// `edgefirst_msgs.CostmapStatus` — counters and state published by the
+/// costmap service with each grid.
+///
+/// **Experimental:** draft schema for testing the navigation prototype;
+/// fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `stamp` is the stamp of the source scan. Counters count from
+/// `reset_stamp`. Unknown scalars are NaN; unknown enums are 0.
+#[pyclass(
+    name = "CostmapStatus",
+    module = "edgefirst.schemas.edgefirst_msgs",
+    frozen
+)]
+pub struct PyCostmapStatus {
+    inner: CostmapStatus<PyBuf>,
+}
+
+#[pymethods]
+impl PyCostmapStatus {
+    #[classattr]
+    const FLAG_POSE_EXTRAPOLATED: u32 = costmap_status::FLAG_POSE_EXTRAPOLATED;
+    #[classattr]
+    const FLAG_SINGLE_SCAN: u32 = costmap_status::FLAG_SINGLE_SCAN;
+    #[classattr]
+    const FLAG_CLASS_MISS: u32 = costmap_status::FLAG_CLASS_MISS;
+    #[classattr]
+    const POSE_SOURCE_UNKNOWN: u8 = costmap_status::POSE_SOURCE_UNKNOWN;
+    #[classattr]
+    const POSE_SOURCE_ODOMETRY: u8 = costmap_status::POSE_SOURCE_ODOMETRY;
+    #[classattr]
+    const POSE_SOURCE_EXTERNAL: u8 = costmap_status::POSE_SOURCE_EXTERNAL;
+    #[classattr]
+    const POSE_SOURCE_STATIC: u8 = costmap_status::POSE_SOURCE_STATIC;
+    #[classattr]
+    const POSE_SOURCE_NONE: u8 = costmap_status::POSE_SOURCE_NONE;
+    #[classattr]
+    const SOURCE_UNKNOWN: u8 = costmap_status::SOURCE_UNKNOWN;
+    #[classattr]
+    const SOURCE_LIDAR_CAMERA: u8 = costmap_status::SOURCE_LIDAR_CAMERA;
+    #[classattr]
+    const SOURCE_LIDAR: u8 = costmap_status::SOURCE_LIDAR;
+    #[classattr]
+    const SOURCE_CAMERA: u8 = costmap_status::SOURCE_CAMERA;
+    #[classattr]
+    const SOURCE_NONE: u8 = costmap_status::SOURCE_NONE;
+    #[classattr]
+    const HEALTH_UNKNOWN: u8 = costmap_status::HEALTH_UNKNOWN;
+    #[classattr]
+    const HEALTH_OK: u8 = costmap_status::HEALTH_OK;
+    #[classattr]
+    const HEALTH_STALE: u8 = costmap_status::HEALTH_STALE;
+    #[classattr]
+    const HEALTH_MISSING: u8 = costmap_status::HEALTH_MISSING;
+
+    #[new]
+    #[pyo3(signature = (
+        header,
+        reset_stamp=None,
+        scans_processed=0,
+        scans_skipped=0,
+        scans_dropped=0,
+        class_misses=0,
+        conflicts=0,
+        flags=0,
+        trusted_range=f32::NAN,
+        pose_source=0,
+        source_mode=0,
+        lidar_health=0,
+        camera_health=0,
+        imu_health=0,
+    ))]
+    fn new(
+        header: &PyHeader,
+        reset_stamp: Option<PyTime>,
+        scans_processed: u32,
+        scans_skipped: u32,
+        scans_dropped: u32,
+        class_misses: u32,
+        conflicts: u32,
+        flags: u32,
+        trusted_range: f32,
+        pose_source: u8,
+        source_mode: u8,
+        lidar_health: u8,
+        camera_health: u8,
+        imu_health: u8,
+    ) -> PyResult<Self> {
+        let stamp = header.inner.stamp();
+        let frame_id = header.inner.frame_id().to_string();
+        let reset = reset_stamp
+            .map(|t| t.0)
+            .unwrap_or(Time { sec: 0, nanosec: 0 });
+        let inner = CostmapStatus::builder()
+            .stamp(stamp)
+            .frame_id(frame_id.as_str())
+            .reset_stamp(reset)
+            .scans_processed(scans_processed)
+            .scans_skipped(scans_skipped)
+            .scans_dropped(scans_dropped)
+            .class_misses(class_misses)
+            .conflicts(conflicts)
+            .flags(flags)
+            .trusted_range(trusted_range)
+            .pose_source(pose_source)
+            .source_mode(source_mode)
+            .lidar_health(lidar_health)
+            .camera_health(camera_health)
+            .imu_health(imu_health)
+            .build()
+            .map_err(map_cdr_err)?;
+        Ok(Self {
+            inner: inner.map_buffer(PyBuf::Owned),
+        })
+    }
+
+    #[classmethod]
+    fn from_cdr(
+        _cls: &Bound<'_, PyType>,
+        _py: Python<'_>,
+        buf: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let pybuf = smart_buffer(buf)?;
+        let inner = CostmapStatus::from_cdr(pybuf).map_err(map_cdr_err)?;
+        Ok(Self { inner })
+    }
+
+    #[getter]
+    fn stamp(&self) -> PyTime {
+        PyTime(self.inner.stamp())
+    }
+    #[getter]
+    fn frame_id(&self) -> &str {
+        self.inner.frame_id()
+    }
+    #[getter]
+    fn reset_stamp(&self) -> PyTime {
+        PyTime(self.inner.reset_stamp())
+    }
+    #[getter]
+    fn scans_processed(&self) -> u32 {
+        self.inner.scans_processed()
+    }
+    #[getter]
+    fn scans_skipped(&self) -> u32 {
+        self.inner.scans_skipped()
+    }
+    #[getter]
+    fn scans_dropped(&self) -> u32 {
+        self.inner.scans_dropped()
+    }
+    #[getter]
+    fn class_misses(&self) -> u32 {
+        self.inner.class_misses()
+    }
+    #[getter]
+    fn conflicts(&self) -> u32 {
+        self.inner.conflicts()
+    }
+    #[getter]
+    fn flags(&self) -> u32 {
+        self.inner.flags()
+    }
+    #[getter]
+    fn trusted_range(&self) -> f32 {
+        self.inner.trusted_range()
+    }
+    #[getter]
+    fn pose_source(&self) -> u8 {
+        self.inner.pose_source()
+    }
+    #[getter]
+    fn source_mode(&self) -> u8 {
+        self.inner.source_mode()
+    }
+    #[getter]
+    fn lidar_health(&self) -> u8 {
+        self.inner.lidar_health()
+    }
+    #[getter]
+    fn camera_health(&self) -> u8 {
+        self.inner.camera_health()
+    }
+    #[getter]
+    fn imu_health(&self) -> u8 {
+        self.inner.imu_health()
+    }
+    #[getter]
+    fn cdr_size(&self) -> usize {
+        self.inner.as_cdr().len()
+    }
+    fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, self.inner.as_cdr())
+    }
+}
+
+// ── edgefirst_msgs.PlannerStatus (buffer-backed) ────────────────────
+
+/// `edgefirst_msgs.PlannerStatus` — counters and state published by the
+/// planner service each planning cycle.
+///
+/// **Experimental:** draft schema for testing the navigation prototype;
+/// fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `stamp` is the stamp of the scan behind the grid the plan was last
+/// checked against. Counters count from `reset_stamp`. Unknown scalars are
+/// NaN; unknown enums are 0.
+#[pyclass(
+    name = "PlannerStatus",
+    module = "edgefirst.schemas.edgefirst_msgs",
+    frozen
+)]
+pub struct PyPlannerStatus {
+    inner: PlannerStatus<PyBuf>,
+}
+
+#[pymethods]
+impl PyPlannerStatus {
+    #[classattr]
+    const STATE_UNKNOWN: u8 = planner_status::STATE_UNKNOWN;
+    #[classattr]
+    const STATE_NO_GOAL: u8 = planner_status::STATE_NO_GOAL;
+    #[classattr]
+    const STATE_PLANNING: u8 = planner_status::STATE_PLANNING;
+    #[classattr]
+    const STATE_FOLLOWING: u8 = planner_status::STATE_FOLLOWING;
+    #[classattr]
+    const STATE_REPLANNING: u8 = planner_status::STATE_REPLANNING;
+    #[classattr]
+    const STATE_NO_PATH: u8 = planner_status::STATE_NO_PATH;
+    #[classattr]
+    const STATE_GOAL_BLOCKED: u8 = planner_status::STATE_GOAL_BLOCKED;
+    #[classattr]
+    const TERM_NONE: u8 = planner_status::TERM_NONE;
+    #[classattr]
+    const TERM_STOPPING_DISTANCE: u8 = planner_status::TERM_STOPPING_DISTANCE;
+    #[classattr]
+    const TERM_TIME_TO_COLLISION: u8 = planner_status::TERM_TIME_TO_COLLISION;
+    #[classattr]
+    const TERM_CLEARANCE: u8 = planner_status::TERM_CLEARANCE;
+    #[classattr]
+    const TERM_CURVATURE: u8 = planner_status::TERM_CURVATURE;
+
+    #[new]
+    #[pyo3(signature = (
+        header,
+        reset_stamp=None,
+        plans=0,
+        failed_checks=0,
+        inputs_skipped=0,
+        known_free_length=f32::NAN,
+        speed_limit=f32::NAN,
+        time_to_collision=f32::NAN,
+        state=0,
+        speed_limit_term=0,
+    ))]
+    fn new(
+        header: &PyHeader,
+        reset_stamp: Option<PyTime>,
+        plans: u32,
+        failed_checks: u32,
+        inputs_skipped: u32,
+        known_free_length: f32,
+        speed_limit: f32,
+        time_to_collision: f32,
+        state: u8,
+        speed_limit_term: u8,
+    ) -> PyResult<Self> {
+        let stamp = header.inner.stamp();
+        let frame_id = header.inner.frame_id().to_string();
+        let reset = reset_stamp
+            .map(|t| t.0)
+            .unwrap_or(Time { sec: 0, nanosec: 0 });
+        let inner = PlannerStatus::builder()
+            .stamp(stamp)
+            .frame_id(frame_id.as_str())
+            .reset_stamp(reset)
+            .plans(plans)
+            .failed_checks(failed_checks)
+            .inputs_skipped(inputs_skipped)
+            .known_free_length(known_free_length)
+            .speed_limit(speed_limit)
+            .time_to_collision(time_to_collision)
+            .state(state)
+            .speed_limit_term(speed_limit_term)
+            .build()
+            .map_err(map_cdr_err)?;
+        Ok(Self {
+            inner: inner.map_buffer(PyBuf::Owned),
+        })
+    }
+
+    #[classmethod]
+    fn from_cdr(
+        _cls: &Bound<'_, PyType>,
+        _py: Python<'_>,
+        buf: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let pybuf = smart_buffer(buf)?;
+        let inner = PlannerStatus::from_cdr(pybuf).map_err(map_cdr_err)?;
+        Ok(Self { inner })
+    }
+
+    #[getter]
+    fn stamp(&self) -> PyTime {
+        PyTime(self.inner.stamp())
+    }
+    #[getter]
+    fn frame_id(&self) -> &str {
+        self.inner.frame_id()
+    }
+    #[getter]
+    fn reset_stamp(&self) -> PyTime {
+        PyTime(self.inner.reset_stamp())
+    }
+    #[getter]
+    fn plans(&self) -> u32 {
+        self.inner.plans()
+    }
+    #[getter]
+    fn failed_checks(&self) -> u32 {
+        self.inner.failed_checks()
+    }
+    #[getter]
+    fn inputs_skipped(&self) -> u32 {
+        self.inner.inputs_skipped()
+    }
+    #[getter]
+    fn known_free_length(&self) -> f32 {
+        self.inner.known_free_length()
+    }
+    #[getter]
+    fn speed_limit(&self) -> f32 {
+        self.inner.speed_limit()
+    }
+    #[getter]
+    fn time_to_collision(&self) -> f32 {
+        self.inner.time_to_collision()
+    }
+    #[getter]
+    fn state(&self) -> u8 {
+        self.inner.state()
+    }
+    #[getter]
+    fn speed_limit_term(&self) -> u8 {
+        self.inner.speed_limit_term()
+    }
+    #[getter]
+    fn cdr_size(&self) -> usize {
+        self.inner.as_cdr().len()
+    }
+    fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, self.inner.as_cdr())
+    }
+}
+
 // ── edgefirst_msgs.ModelInfo (buffer-backed) ────────────────────────
 
 #[pyclass(
@@ -7986,6 +8346,8 @@ fn schemas(m: &Bound<'_, PyModule>) -> PyResult<()> {
     edgef.add_class::<PyTrack>()?;
     edgef.add_class::<PyRadarInfo>()?;
     edgef.add_class::<PyVibration>()?;
+    edgef.add_class::<PyCostmapStatus>()?;
+    edgef.add_class::<PyPlannerStatus>()?;
     edgef.add_class::<PyModelInfo>()?;
     edgef.add_class::<PyDetectBox>()?;
     // Backwards-compatibility alias: the message was exposed as `Box` in the

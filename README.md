@@ -353,6 +353,10 @@ Specialized types for edge AI perception workflows:
 - **`RadarInfo`** - Radar sensor calibration and metadata
 - **`Model`** - Neural network model metadata
 - **`ModelInfo`** - Inference performance instrumentation
+- **`CostmapStatus`** *(experimental)* - Counters and state of the navigation costmap service
+- **`PlannerStatus`** *(experimental)* - Counters and state of the navigation planner service
+
+Types marked *experimental* are draft schemas for testing the navigation prototype. Their fields, constants and CDR layout are likely to change, including breaking changes, until they are finalized.
 
 Full message definitions and field descriptions are in the [API Reference](https://docs.rs/edgefirst-schemas/).
 

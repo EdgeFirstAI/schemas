@@ -164,6 +164,56 @@ extern "C" {
     // edgefirst_msgs::Vibration
     fn edgefirst_msgs_vibration_set_band_lower_hz(buf: *mut u8, len: usize, v: f32) -> i32;
 
+    // edgefirst_msgs::CostmapStatus
+    fn edgefirst_msgs_costmap_status_set_stamp(
+        buf: *mut u8,
+        len: usize,
+        sec: i32,
+        nsec: u32,
+    ) -> i32;
+    fn edgefirst_msgs_costmap_status_set_reset_stamp(
+        buf: *mut u8,
+        len: usize,
+        sec: i32,
+        nsec: u32,
+    ) -> i32;
+    fn edgefirst_msgs_costmap_status_set_scans_processed(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_costmap_status_set_scans_skipped(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_costmap_status_set_scans_dropped(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_costmap_status_set_class_misses(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_costmap_status_set_conflicts(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_costmap_status_set_flags(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_costmap_status_set_trusted_range(buf: *mut u8, len: usize, v: f32) -> i32;
+    fn edgefirst_msgs_costmap_status_set_pose_source(buf: *mut u8, len: usize, v: u8) -> i32;
+    fn edgefirst_msgs_costmap_status_set_source_mode(buf: *mut u8, len: usize, v: u8) -> i32;
+    fn edgefirst_msgs_costmap_status_set_lidar_health(buf: *mut u8, len: usize, v: u8) -> i32;
+    fn edgefirst_msgs_costmap_status_set_camera_health(buf: *mut u8, len: usize, v: u8) -> i32;
+    fn edgefirst_msgs_costmap_status_set_imu_health(buf: *mut u8, len: usize, v: u8) -> i32;
+
+    // edgefirst_msgs::PlannerStatus
+    fn edgefirst_msgs_planner_status_set_stamp(
+        buf: *mut u8,
+        len: usize,
+        sec: i32,
+        nsec: u32,
+    ) -> i32;
+    fn edgefirst_msgs_planner_status_set_reset_stamp(
+        buf: *mut u8,
+        len: usize,
+        sec: i32,
+        nsec: u32,
+    ) -> i32;
+    fn edgefirst_msgs_planner_status_set_plans(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_planner_status_set_failed_checks(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_planner_status_set_inputs_skipped(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_planner_status_set_known_free_length(buf: *mut u8, len: usize, v: f32)
+        -> i32;
+    fn edgefirst_msgs_planner_status_set_speed_limit(buf: *mut u8, len: usize, v: f32) -> i32;
+    fn edgefirst_msgs_planner_status_set_time_to_collision(buf: *mut u8, len: usize, v: f32)
+        -> i32;
+    fn edgefirst_msgs_planner_status_set_state(buf: *mut u8, len: usize, v: u8) -> i32;
+    fn edgefirst_msgs_planner_status_set_speed_limit_term(buf: *mut u8, len: usize, v: u8) -> i32;
+
     // foxglove_msgs::FoxgloveCompressedVideo
     fn foxglove_msgs_compressed_video_set_stamp(
         buf: *mut u8,
@@ -851,6 +901,186 @@ fn edgefirst_msgs_vibration_in_place_set_band_lower_hz() {
     let decoded = edgefirst_msgs::Vibration::from_cdr(&buf[..]).unwrap();
     assert_eq!(decoded.band_lower_hz(), 20.0);
     assert_eq!(decoded.band_upper_hz(), 100.0);
+}
+
+// ----- edgefirst_msgs::CostmapStatus -----
+
+#[test]
+fn edgefirst_msgs_costmap_status_in_place_setters() {
+    use edgefirst_msgs::costmap_status as cs;
+    let msg = edgefirst_msgs::CostmapStatus::builder()
+        .stamp(Time::new(1, 2))
+        .frame_id("map")
+        .reset_stamp(Time::new(3, 4))
+        .build()
+        .unwrap();
+    let mut buf = msg.into_cdr();
+    let len = buf.len();
+    let p = buf.as_mut_ptr();
+    unsafe {
+        assert_eq!(edgefirst_msgs_costmap_status_set_stamp(p, len, 10, 20), 0);
+        assert_eq!(
+            edgefirst_msgs_costmap_status_set_reset_stamp(p, len, 30, 40),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_costmap_status_set_scans_processed(p, len, 101),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_costmap_status_set_scans_skipped(p, len, 102),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_costmap_status_set_scans_dropped(p, len, 103),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_costmap_status_set_class_misses(p, len, 104),
+            0
+        );
+        assert_eq!(edgefirst_msgs_costmap_status_set_conflicts(p, len, 105), 0);
+        assert_eq!(
+            edgefirst_msgs_costmap_status_set_flags(p, len, cs::FLAG_CLASS_MISS),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_costmap_status_set_trusted_range(p, len, 6.5),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_costmap_status_set_pose_source(p, len, cs::POSE_SOURCE_EXTERNAL),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_costmap_status_set_source_mode(p, len, cs::SOURCE_CAMERA),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_costmap_status_set_lidar_health(p, len, cs::HEALTH_OK),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_costmap_status_set_camera_health(p, len, cs::HEALTH_STALE),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_costmap_status_set_imu_health(p, len, cs::HEALTH_MISSING),
+            0
+        );
+    }
+    let decoded = edgefirst_msgs::CostmapStatus::from_cdr(&buf[..]).unwrap();
+    assert_eq!(decoded.stamp(), Time::new(10, 20));
+    assert_eq!(decoded.frame_id(), "map");
+    assert_eq!(decoded.reset_stamp(), Time::new(30, 40));
+    assert_eq!(decoded.scans_processed(), 101);
+    assert_eq!(decoded.scans_skipped(), 102);
+    assert_eq!(decoded.scans_dropped(), 103);
+    assert_eq!(decoded.class_misses(), 104);
+    assert_eq!(decoded.conflicts(), 105);
+    assert_eq!(decoded.flags(), cs::FLAG_CLASS_MISS);
+    assert_eq!(decoded.trusted_range(), 6.5);
+    assert_eq!(decoded.pose_source(), cs::POSE_SOURCE_EXTERNAL);
+    assert_eq!(decoded.source_mode(), cs::SOURCE_CAMERA);
+    assert_eq!(decoded.lidar_health(), cs::HEALTH_OK);
+    assert_eq!(decoded.camera_health(), cs::HEALTH_STALE);
+    assert_eq!(decoded.imu_health(), cs::HEALTH_MISSING);
+}
+
+#[test]
+fn edgefirst_msgs_costmap_status_in_place_errors() {
+    let rc = unsafe { edgefirst_msgs_costmap_status_set_flags(std::ptr::null_mut(), 0, 1) };
+    assert_eq!(rc, -1);
+    assert_eq!(errno(), libc::EINVAL);
+
+    let mut buf = edgefirst_msgs::CostmapStatus::builder()
+        .build()
+        .unwrap()
+        .into_cdr();
+    let short = buf.len() - 1;
+    let rc = unsafe { edgefirst_msgs_costmap_status_set_imu_health(buf.as_mut_ptr(), short, 1) };
+    assert_eq!(rc, -1);
+    assert_eq!(errno(), libc::EBADMSG);
+}
+
+// ----- edgefirst_msgs::PlannerStatus -----
+
+#[test]
+fn edgefirst_msgs_planner_status_in_place_setters() {
+    use edgefirst_msgs::planner_status as ps;
+    let msg = edgefirst_msgs::PlannerStatus::builder()
+        .stamp(Time::new(1, 2))
+        .frame_id("odom")
+        .reset_stamp(Time::new(3, 4))
+        .build()
+        .unwrap();
+    let mut buf = msg.into_cdr();
+    let len = buf.len();
+    let p = buf.as_mut_ptr();
+    unsafe {
+        assert_eq!(edgefirst_msgs_planner_status_set_stamp(p, len, 10, 20), 0);
+        assert_eq!(
+            edgefirst_msgs_planner_status_set_reset_stamp(p, len, 30, 40),
+            0
+        );
+        assert_eq!(edgefirst_msgs_planner_status_set_plans(p, len, 201), 0);
+        assert_eq!(
+            edgefirst_msgs_planner_status_set_failed_checks(p, len, 202),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_planner_status_set_inputs_skipped(p, len, 203),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_planner_status_set_known_free_length(p, len, 2.25),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_planner_status_set_speed_limit(p, len, 0.5),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_planner_status_set_time_to_collision(p, len, 9.0),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_planner_status_set_state(p, len, ps::STATE_NO_PATH),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_planner_status_set_speed_limit_term(p, len, ps::TERM_STOPPING_DISTANCE),
+            0
+        );
+    }
+    let decoded = edgefirst_msgs::PlannerStatus::from_cdr(&buf[..]).unwrap();
+    assert_eq!(decoded.stamp(), Time::new(10, 20));
+    assert_eq!(decoded.frame_id(), "odom");
+    assert_eq!(decoded.reset_stamp(), Time::new(30, 40));
+    assert_eq!(decoded.plans(), 201);
+    assert_eq!(decoded.failed_checks(), 202);
+    assert_eq!(decoded.inputs_skipped(), 203);
+    assert_eq!(decoded.known_free_length(), 2.25);
+    assert_eq!(decoded.speed_limit(), 0.5);
+    assert_eq!(decoded.time_to_collision(), 9.0);
+    assert_eq!(decoded.state(), ps::STATE_NO_PATH);
+    assert_eq!(decoded.speed_limit_term(), ps::TERM_STOPPING_DISTANCE);
+}
+
+#[test]
+fn edgefirst_msgs_planner_status_in_place_errors() {
+    let rc = unsafe { edgefirst_msgs_planner_status_set_state(std::ptr::null_mut(), 0, 1) };
+    assert_eq!(rc, -1);
+    assert_eq!(errno(), libc::EINVAL);
+
+    let mut buf = edgefirst_msgs::PlannerStatus::builder()
+        .build()
+        .unwrap()
+        .into_cdr();
+    let short = buf.len() - 1;
+    let rc = unsafe { edgefirst_msgs_planner_status_set_plans(buf.as_mut_ptr(), short, 1) };
+    assert_eq!(rc, -1);
+    assert_eq!(errno(), libc::EBADMSG);
 }
 
 // ----- foxglove_msgs::FoxgloveCompressedVideo -----

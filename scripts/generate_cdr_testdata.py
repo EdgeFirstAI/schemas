@@ -46,7 +46,7 @@ from legacy import edgefirst_msgs as _legacy_edgefirst_msgs  # noqa: E402
 from legacy import default_field  # noqa: E402  (removed from edgefirst.schemas in 3.2.0)
 
 from pycdr2 import IdlStruct
-from pycdr2.types import float64, int16, int32, sequence, uint8, uint32
+from pycdr2.types import float32, float64, int16, int32, sequence, uint8, uint32
 
 from edgefirst.schemas import (
     builtin_interfaces,
@@ -132,6 +132,42 @@ class _ModelInfo(IdlStruct, typename="edgefirst_msgs/ModelInfo"):
     model_name: str
     input_dtype: uint8
     output_dtype: uint8
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# edgefirst_msgs/CostmapStatus and PlannerStatus — not in the legacy module
+# ═══════════════════════════════════════════════════════════════════════════
+
+@dataclass
+class _CostmapStatus(IdlStruct, typename="edgefirst_msgs/CostmapStatus"):
+    header: _legacy_edgefirst_msgs.Header
+    reset_stamp: _legacy_builtin_interfaces.Time
+    scans_processed: uint32
+    scans_skipped: uint32
+    scans_dropped: uint32
+    class_misses: uint32
+    conflicts: uint32
+    flags: uint32
+    trusted_range: float32
+    pose_source: uint8
+    source_mode: uint8
+    lidar_health: uint8
+    camera_health: uint8
+    imu_health: uint8
+
+
+@dataclass
+class _PlannerStatus(IdlStruct, typename="edgefirst_msgs/PlannerStatus"):
+    header: _legacy_edgefirst_msgs.Header
+    reset_stamp: _legacy_builtin_interfaces.Time
+    plans: uint32
+    failed_checks: uint32
+    inputs_skipped: uint32
+    known_free_length: float32
+    speed_limit: float32
+    time_to_collision: float32
+    state: uint8
+    speed_limit_term: uint8
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -788,6 +824,40 @@ def gen_edgefirst_msgs():
                   band_upper_hz=1000.0,
                   vibration=geometry_msgs.Vector3(x=0.42, y=0.51, z=0.37),
                   clipping=[3, 1, 0]))
+
+    _ns_header = _le.Header(
+        stamp=_le.Time(sec=STAMP.sec, nanosec=STAMP.nanosec), frame_id=FRAME_ID)
+    _ns_reset = _legacy_builtin_interfaces.Time(sec=1234567000, nanosec=500)
+
+    write_cdr("edgefirst_msgs", "CostmapStatus",
+              _CostmapStatus(
+                  header=_ns_header,
+                  reset_stamp=_ns_reset,
+                  scans_processed=1200,
+                  scans_skipped=7,
+                  scans_dropped=3,
+                  class_misses=11,
+                  conflicts=42,
+                  flags=0b101,  # FLAG_POSE_EXTRAPOLATED | FLAG_CLASS_MISS
+                  trusted_range=5.5,
+                  pose_source=3,    # POSE_SOURCE_STATIC
+                  source_mode=1,    # SOURCE_LIDAR_CAMERA
+                  lidar_health=1,   # HEALTH_OK
+                  camera_health=2,  # HEALTH_STALE
+                  imu_health=3))    # HEALTH_MISSING
+
+    write_cdr("edgefirst_msgs", "PlannerStatus",
+              _PlannerStatus(
+                  header=_ns_header,
+                  reset_stamp=_ns_reset,
+                  plans=345,
+                  failed_checks=12,
+                  inputs_skipped=4,
+                  known_free_length=3.25,
+                  speed_limit=0.75,
+                  time_to_collision=2.5,
+                  state=4,             # STATE_REPLANNING
+                  speed_limit_term=2))  # TERM_TIME_TO_COLLISION
 
     # ── Tensor family ────────────────────────────────────────────────────
     #

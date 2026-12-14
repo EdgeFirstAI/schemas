@@ -243,6 +243,8 @@ represented as opaque handles wrapping an internal CDR byte buffer.
 | Track | edgefirst_msgs |
 | DetectBox | edgefirst_msgs |
 | LocalTime | edgefirst_msgs |
+| CostmapStatus (experimental) | edgefirst_msgs |
+| PlannerStatus (experimental) | edgefirst_msgs |
 
 **Pattern:**
 
@@ -1655,6 +1657,170 @@ const char* edgefirst_msgs_local_time_get_frame_id(const edgefirst_msgs_local_ti
 int16_t     edgefirst_msgs_local_time_get_timezone(const edgefirst_msgs_local_time_t* view);
 
 const uint8_t* edgefirst_msgs_local_time_as_cdr(const edgefirst_msgs_local_time_t* view, size_t* out_len);
+```
+
+#### CostmapStatus
+
+> **Experimental:** draft schema for testing the navigation prototype; fields, constants and the CDR layout are likely to change, including breaking changes, until the schema is finalized.
+
+Counters and state published by the costmap service with each grid. The header stamp is the stamp of the source scan. Counters count from `reset_stamp`. Unknown float fields are NaN; unknown enum fields are 0.
+
+```c
+edgefirst_msgs_costmap_status_t* edgefirst_msgs_costmap_status_from_cdr(const uint8_t* data, size_t len);
+void        edgefirst_msgs_costmap_status_free(edgefirst_msgs_costmap_status_t* view);
+
+int32_t     edgefirst_msgs_costmap_status_get_stamp_sec(const edgefirst_msgs_costmap_status_t* view);
+uint32_t    edgefirst_msgs_costmap_status_get_stamp_nanosec(const edgefirst_msgs_costmap_status_t* view);
+const char* edgefirst_msgs_costmap_status_get_frame_id(const edgefirst_msgs_costmap_status_t* view);
+int32_t     edgefirst_msgs_costmap_status_get_reset_stamp_sec(const edgefirst_msgs_costmap_status_t* view);
+uint32_t    edgefirst_msgs_costmap_status_get_reset_stamp_nanosec(const edgefirst_msgs_costmap_status_t* view);
+uint32_t    edgefirst_msgs_costmap_status_get_scans_processed(const edgefirst_msgs_costmap_status_t* view);
+uint32_t    edgefirst_msgs_costmap_status_get_scans_skipped(const edgefirst_msgs_costmap_status_t* view);
+uint32_t    edgefirst_msgs_costmap_status_get_scans_dropped(const edgefirst_msgs_costmap_status_t* view);
+uint32_t    edgefirst_msgs_costmap_status_get_class_misses(const edgefirst_msgs_costmap_status_t* view);
+uint32_t    edgefirst_msgs_costmap_status_get_conflicts(const edgefirst_msgs_costmap_status_t* view);
+uint32_t    edgefirst_msgs_costmap_status_get_flags(const edgefirst_msgs_costmap_status_t* view);
+float       edgefirst_msgs_costmap_status_get_trusted_range(const edgefirst_msgs_costmap_status_t* view);
+uint8_t     edgefirst_msgs_costmap_status_get_pose_source(const edgefirst_msgs_costmap_status_t* view);
+uint8_t     edgefirst_msgs_costmap_status_get_source_mode(const edgefirst_msgs_costmap_status_t* view);
+uint8_t     edgefirst_msgs_costmap_status_get_lidar_health(const edgefirst_msgs_costmap_status_t* view);
+uint8_t     edgefirst_msgs_costmap_status_get_camera_health(const edgefirst_msgs_costmap_status_t* view);
+uint8_t     edgefirst_msgs_costmap_status_get_imu_health(const edgefirst_msgs_costmap_status_t* view);
+
+const uint8_t* edgefirst_msgs_costmap_status_as_cdr(const edgefirst_msgs_costmap_status_t* view, size_t* out_len);
+```
+
+Getters return 0 (or `NULL` for `frame_id`) when `view` is `NULL`.
+
+| Field | Constants |
+|-------|-----------|
+| `flags` (bitmask) | `EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_POSE_EXTRAPOLATED` (1), `_FLAG_SINGLE_SCAN` (2), `_FLAG_CLASS_MISS` (4) |
+| `pose_source` | `EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_UNKNOWN` (0), `_ODOMETRY` (1), `_EXTERNAL` (2), `_STATIC` (3), `_NONE` (4) |
+| `source_mode` | `EDGEFIRST_MSGS_COSTMAP_STATUS_SOURCE_UNKNOWN` (0), `_LIDAR_CAMERA` (1), `_LIDAR` (2), `_CAMERA` (3), `_NONE` (4) |
+| `lidar_health`, `camera_health`, `imu_health` | `EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_UNKNOWN` (0), `_OK` (1), `_STALE` (2), `_MISSING` (3) |
+
+The C++ wrapper exposes the same values as `static constexpr` members of `edgefirst::schemas::edgefirst_msgs::CostmapStatusView` without the package and type prefix (for example `CostmapStatusView::HEALTH_OK`).
+
+**Builder:**
+
+```c
+edgefirst_msgs_costmap_status_builder_t* edgefirst_msgs_costmap_status_builder_new(void);
+void edgefirst_msgs_costmap_status_builder_free(edgefirst_msgs_costmap_status_builder_t* b);
+
+void edgefirst_msgs_costmap_status_builder_set_stamp(edgefirst_msgs_costmap_status_builder_t* b, int32_t sec, uint32_t nanosec);
+int  edgefirst_msgs_costmap_status_builder_set_frame_id(edgefirst_msgs_costmap_status_builder_t* b, const char* s);
+void edgefirst_msgs_costmap_status_builder_set_reset_stamp(edgefirst_msgs_costmap_status_builder_t* b, int32_t sec, uint32_t nanosec);
+void edgefirst_msgs_costmap_status_builder_set_scans_processed(edgefirst_msgs_costmap_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_costmap_status_builder_set_scans_skipped(edgefirst_msgs_costmap_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_costmap_status_builder_set_scans_dropped(edgefirst_msgs_costmap_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_costmap_status_builder_set_class_misses(edgefirst_msgs_costmap_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_costmap_status_builder_set_conflicts(edgefirst_msgs_costmap_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_costmap_status_builder_set_flags(edgefirst_msgs_costmap_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_costmap_status_builder_set_trusted_range(edgefirst_msgs_costmap_status_builder_t* b, float v);
+void edgefirst_msgs_costmap_status_builder_set_pose_source(edgefirst_msgs_costmap_status_builder_t* b, uint8_t v);
+void edgefirst_msgs_costmap_status_builder_set_source_mode(edgefirst_msgs_costmap_status_builder_t* b, uint8_t v);
+void edgefirst_msgs_costmap_status_builder_set_lidar_health(edgefirst_msgs_costmap_status_builder_t* b, uint8_t v);
+void edgefirst_msgs_costmap_status_builder_set_camera_health(edgefirst_msgs_costmap_status_builder_t* b, uint8_t v);
+void edgefirst_msgs_costmap_status_builder_set_imu_health(edgefirst_msgs_costmap_status_builder_t* b, uint8_t v);
+
+int  edgefirst_msgs_costmap_status_builder_build(edgefirst_msgs_costmap_status_builder_t* b, uint8_t** out_bytes, size_t* out_len);
+int  edgefirst_msgs_costmap_status_builder_encode_into(edgefirst_msgs_costmap_status_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
+```
+
+A new builder has counters, flags and enums at 0 and `trusted_range` at NaN. `set_frame_id` copies the string and returns -1 (errno: `EINVAL`) for a `NULL` builder, `NULL` string or invalid UTF-8. `build` returns a heap buffer released with `edgefirst_schemas_bytes_free`; `encode_into` writes into the caller's buffer and returns -1 with `ENOBUFS` when `cap` is too small.
+
+**In-place setters:**
+
+```c
+int32_t edgefirst_msgs_costmap_status_set_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+int32_t edgefirst_msgs_costmap_status_set_reset_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+int32_t edgefirst_msgs_costmap_status_set_scans_processed(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_costmap_status_set_scans_skipped(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_costmap_status_set_scans_dropped(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_costmap_status_set_class_misses(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_costmap_status_set_conflicts(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_costmap_status_set_flags(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_costmap_status_set_trusted_range(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_costmap_status_set_pose_source(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_costmap_status_set_source_mode(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_costmap_status_set_lidar_health(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_costmap_status_set_camera_health(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_costmap_status_set_imu_health(uint8_t* buf, size_t len, uint8_t v);
+```
+
+#### PlannerStatus
+
+> **Experimental:** draft schema for testing the navigation prototype; fields, constants and the CDR layout are likely to change, including breaking changes, until the schema is finalized.
+
+Counters and state published by the planner service each planning cycle. The header stamp is the stamp of the scan behind the grid the plan was last checked against. Counters count from `reset_stamp`. Unknown float fields are NaN; unknown enum fields are 0.
+
+```c
+edgefirst_msgs_planner_status_t* edgefirst_msgs_planner_status_from_cdr(const uint8_t* data, size_t len);
+void        edgefirst_msgs_planner_status_free(edgefirst_msgs_planner_status_t* view);
+
+int32_t     edgefirst_msgs_planner_status_get_stamp_sec(const edgefirst_msgs_planner_status_t* view);
+uint32_t    edgefirst_msgs_planner_status_get_stamp_nanosec(const edgefirst_msgs_planner_status_t* view);
+const char* edgefirst_msgs_planner_status_get_frame_id(const edgefirst_msgs_planner_status_t* view);
+int32_t     edgefirst_msgs_planner_status_get_reset_stamp_sec(const edgefirst_msgs_planner_status_t* view);
+uint32_t    edgefirst_msgs_planner_status_get_reset_stamp_nanosec(const edgefirst_msgs_planner_status_t* view);
+uint32_t    edgefirst_msgs_planner_status_get_plans(const edgefirst_msgs_planner_status_t* view);
+uint32_t    edgefirst_msgs_planner_status_get_failed_checks(const edgefirst_msgs_planner_status_t* view);
+uint32_t    edgefirst_msgs_planner_status_get_inputs_skipped(const edgefirst_msgs_planner_status_t* view);
+float       edgefirst_msgs_planner_status_get_known_free_length(const edgefirst_msgs_planner_status_t* view);
+float       edgefirst_msgs_planner_status_get_speed_limit(const edgefirst_msgs_planner_status_t* view);
+float       edgefirst_msgs_planner_status_get_time_to_collision(const edgefirst_msgs_planner_status_t* view);
+uint8_t     edgefirst_msgs_planner_status_get_state(const edgefirst_msgs_planner_status_t* view);
+uint8_t     edgefirst_msgs_planner_status_get_speed_limit_term(const edgefirst_msgs_planner_status_t* view);
+
+const uint8_t* edgefirst_msgs_planner_status_as_cdr(const edgefirst_msgs_planner_status_t* view, size_t* out_len);
+```
+
+Getters return 0 (or `NULL` for `frame_id`) when `view` is `NULL`. `known_free_length` is in metres, `speed_limit` in m/s and `time_to_collision` in seconds.
+
+| Field | Constants |
+|-------|-----------|
+| `state` | `EDGEFIRST_MSGS_PLANNER_STATUS_STATE_UNKNOWN` (0), `_NO_GOAL` (1), `_PLANNING` (2), `_FOLLOWING` (3), `_REPLANNING` (4), `_NO_PATH` (5), `_GOAL_BLOCKED` (6) |
+| `speed_limit_term` | `EDGEFIRST_MSGS_PLANNER_STATUS_TERM_NONE` (0), `_STOPPING_DISTANCE` (1), `_TIME_TO_COLLISION` (2), `_CLEARANCE` (3), `_CURVATURE` (4) |
+
+The C++ wrapper exposes the same values as `static constexpr` members of `edgefirst::schemas::edgefirst_msgs::PlannerStatusView` (for example `PlannerStatusView::STATE_FOLLOWING`).
+
+**Builder:**
+
+```c
+edgefirst_msgs_planner_status_builder_t* edgefirst_msgs_planner_status_builder_new(void);
+void edgefirst_msgs_planner_status_builder_free(edgefirst_msgs_planner_status_builder_t* b);
+
+void edgefirst_msgs_planner_status_builder_set_stamp(edgefirst_msgs_planner_status_builder_t* b, int32_t sec, uint32_t nanosec);
+int  edgefirst_msgs_planner_status_builder_set_frame_id(edgefirst_msgs_planner_status_builder_t* b, const char* s);
+void edgefirst_msgs_planner_status_builder_set_reset_stamp(edgefirst_msgs_planner_status_builder_t* b, int32_t sec, uint32_t nanosec);
+void edgefirst_msgs_planner_status_builder_set_plans(edgefirst_msgs_planner_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_planner_status_builder_set_failed_checks(edgefirst_msgs_planner_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_planner_status_builder_set_inputs_skipped(edgefirst_msgs_planner_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_planner_status_builder_set_known_free_length(edgefirst_msgs_planner_status_builder_t* b, float v);
+void edgefirst_msgs_planner_status_builder_set_speed_limit(edgefirst_msgs_planner_status_builder_t* b, float v);
+void edgefirst_msgs_planner_status_builder_set_time_to_collision(edgefirst_msgs_planner_status_builder_t* b, float v);
+void edgefirst_msgs_planner_status_builder_set_state(edgefirst_msgs_planner_status_builder_t* b, uint8_t v);
+void edgefirst_msgs_planner_status_builder_set_speed_limit_term(edgefirst_msgs_planner_status_builder_t* b, uint8_t v);
+
+int  edgefirst_msgs_planner_status_builder_build(edgefirst_msgs_planner_status_builder_t* b, uint8_t** out_bytes, size_t* out_len);
+int  edgefirst_msgs_planner_status_builder_encode_into(edgefirst_msgs_planner_status_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
+```
+
+A new builder has counters and enums at 0 and `known_free_length`, `speed_limit` and `time_to_collision` at NaN. Error handling matches the CostmapStatus builder.
+
+**In-place setters:**
+
+```c
+int32_t edgefirst_msgs_planner_status_set_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+int32_t edgefirst_msgs_planner_status_set_reset_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+int32_t edgefirst_msgs_planner_status_set_plans(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_planner_status_set_failed_checks(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_planner_status_set_inputs_skipped(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_planner_status_set_known_free_length(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_planner_status_set_speed_limit(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_planner_status_set_time_to_collision(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_planner_status_set_state(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_planner_status_set_speed_limit_term(uint8_t* buf, size_t len, uint8_t v);
 ```
 
 ---

@@ -1931,6 +1931,22 @@ struct VibrationTraits {
     static constexpr std::string_view name = "edgefirst_msgs_vibration";
 };
 
+struct CostmapStatusTraits {
+    using handle_type = edgefirst_msgs_costmap_status_t;
+    static constexpr auto from_cdr = edgefirst_msgs_costmap_status_from_cdr;
+    static constexpr auto free     = edgefirst_msgs_costmap_status_free;
+    static constexpr auto as_cdr   = edgefirst_msgs_costmap_status_as_cdr;
+    static constexpr std::string_view name = "edgefirst_msgs_costmap_status";
+};
+
+struct PlannerStatusTraits {
+    using handle_type = edgefirst_msgs_planner_status_t;
+    static constexpr auto from_cdr = edgefirst_msgs_planner_status_from_cdr;
+    static constexpr auto free     = edgefirst_msgs_planner_status_free;
+    static constexpr auto as_cdr   = edgefirst_msgs_planner_status_as_cdr;
+    static constexpr std::string_view name = "edgefirst_msgs_planner_status";
+};
+
 struct MavrosAltitudeTraits {
     using handle_type = mavros_msgs_altitude_t;
     static constexpr auto from_cdr = mavros_msgs_altitude_from_cdr;
@@ -2289,6 +2305,28 @@ struct VibrationBuilderTraits {
     static constexpr std::string_view name = "edgefirst_msgs_vibration_builder";
     static constexpr std::string_view build_name = "edgefirst_msgs_vibration_builder_build";
     static constexpr std::string_view encode_into_name = "edgefirst_msgs_vibration_builder_encode_into";
+};
+
+struct CostmapStatusBuilderTraits {
+    using builder_type = edgefirst_msgs_costmap_status_builder_t;
+    static constexpr auto new_fn = edgefirst_msgs_costmap_status_builder_new;
+    static constexpr auto free_fn = edgefirst_msgs_costmap_status_builder_free;
+    static constexpr auto build_fn = edgefirst_msgs_costmap_status_builder_build;
+    static constexpr auto encode_into_fn = edgefirst_msgs_costmap_status_builder_encode_into;
+    static constexpr std::string_view name = "edgefirst_msgs_costmap_status_builder";
+    static constexpr std::string_view build_name = "edgefirst_msgs_costmap_status_builder_build";
+    static constexpr std::string_view encode_into_name = "edgefirst_msgs_costmap_status_builder_encode_into";
+};
+
+struct PlannerStatusBuilderTraits {
+    using builder_type = edgefirst_msgs_planner_status_builder_t;
+    static constexpr auto new_fn = edgefirst_msgs_planner_status_builder_new;
+    static constexpr auto free_fn = edgefirst_msgs_planner_status_builder_free;
+    static constexpr auto build_fn = edgefirst_msgs_planner_status_builder_build;
+    static constexpr auto encode_into_fn = edgefirst_msgs_planner_status_builder_encode_into;
+    static constexpr std::string_view name = "edgefirst_msgs_planner_status_builder";
+    static constexpr std::string_view build_name = "edgefirst_msgs_planner_status_builder_build";
+    static constexpr std::string_view encode_into_name = "edgefirst_msgs_planner_status_builder_encode_into";
 };
 
 struct FoxgloveCompressedVideoBuilderTraits {
@@ -6907,6 +6945,175 @@ public:
 };
 } // namespace edgefirst_msgs
 
+// ---------------------------------------------------------------------------
+// edgefirst_msgs - CostmapStatus (view-only)
+// ---------------------------------------------------------------------------
+
+namespace edgefirst_msgs {
+/// @brief Zero-copy view over an `edgefirst_msgs/CostmapStatus` CDR buffer.
+///
+/// Counters and state published by the costmap service with each grid.
+///
+/// Experimental: draft schema for testing the navigation prototype; fields,
+/// constants and the CDR layout are likely to change, including breaking
+/// changes, until the schema is finalized.
+class CostmapStatusView : public detail::ViewBase<CostmapStatusView, detail::CostmapStatusTraits> {
+    using Base = detail::ViewBase<CostmapStatusView, detail::CostmapStatusTraits>;
+    friend Base;
+    using Base::Base;
+public:
+    using Base::from_cdr;
+    using Base::as_cdr;
+
+    // flags
+    static constexpr std::uint32_t FLAG_POSE_EXTRAPOLATED = 1;
+    static constexpr std::uint32_t FLAG_SINGLE_SCAN       = 2;
+    static constexpr std::uint32_t FLAG_CLASS_MISS        = 4;
+
+    // pose_source
+    static constexpr std::uint8_t POSE_SOURCE_UNKNOWN  = 0;
+    static constexpr std::uint8_t POSE_SOURCE_ODOMETRY = 1;
+    static constexpr std::uint8_t POSE_SOURCE_EXTERNAL = 2;
+    static constexpr std::uint8_t POSE_SOURCE_STATIC   = 3;
+    static constexpr std::uint8_t POSE_SOURCE_NONE     = 4;
+
+    // source_mode
+    static constexpr std::uint8_t SOURCE_UNKNOWN      = 0;
+    static constexpr std::uint8_t SOURCE_LIDAR_CAMERA = 1;
+    static constexpr std::uint8_t SOURCE_LIDAR        = 2;
+    static constexpr std::uint8_t SOURCE_CAMERA       = 3;
+    static constexpr std::uint8_t SOURCE_NONE         = 4;
+
+    // lidar_health / camera_health / imu_health
+    static constexpr std::uint8_t HEALTH_UNKNOWN = 0;
+    static constexpr std::uint8_t HEALTH_OK      = 1;
+    static constexpr std::uint8_t HEALTH_STALE   = 2;
+    static constexpr std::uint8_t HEALTH_MISSING = 3;
+
+    [[nodiscard]] Time stamp() const noexcept {
+        return {edgefirst_msgs_costmap_status_get_stamp_sec(handle()),
+                edgefirst_msgs_costmap_status_get_stamp_nanosec(handle())};
+    }
+    [[nodiscard]] std::string_view frame_id() const noexcept {
+        return edgefirst_msgs_costmap_status_get_frame_id(handle());
+    }
+    [[nodiscard]] Time reset_stamp() const noexcept {
+        return {edgefirst_msgs_costmap_status_get_reset_stamp_sec(handle()),
+                edgefirst_msgs_costmap_status_get_reset_stamp_nanosec(handle())};
+    }
+    [[nodiscard]] std::uint32_t scans_processed() const noexcept {
+        return edgefirst_msgs_costmap_status_get_scans_processed(handle());
+    }
+    [[nodiscard]] std::uint32_t scans_skipped() const noexcept {
+        return edgefirst_msgs_costmap_status_get_scans_skipped(handle());
+    }
+    [[nodiscard]] std::uint32_t scans_dropped() const noexcept {
+        return edgefirst_msgs_costmap_status_get_scans_dropped(handle());
+    }
+    [[nodiscard]] std::uint32_t class_misses() const noexcept {
+        return edgefirst_msgs_costmap_status_get_class_misses(handle());
+    }
+    [[nodiscard]] std::uint32_t conflicts() const noexcept {
+        return edgefirst_msgs_costmap_status_get_conflicts(handle());
+    }
+    [[nodiscard]] std::uint32_t flags() const noexcept {
+        return edgefirst_msgs_costmap_status_get_flags(handle());
+    }
+    [[nodiscard]] float trusted_range() const noexcept {
+        return edgefirst_msgs_costmap_status_get_trusted_range(handle());
+    }
+    [[nodiscard]] std::uint8_t pose_source() const noexcept {
+        return edgefirst_msgs_costmap_status_get_pose_source(handle());
+    }
+    [[nodiscard]] std::uint8_t source_mode() const noexcept {
+        return edgefirst_msgs_costmap_status_get_source_mode(handle());
+    }
+    [[nodiscard]] std::uint8_t lidar_health() const noexcept {
+        return edgefirst_msgs_costmap_status_get_lidar_health(handle());
+    }
+    [[nodiscard]] std::uint8_t camera_health() const noexcept {
+        return edgefirst_msgs_costmap_status_get_camera_health(handle());
+    }
+    [[nodiscard]] std::uint8_t imu_health() const noexcept {
+        return edgefirst_msgs_costmap_status_get_imu_health(handle());
+    }
+};
+} // namespace edgefirst_msgs
+
+// ---------------------------------------------------------------------------
+// edgefirst_msgs - PlannerStatus (view-only)
+// ---------------------------------------------------------------------------
+
+namespace edgefirst_msgs {
+/// @brief Zero-copy view over an `edgefirst_msgs/PlannerStatus` CDR buffer.
+///
+/// Counters and state published by the planner service each planning cycle.
+///
+/// Experimental: draft schema for testing the navigation prototype; fields,
+/// constants and the CDR layout are likely to change, including breaking
+/// changes, until the schema is finalized.
+class PlannerStatusView : public detail::ViewBase<PlannerStatusView, detail::PlannerStatusTraits> {
+    using Base = detail::ViewBase<PlannerStatusView, detail::PlannerStatusTraits>;
+    friend Base;
+    using Base::Base;
+public:
+    using Base::from_cdr;
+    using Base::as_cdr;
+
+    // state
+    static constexpr std::uint8_t STATE_UNKNOWN      = 0;
+    static constexpr std::uint8_t STATE_NO_GOAL      = 1;
+    static constexpr std::uint8_t STATE_PLANNING     = 2;
+    static constexpr std::uint8_t STATE_FOLLOWING    = 3;
+    static constexpr std::uint8_t STATE_REPLANNING   = 4;
+    static constexpr std::uint8_t STATE_NO_PATH      = 5;
+    static constexpr std::uint8_t STATE_GOAL_BLOCKED = 6;
+
+    // speed_limit_term
+    static constexpr std::uint8_t TERM_NONE              = 0;
+    static constexpr std::uint8_t TERM_STOPPING_DISTANCE = 1;
+    static constexpr std::uint8_t TERM_TIME_TO_COLLISION = 2;
+    static constexpr std::uint8_t TERM_CLEARANCE         = 3;
+    static constexpr std::uint8_t TERM_CURVATURE         = 4;
+
+    [[nodiscard]] Time stamp() const noexcept {
+        return {edgefirst_msgs_planner_status_get_stamp_sec(handle()),
+                edgefirst_msgs_planner_status_get_stamp_nanosec(handle())};
+    }
+    [[nodiscard]] std::string_view frame_id() const noexcept {
+        return edgefirst_msgs_planner_status_get_frame_id(handle());
+    }
+    [[nodiscard]] Time reset_stamp() const noexcept {
+        return {edgefirst_msgs_planner_status_get_reset_stamp_sec(handle()),
+                edgefirst_msgs_planner_status_get_reset_stamp_nanosec(handle())};
+    }
+    [[nodiscard]] std::uint32_t plans() const noexcept {
+        return edgefirst_msgs_planner_status_get_plans(handle());
+    }
+    [[nodiscard]] std::uint32_t failed_checks() const noexcept {
+        return edgefirst_msgs_planner_status_get_failed_checks(handle());
+    }
+    [[nodiscard]] std::uint32_t inputs_skipped() const noexcept {
+        return edgefirst_msgs_planner_status_get_inputs_skipped(handle());
+    }
+    [[nodiscard]] float known_free_length() const noexcept {
+        return edgefirst_msgs_planner_status_get_known_free_length(handle());
+    }
+    [[nodiscard]] float speed_limit() const noexcept {
+        return edgefirst_msgs_planner_status_get_speed_limit(handle());
+    }
+    [[nodiscard]] float time_to_collision() const noexcept {
+        return edgefirst_msgs_planner_status_get_time_to_collision(handle());
+    }
+    [[nodiscard]] std::uint8_t state() const noexcept {
+        return edgefirst_msgs_planner_status_get_state(handle());
+    }
+    [[nodiscard]] std::uint8_t speed_limit_term() const noexcept {
+        return edgefirst_msgs_planner_status_get_speed_limit_term(handle());
+    }
+};
+} // namespace edgefirst_msgs
+
 // ============================================================================
 // Builder types — fluent RAII wrappers around the C builder API
 //
@@ -8096,6 +8303,134 @@ public:
         if (edgefirst_msgs_vibration_builder_set_clipping(ptr(), d.data(), d.size()) != 0)
             return unexpected<Error>(Error::from_errno("edgefirst_msgs_vibration_builder_set_clipping"));
         return {};
+    }
+};
+} // namespace edgefirst_msgs
+
+// ---------------------------------------------------------------------------
+// edgefirst_msgs - CostmapStatusBuilder
+// ---------------------------------------------------------------------------
+
+namespace edgefirst_msgs {
+/// @brief Fluent builder for `edgefirst_msgs::CostmapStatus` messages.
+class CostmapStatusBuilder
+    : public detail::BuilderBase<CostmapStatusBuilder,
+                                 detail::CostmapStatusBuilderTraits> {
+    using Base = detail::BuilderBase<CostmapStatusBuilder,
+                                     detail::CostmapStatusBuilderTraits>;
+    friend Base;
+    using Base::Base;
+public:
+    using Base::create;
+    using Base::build;
+    using Base::encode_into;
+
+    CostmapStatusBuilder& stamp(Time t) noexcept {
+        edgefirst_msgs_costmap_status_builder_set_stamp(ptr(), t.sec, t.nanosec);
+        return *this;
+    }
+    [[nodiscard]] expected<void, Error> frame_id(const char* s) noexcept {
+        if (edgefirst_msgs_costmap_status_builder_set_frame_id(ptr(), s) != 0)
+            return unexpected<Error>(Error::from_errno("edgefirst_msgs_costmap_status_builder_set_frame_id"));
+        return {};
+    }
+    CostmapStatusBuilder& reset_stamp(Time t) noexcept {
+        edgefirst_msgs_costmap_status_builder_set_reset_stamp(ptr(), t.sec, t.nanosec);
+        return *this;
+    }
+    CostmapStatusBuilder& scans_processed(std::uint32_t v) noexcept {
+        edgefirst_msgs_costmap_status_builder_set_scans_processed(ptr(), v); return *this;
+    }
+    CostmapStatusBuilder& scans_skipped(std::uint32_t v) noexcept {
+        edgefirst_msgs_costmap_status_builder_set_scans_skipped(ptr(), v); return *this;
+    }
+    CostmapStatusBuilder& scans_dropped(std::uint32_t v) noexcept {
+        edgefirst_msgs_costmap_status_builder_set_scans_dropped(ptr(), v); return *this;
+    }
+    CostmapStatusBuilder& class_misses(std::uint32_t v) noexcept {
+        edgefirst_msgs_costmap_status_builder_set_class_misses(ptr(), v); return *this;
+    }
+    CostmapStatusBuilder& conflicts(std::uint32_t v) noexcept {
+        edgefirst_msgs_costmap_status_builder_set_conflicts(ptr(), v); return *this;
+    }
+    CostmapStatusBuilder& flags(std::uint32_t v) noexcept {
+        edgefirst_msgs_costmap_status_builder_set_flags(ptr(), v); return *this;
+    }
+    CostmapStatusBuilder& trusted_range(float v) noexcept {
+        edgefirst_msgs_costmap_status_builder_set_trusted_range(ptr(), v); return *this;
+    }
+    CostmapStatusBuilder& pose_source(std::uint8_t v) noexcept {
+        edgefirst_msgs_costmap_status_builder_set_pose_source(ptr(), v); return *this;
+    }
+    CostmapStatusBuilder& source_mode(std::uint8_t v) noexcept {
+        edgefirst_msgs_costmap_status_builder_set_source_mode(ptr(), v); return *this;
+    }
+    CostmapStatusBuilder& lidar_health(std::uint8_t v) noexcept {
+        edgefirst_msgs_costmap_status_builder_set_lidar_health(ptr(), v); return *this;
+    }
+    CostmapStatusBuilder& camera_health(std::uint8_t v) noexcept {
+        edgefirst_msgs_costmap_status_builder_set_camera_health(ptr(), v); return *this;
+    }
+    CostmapStatusBuilder& imu_health(std::uint8_t v) noexcept {
+        edgefirst_msgs_costmap_status_builder_set_imu_health(ptr(), v); return *this;
+    }
+};
+} // namespace edgefirst_msgs
+
+// ---------------------------------------------------------------------------
+// edgefirst_msgs - PlannerStatusBuilder
+// ---------------------------------------------------------------------------
+
+namespace edgefirst_msgs {
+/// @brief Fluent builder for `edgefirst_msgs::PlannerStatus` messages.
+class PlannerStatusBuilder
+    : public detail::BuilderBase<PlannerStatusBuilder,
+                                 detail::PlannerStatusBuilderTraits> {
+    using Base = detail::BuilderBase<PlannerStatusBuilder,
+                                     detail::PlannerStatusBuilderTraits>;
+    friend Base;
+    using Base::Base;
+public:
+    using Base::create;
+    using Base::build;
+    using Base::encode_into;
+
+    PlannerStatusBuilder& stamp(Time t) noexcept {
+        edgefirst_msgs_planner_status_builder_set_stamp(ptr(), t.sec, t.nanosec);
+        return *this;
+    }
+    [[nodiscard]] expected<void, Error> frame_id(const char* s) noexcept {
+        if (edgefirst_msgs_planner_status_builder_set_frame_id(ptr(), s) != 0)
+            return unexpected<Error>(Error::from_errno("edgefirst_msgs_planner_status_builder_set_frame_id"));
+        return {};
+    }
+    PlannerStatusBuilder& reset_stamp(Time t) noexcept {
+        edgefirst_msgs_planner_status_builder_set_reset_stamp(ptr(), t.sec, t.nanosec);
+        return *this;
+    }
+    PlannerStatusBuilder& plans(std::uint32_t v) noexcept {
+        edgefirst_msgs_planner_status_builder_set_plans(ptr(), v); return *this;
+    }
+    PlannerStatusBuilder& failed_checks(std::uint32_t v) noexcept {
+        edgefirst_msgs_planner_status_builder_set_failed_checks(ptr(), v); return *this;
+    }
+    PlannerStatusBuilder& inputs_skipped(std::uint32_t v) noexcept {
+        edgefirst_msgs_planner_status_builder_set_inputs_skipped(ptr(), v); return *this;
+    }
+    PlannerStatusBuilder& known_free_length(float v) noexcept {
+        edgefirst_msgs_planner_status_builder_set_known_free_length(ptr(), v); return *this;
+    }
+    PlannerStatusBuilder& speed_limit(float v) noexcept {
+        edgefirst_msgs_planner_status_builder_set_speed_limit(ptr(), v); return *this;
+    }
+    PlannerStatusBuilder& time_to_collision(float v) noexcept {
+        edgefirst_msgs_planner_status_builder_set_time_to_collision(ptr(), v); return *this;
+    }
+    PlannerStatusBuilder& state(std::uint8_t v) noexcept {
+        edgefirst_msgs_planner_status_builder_set_state(ptr(), v); return *this;
+    }
+    PlannerStatusBuilder& speed_limit_term(std::uint8_t v) noexcept {
+        edgefirst_msgs_planner_status_builder_set_speed_limit_term(ptr(), v); return *this;
     }
 };
 } // namespace edgefirst_msgs

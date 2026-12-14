@@ -200,8 +200,10 @@ jobs:
           fi
           echo "OK PEP 425 tag: $EXPECTED_TAG"
 
-          TMP=$(mktemp -d)
-          unzip -q "$WHEEL" -d "$TMP"
+          TMP=target/wheel-contents
+          rm -rf "$TMP"
+          mkdir -p "$TMP"
+          python -m zipfile -e "$WHEEL" "$TMP"
 
           # Native extension — `module-name = "edgefirst.schemas"` puts
           # the binary at `edgefirst/schemas.abi3.so` (or `schemas.pyd`
