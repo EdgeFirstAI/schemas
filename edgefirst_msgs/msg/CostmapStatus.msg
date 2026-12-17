@@ -40,6 +40,7 @@ uint32 conflicts
 uint32 FLAG_POSE_EXTRAPOLATED = 1  # Pose extrapolated from the last pose and twist
 uint32 FLAG_SINGLE_SCAN       = 2  # Built from this scan alone, with no accumulation
 uint32 FLAG_CLASS_MISS        = 4  # This scan was used with class unknown
+uint32 FLAG_OBSTRUCTED        = 8  # Something near the sensor hides much of its view
 uint32 flags
 
 # Range in metres inside which the grid is trusted. NaN = unknown.

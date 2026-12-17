@@ -5073,6 +5073,8 @@ impl PyCostmapStatus {
     #[classattr]
     const FLAG_CLASS_MISS: u32 = costmap_status::FLAG_CLASS_MISS;
     #[classattr]
+    const FLAG_OBSTRUCTED: u32 = costmap_status::FLAG_OBSTRUCTED;
+    #[classattr]
     const POSE_SOURCE_UNKNOWN: u8 = costmap_status::POSE_SOURCE_UNKNOWN;
     #[classattr]
     const POSE_SOURCE_ODOMETRY: u8 = costmap_status::POSE_SOURCE_ODOMETRY;

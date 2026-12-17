@@ -525,6 +525,7 @@ class TestCostmapStatus:
         assert CostmapStatus.FLAG_POSE_EXTRAPOLATED == 1
         assert CostmapStatus.FLAG_SINGLE_SCAN == 2
         assert CostmapStatus.FLAG_CLASS_MISS == 4
+        assert CostmapStatus.FLAG_OBSTRUCTED == 8
         assert CostmapStatus.POSE_SOURCE_UNKNOWN == 0
         assert CostmapStatus.POSE_SOURCE_ODOMETRY == 1
         assert CostmapStatus.POSE_SOURCE_EXTERNAL == 2

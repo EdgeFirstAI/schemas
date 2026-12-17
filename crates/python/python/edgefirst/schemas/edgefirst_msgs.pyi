@@ -591,6 +591,7 @@ class CostmapStatus:
     FLAG_POSE_EXTRAPOLATED: ClassVar[int]
     FLAG_SINGLE_SCAN: ClassVar[int]
     FLAG_CLASS_MISS: ClassVar[int]
+    FLAG_OBSTRUCTED: ClassVar[int]
     POSE_SOURCE_UNKNOWN: ClassVar[int]
     POSE_SOURCE_ODOMETRY: ClassVar[int]
     POSE_SOURCE_EXTERNAL: ClassVar[int]

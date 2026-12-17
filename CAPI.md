@@ -1694,7 +1694,7 @@ Getters return 0 (or `NULL` for `frame_id`) when `view` is `NULL`.
 
 | Field | Constants |
 |-------|-----------|
-| `flags` (bitmask) | `EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_POSE_EXTRAPOLATED` (1), `_FLAG_SINGLE_SCAN` (2), `_FLAG_CLASS_MISS` (4) |
+| `flags` (bitmask) | `EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_POSE_EXTRAPOLATED` (1), `_FLAG_SINGLE_SCAN` (2), `_FLAG_CLASS_MISS` (4), `_FLAG_OBSTRUCTED` (8) |
 | `pose_source` | `EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_UNKNOWN` (0), `_ODOMETRY` (1), `_EXTERNAL` (2), `_STATIC` (3), `_NONE` (4) |
 | `source_mode` | `EDGEFIRST_MSGS_COSTMAP_STATUS_SOURCE_UNKNOWN` (0), `_LIDAR_CAMERA` (1), `_LIDAR` (2), `_CAMERA` (3), `_NONE` (4) |
 | `lidar_health`, `camera_health`, `imu_health` | `EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_UNKNOWN` (0), `_OK` (1), `_STALE` (2), `_MISSING` (3) |
