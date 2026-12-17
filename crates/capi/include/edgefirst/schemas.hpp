@@ -6969,6 +6969,7 @@ public:
     static constexpr std::uint32_t FLAG_POSE_EXTRAPOLATED = 1;
     static constexpr std::uint32_t FLAG_SINGLE_SCAN       = 2;
     static constexpr std::uint32_t FLAG_CLASS_MISS        = 4;
+    static constexpr std::uint32_t FLAG_OBSTRUCTED        = 8;
 
     // pose_source
     static constexpr std::uint8_t POSE_SOURCE_UNKNOWN  = 0;

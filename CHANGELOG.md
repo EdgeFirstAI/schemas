@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `edgefirst_msgs/CostmapStatus` gains the flag `FLAG_OBSTRUCTED` (8): something near the sensor hides much of its view. It is declared in `CostmapStatus.msg`, in Rust as `costmap_status::FLAG_OBSTRUCTED`, in C as `EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_OBSTRUCTED`, in C++ as `CostmapStatusView::FLAG_OBSTRUCTED` and in Python as `CostmapStatus.FLAG_OBSTRUCTED`. The CDR layout is unchanged.
+
 ## [4.2.0] - 2026-12-14
 
 ### Added

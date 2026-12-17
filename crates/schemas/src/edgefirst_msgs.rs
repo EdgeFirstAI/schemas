@@ -3370,6 +3370,8 @@ pub mod costmap_status {
     pub const FLAG_SINGLE_SCAN: u32 = 2;
     /// `flags` bit: this scan was used with class unknown.
     pub const FLAG_CLASS_MISS: u32 = 4;
+    /// `flags` bit: something near the sensor hides much of its view.
+    pub const FLAG_OBSTRUCTED: u32 = 8;
 
     pub const POSE_SOURCE_UNKNOWN: u8 = 0;
     pub const POSE_SOURCE_ODOMETRY: u8 = 1;

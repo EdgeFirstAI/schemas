@@ -53,6 +53,7 @@ TEST_CASE("CostmapStatusView constants match the schema", "[costmap_status]") {
     STATIC_REQUIRE(CostmapStatusView::FLAG_POSE_EXTRAPOLATED == 1u);
     STATIC_REQUIRE(CostmapStatusView::FLAG_SINGLE_SCAN == 2u);
     STATIC_REQUIRE(CostmapStatusView::FLAG_CLASS_MISS == 4u);
+    STATIC_REQUIRE(CostmapStatusView::FLAG_OBSTRUCTED == 8u);
     STATIC_REQUIRE(CostmapStatusView::POSE_SOURCE_UNKNOWN == 0);
     STATIC_REQUIRE(CostmapStatusView::POSE_SOURCE_ODOMETRY == 1);
     STATIC_REQUIRE(CostmapStatusView::POSE_SOURCE_EXTERNAL == 2);
