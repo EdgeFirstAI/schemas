@@ -12,7 +12,7 @@ use std::path::Path;
 
 use edgefirst_schemas::edgefirst_msgs::{
     controller_status, costmap_status, lidar_info, obstacle_track, planner_status, reason,
-    surface_grid,
+    surface_grid, target,
 };
 
 /// Constants declared in `edgefirst_msgs/msg/<message>.msg`, by name.
@@ -87,6 +87,7 @@ fn reason_constants_keep_their_numbers() {
                 reason::CODE_GOAL_BEYOND_GRID.into(),
                 6,
             ),
+            ("CODE_AT_STANDOFF", reason::CODE_AT_STANDOFF.into(), 7),
             ("CODE_PATH_BLOCKED", reason::CODE_PATH_BLOCKED.into(), 20),
             ("CODE_NO_OPENING", reason::CODE_NO_OPENING.into(), 21),
             ("CODE_START_BLOCKED", reason::CODE_START_BLOCKED.into(), 22),
@@ -112,12 +113,19 @@ fn reason_constants_keep_their_numbers() {
             ("CODE_FRAME_CHANGED", reason::CODE_FRAME_CHANGED.into(), 46),
             ("CODE_OFF_PATH", reason::CODE_OFF_PATH.into(), 47),
             ("CODE_EXTENDED", reason::CODE_EXTENDED.into(), 48),
+            ("CODE_TARGET_SET", reason::CODE_TARGET_SET.into(), 49),
+            ("CODE_TARGET_MOVED", reason::CODE_TARGET_MOVED.into(), 50),
             ("CODE_WILL_ENTER", reason::CODE_WILL_ENTER.into(), 60),
             ("CODE_IN_CORRIDOR", reason::CODE_IN_CORRIDOR.into(), 61),
             ("CODE_WILL_CLEAR", reason::CODE_WILL_CLEAR.into(), 62),
             ("CODE_HELD", reason::CODE_HELD.into(), 63),
             ("CODE_SURFACE_COST", reason::CODE_SURFACE_COST.into(), 64),
             ("CODE_YIELD", reason::CODE_YIELD.into(), 65),
+            ("CODE_TARGET_HIDDEN", reason::CODE_TARGET_HIDDEN.into(), 66),
+            ("CODE_TARGET_LOST", reason::CODE_TARGET_LOST.into(), 67),
+            ("CODE_TARGET_SILENT", reason::CODE_TARGET_SILENT.into(), 68),
+            ("CODE_UNSEEN_AHEAD", reason::CODE_UNSEEN_AHEAD.into(), 69),
+            ("CODE_KEEPING_VIEW", reason::CODE_KEEPING_VIEW.into(), 70),
             (
                 "CODE_OBSTACLE_AHEAD",
                 reason::CODE_OBSTACLE_AHEAD.into(),
@@ -144,6 +152,8 @@ fn reason_constants_keep_their_numbers() {
             ("CODE_NOT_IN_AUTO", reason::CODE_NOT_IN_AUTO.into(), 91),
             ("CODE_SPEED_CAPPED", reason::CODE_SPEED_CAPPED.into(), 92),
             ("CODE_YIELDING", reason::CODE_YIELDING.into(), 93),
+            ("CODE_TURN_LIMITED", reason::CODE_TURN_LIMITED.into(), 94),
+            ("CODE_HOLDING", reason::CODE_HOLDING.into(), 95),
             ("CODE_MAP_STARTED", reason::CODE_MAP_STARTED.into(), 100),
             ("CODE_POSES_STARTED", reason::CODE_POSES_STARTED.into(), 101),
             ("CODE_POSES_LOST", reason::CODE_POSES_LOST.into(), 102),
@@ -160,6 +170,7 @@ fn reason_constants_keep_their_numbers() {
             ("SUBJECT_HIDDEN", reason::SUBJECT_HIDDEN.into(), 5),
             ("SUBJECT_GRID_EDGE", reason::SUBJECT_GRID_EDGE.into(), 6),
             ("SUBJECT_SENSOR", reason::SUBJECT_SENSOR.into(), 7),
+            ("SUBJECT_TARGET", reason::SUBJECT_TARGET.into(), 8),
             ("MOTION_UNKNOWN", reason::MOTION_UNKNOWN.into(), 0),
             ("MOTION_STATIONARY", reason::MOTION_STATIONARY.into(), 1),
             ("MOTION_TOWARDS", reason::MOTION_TOWARDS.into(), 2),
@@ -171,6 +182,25 @@ fn reason_constants_keep_their_numbers() {
             ("SIDE_LEFT", reason::SIDE_LEFT.into(), 1),
             ("SIDE_RIGHT", reason::SIDE_RIGHT.into(), 2),
             ("SIDE_AHEAD", reason::SIDE_AHEAD.into(), 3),
+        ],
+    );
+}
+
+#[test]
+fn target_constants_keep_their_numbers() {
+    check(
+        "Target",
+        &[
+            ("STATE_NONE", target::STATE_NONE.into(), 0),
+            ("STATE_OBSERVED", target::STATE_OBSERVED.into(), 1),
+            ("STATE_PREDICTED", target::STATE_PREDICTED.into(), 2),
+            ("STATE_LOST", target::STATE_LOST.into(), 3),
+            ("SOURCE_LIDAR", target::SOURCE_LIDAR.into(), 1),
+            ("SOURCE_CAMERA", target::SOURCE_CAMERA.into(), 2),
+            ("SOURCE_RADAR", target::SOURCE_RADAR.into(), 4),
+            ("SOURCE_MARKER", target::SOURCE_MARKER.into(), 8),
+            ("SOURCE_RADIO", target::SOURCE_RADIO.into(), 16),
+            ("SOURCE_OPERATOR", target::SOURCE_OPERATOR.into(), 32),
         ],
     );
 }
@@ -259,6 +289,7 @@ fn planner_status_constants_keep_their_numbers() {
                 planner_status::STATE_GOAL_REFUSED.into(),
                 7,
             ),
+            ("STATE_AT_TARGET", planner_status::STATE_AT_TARGET.into(), 8),
             ("TERM_NONE", planner_status::TERM_NONE.into(), 0),
             (
                 "TERM_STOPPING_DISTANCE",
@@ -273,6 +304,8 @@ fn planner_status_constants_keep_their_numbers() {
             ("TERM_CLEARANCE", planner_status::TERM_CLEARANCE.into(), 3),
             ("TERM_CURVATURE", planner_status::TERM_CURVATURE.into(), 4),
             ("TERM_YIELD", planner_status::TERM_YIELD.into(), 5),
+            ("TERM_SEEN_FLOOR", planner_status::TERM_SEEN_FLOOR.into(), 6),
+            ("TERM_TARGET", planner_status::TERM_TARGET.into(), 7),
         ],
     );
 }
@@ -300,6 +333,7 @@ fn controller_status_constants_keep_their_numbers() {
             ("STATE_BLOCKED", controller_status::STATE_BLOCKED.into(), 4),
             ("STATE_ARRIVED", controller_status::STATE_ARRIVED.into(), 5),
             ("STATE_PAUSED", controller_status::STATE_PAUSED.into(), 6),
+            ("STATE_HOLDING", controller_status::STATE_HOLDING.into(), 7),
             ("OWNER_NONE", controller_status::OWNER_NONE.into(), 0),
             (
                 "OWNER_NAVIGATION",
@@ -373,6 +407,12 @@ fn controller_status_constants_keep_their_numbers() {
             ),
             ("TERM_APPROACH", controller_status::TERM_APPROACH.into(), 5),
             ("TERM_GUARD", controller_status::TERM_GUARD.into(), 6),
+            ("TERM_TARGET", controller_status::TERM_TARGET.into(), 7),
+            (
+                "TERM_SEEN_FLOOR",
+                controller_status::TERM_SEEN_FLOOR.into(),
+                8,
+            ),
         ],
     );
 }

@@ -7666,6 +7666,7 @@ pub struct edgefirst_msgs_planner_status_t {
     cause: navigation::edgefirst_msgs_reason_t,
     last_change: navigation::edgefirst_msgs_reason_t,
     advisories: Vec<navigation::edgefirst_msgs_reason_t>,
+    target: navigation::edgefirst_msgs_target_t,
 }
 
 #[no_mangle]
@@ -7685,11 +7686,17 @@ pub extern "C" fn edgefirst_msgs_planner_status_from_cdr(
                 .into_iter()
                 .map(borrowed)
                 .collect();
+            let target = navigation::edgefirst_msgs_target_t {
+                view: inner.target_borrowed(),
+                cdr: &[],
+                owned: false,
+            };
             Box::into_raw(Box::new(edgefirst_msgs_planner_status_t {
                 inner,
                 cause,
                 last_change,
                 advisories,
+                target,
             }))
         }
         Err(_) => {
@@ -7990,6 +7997,19 @@ pub extern "C" fn edgefirst_msgs_planner_status_get_suggested_goal(
             *z = p.z;
         }
     }
+}
+
+/// Return the target, borrowed from the PlannerStatus handle. A NULL view
+/// sets `errno = EINVAL` and returns NULL.
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_target(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> *const navigation::edgefirst_msgs_target_t {
+    if view.is_null() {
+        set_errno(EINVAL);
+        return ptr::null();
+    }
+    unsafe { &(*view).target as *const navigation::edgefirst_msgs_target_t }
 }
 
 // =============================================================================
@@ -14365,6 +14385,7 @@ struct PlannerStatusBuilderOwned {
     advisories: *const navigation::edgefirst_msgs_reason_elem_t,
     advisories_count: usize,
     suggested_goal: Point,
+    target: *const navigation::edgefirst_msgs_target_elem_t,
 }
 
 pub struct edgefirst_msgs_planner_status_builder_t(PlannerStatusBuilderOwned);
@@ -14403,6 +14424,7 @@ pub extern "C" fn edgefirst_msgs_planner_status_builder_new(
                 y: f64::NAN,
                 z: f64::NAN,
             },
+            target: ptr::null(),
         },
     )))
 }
@@ -14724,6 +14746,24 @@ pub extern "C" fn edgefirst_msgs_planner_status_builder_set_suggested_goal(
     }
 }
 
+/// Set the target descriptor (BORROWED — `target`, its `frame_id` and its
+/// `label` must remain valid until the next call of this setter, a
+/// subsequent build/encode_into, or free). NULL selects no target.
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_target(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    target: *const navigation::edgefirst_msgs_target_elem_t,
+) -> i32 {
+    if b.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    unsafe {
+        (*b).0.target = target;
+    }
+    0
+}
+
 /// Build the advisory views of the FFI builder state. A descriptor that
 /// fails validation sets `errno = EINVAL`.
 fn planner_status_advisories(
@@ -14733,14 +14773,15 @@ fn planner_status_advisories(
 }
 
 /// Configure a core builder from the FFI builder state and its advisory
-/// views. A cause or last_change descriptor that fails validation sets
-/// `errno = EINVAL`.
+/// views. A cause, last_change or target descriptor that fails validation
+/// sets `errno = EINVAL`.
 fn planner_status_builder<'a>(
     inner: &'a PlannerStatusBuilderOwned,
     advisories: &'a [edgefirst_msgs::ReasonView<'a>],
 ) -> Result<edgefirst_msgs::PlannerStatusBuilder<'a>, ()> {
     let cause = unsafe { navigation::reason_ptr_to_view(inner.cause) }?;
     let last_change = unsafe { navigation::reason_ptr_to_view(inner.last_change) }?;
+    let target = unsafe { navigation::target_ptr_to_view(inner.target) }?;
     let mut bld = edgefirst_msgs::PlannerStatus::builder();
     bld.stamp(Time::new(inner.stamp_sec, inner.stamp_nanosec))
         .frame_id(inner.frame_id.as_str())
@@ -14765,7 +14806,8 @@ fn planner_status_builder<'a>(
             inner.last_change_stamp_nanosec,
         ))
         .advisories(advisories)
-        .suggested_goal(inner.suggested_goal);
+        .suggested_goal(inner.suggested_goal)
+        .target(target);
     Ok(bld)
 }
 

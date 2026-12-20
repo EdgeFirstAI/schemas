@@ -49,12 +49,13 @@ uint8 STATE_YIELDING  = 3  # Slowing or stopped short so a tracked obstacle pass
 uint8 STATE_BLOCKED   = 4  # Stopped: held by the guard, no progress, or no path
 uint8 STATE_ARRIVED   = 5  # Within the tolerance of the goal
 uint8 STATE_PAUSED    = 6  # Another source owns the robot, or the robot is not in its automatic mode
+uint8 STATE_HOLDING   = 7  # At the standoff from the target, until it moves
 uint8 state
 
 # Source whose command is being sent.
 uint8 OWNER_NONE          = 0
 uint8 OWNER_NAVIGATION    = 1  # The path follower
-uint8 OWNER_FOLLOW        = 2  # Person following
+uint8 OWNER_FOLLOW        = 2  # A follow application's own commands
 uint8 OWNER_TELEOP        = 3  # Remote driving
 uint8 OWNER_OPERATOR_STOP = 4  # An operator's stop is held
 uint8 owner
@@ -82,6 +83,8 @@ uint8 TERM_CURVATURE   = 3
 uint8 TERM_CLEARANCE   = 4
 uint8 TERM_APPROACH    = 5  # Nearing the end of the path
 uint8 TERM_GUARD       = 6  # The guard's free distance
+uint8 TERM_TARGET      = 7  # The target's speed, near the standoff
+uint8 TERM_SEEN_FLOOR  = 8  # Stopping within the part of the path on floor known to be free
 uint8 speed_cap_term
 
 # Speed in m/s the follower is held to. NaN = none.
@@ -95,6 +98,10 @@ float32 cross_track_error
 
 # Distance in metres from the base to the goal. NaN = no goal.
 float32 goal_distance
+
+# Bearing in radians of the target's position from the way the base faces,
+# positive to the left. NaN = no target.
+float32 target_bearing
 
 # Command asked for by the owner. NaN = none.
 geometry_msgs/Twist requested

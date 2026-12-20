@@ -2051,6 +2051,14 @@ struct ReasonTraits {
     static constexpr std::string_view name = "edgefirst_msgs_reason";
 };
 
+struct TargetTraits {
+    using handle_type = edgefirst_msgs_target_t;
+    static constexpr auto from_cdr = edgefirst_msgs_target_from_cdr;
+    static constexpr auto free     = edgefirst_msgs_target_free;
+    static constexpr auto as_cdr   = edgefirst_msgs_target_as_cdr;
+    static constexpr std::string_view name = "edgefirst_msgs_target";
+};
+
 struct ObstacleTrackTraits {
     using handle_type = edgefirst_msgs_obstacle_track_t;
     static constexpr auto from_cdr = edgefirst_msgs_obstacle_track_from_cdr;
@@ -2481,6 +2489,17 @@ struct ReasonBuilderTraits {
     static constexpr std::string_view name = "edgefirst_msgs_reason_builder";
     static constexpr std::string_view build_name = "edgefirst_msgs_reason_builder_build";
     static constexpr std::string_view encode_into_name = "edgefirst_msgs_reason_builder_encode_into";
+};
+
+struct TargetBuilderTraits {
+    using builder_type = edgefirst_msgs_target_builder_t;
+    static constexpr auto new_fn = edgefirst_msgs_target_builder_new;
+    static constexpr auto free_fn = edgefirst_msgs_target_builder_free;
+    static constexpr auto build_fn = edgefirst_msgs_target_builder_build;
+    static constexpr auto encode_into_fn = edgefirst_msgs_target_builder_encode_into;
+    static constexpr std::string_view name = "edgefirst_msgs_target_builder";
+    static constexpr std::string_view build_name = "edgefirst_msgs_target_builder_build";
+    static constexpr std::string_view encode_into_name = "edgefirst_msgs_target_builder_encode_into";
 };
 
 struct ObstacleTrackBuilderTraits {
@@ -7173,6 +7192,7 @@ struct ReasonConstants {
     static constexpr std::uint16_t CODE_GOAL_BLOCKED        = 4;
     static constexpr std::uint16_t CODE_GOAL_FRAME_UNKNOWN  = 5;
     static constexpr std::uint16_t CODE_GOAL_BEYOND_GRID    = 6;
+    static constexpr std::uint16_t CODE_AT_STANDOFF         = 7;
     static constexpr std::uint16_t CODE_PATH_BLOCKED        = 20;
     static constexpr std::uint16_t CODE_NO_OPENING          = 21;
     static constexpr std::uint16_t CODE_START_BLOCKED       = 22;
@@ -7190,12 +7210,19 @@ struct ReasonConstants {
     static constexpr std::uint16_t CODE_FRAME_CHANGED       = 46;
     static constexpr std::uint16_t CODE_OFF_PATH            = 47;
     static constexpr std::uint16_t CODE_EXTENDED            = 48;
+    static constexpr std::uint16_t CODE_TARGET_SET          = 49;
+    static constexpr std::uint16_t CODE_TARGET_MOVED        = 50;
     static constexpr std::uint16_t CODE_WILL_ENTER          = 60;
     static constexpr std::uint16_t CODE_IN_CORRIDOR         = 61;
     static constexpr std::uint16_t CODE_WILL_CLEAR          = 62;
     static constexpr std::uint16_t CODE_HELD                = 63;
     static constexpr std::uint16_t CODE_SURFACE_COST        = 64;
     static constexpr std::uint16_t CODE_YIELD               = 65;
+    static constexpr std::uint16_t CODE_TARGET_HIDDEN       = 66;
+    static constexpr std::uint16_t CODE_TARGET_LOST         = 67;
+    static constexpr std::uint16_t CODE_TARGET_SILENT       = 68;
+    static constexpr std::uint16_t CODE_UNSEEN_AHEAD        = 69;
+    static constexpr std::uint16_t CODE_KEEPING_VIEW        = 70;
     static constexpr std::uint16_t CODE_OBSTACLE_AHEAD      = 80;
     static constexpr std::uint16_t CODE_TURN_BLOCKED        = 81;
     static constexpr std::uint16_t CODE_DYNAMIC_MARGIN      = 82;
@@ -7210,6 +7237,8 @@ struct ReasonConstants {
     static constexpr std::uint16_t CODE_NOT_IN_AUTO         = 91;
     static constexpr std::uint16_t CODE_SPEED_CAPPED        = 92;
     static constexpr std::uint16_t CODE_YIELDING            = 93;
+    static constexpr std::uint16_t CODE_TURN_LIMITED        = 94;
+    static constexpr std::uint16_t CODE_HOLDING             = 95;
     static constexpr std::uint16_t CODE_MAP_STARTED         = 100;
     static constexpr std::uint16_t CODE_POSES_STARTED       = 101;
     static constexpr std::uint16_t CODE_POSES_LOST          = 102;
@@ -7224,6 +7253,7 @@ struct ReasonConstants {
     static constexpr std::uint8_t SUBJECT_HIDDEN    = 5;
     static constexpr std::uint8_t SUBJECT_GRID_EDGE = 6;
     static constexpr std::uint8_t SUBJECT_SENSOR    = 7;
+    static constexpr std::uint8_t SUBJECT_TARGET    = 8;
 
     // motion
     static constexpr std::uint8_t MOTION_UNKNOWN    = 0;
@@ -7297,9 +7327,10 @@ public:
  * @brief A Reason borrowed from its status message.
  *
  * Returned by `CostmapStatusView::last_change()`,
- * `PlannerStatusView::cause()`, `PlannerStatusView::last_change()` and
- * iteration of `PlannerStatusView::advisories()`. The handle is owned by the
- * status view; it must NOT be freed and must not outlive that view.
+ * `PlannerStatusView::cause()`, `PlannerStatusView::last_change()`,
+ * iteration of `PlannerStatusView::advisories()` and
+ * `ControllerStatusView::reason()`. The handle is owned by the status view;
+ * it must NOT be freed and must not outlive that view.
  *
  * @warning Do not store past the lifetime of the parent view.
  */
@@ -7341,6 +7372,146 @@ class ReasonView : public detail::ViewBaseNoCdr<ReasonView, detail::ReasonTraits
 
 public:
     using Base::from_cdr;
+};
+} // namespace edgefirst_msgs
+
+// ---------------------------------------------------------------------------
+// edgefirst_msgs - Target (view; construct via TargetBuilder)
+// ---------------------------------------------------------------------------
+
+namespace detail {
+
+/**
+ * @internal
+ * @brief Constants of `edgefirst_msgs/Target`.
+ */
+struct TargetConstants {
+    // state
+    static constexpr std::uint8_t STATE_NONE      = 0;
+    static constexpr std::uint8_t STATE_OBSERVED  = 1;
+    static constexpr std::uint8_t STATE_PREDICTED = 2;
+    static constexpr std::uint8_t STATE_LOST      = 3;
+
+    // sources
+    static constexpr std::uint8_t SOURCE_LIDAR    = 1;
+    static constexpr std::uint8_t SOURCE_CAMERA   = 2;
+    static constexpr std::uint8_t SOURCE_RADAR    = 4;
+    static constexpr std::uint8_t SOURCE_MARKER   = 8;
+    static constexpr std::uint8_t SOURCE_RADIO    = 16;
+    static constexpr std::uint8_t SOURCE_OPERATOR = 32;
+};
+
+/**
+ * @internal
+ * @brief CRTP mixin providing every Target field accessor.
+ *
+ * Shared by the owning `TargetView` and the parent-borrowed
+ * `BorrowedTargetView`. `Derived` supplies `target_handle()` returning
+ * `const edgefirst_msgs_target_t*`.
+ */
+template <typename Derived>
+class TargetAccessors : public TargetConstants {
+    [[nodiscard]] const edgefirst_msgs_target_t* h() const noexcept {
+        return static_cast<const Derived*>(this)->target_handle();
+    }
+
+public:
+    /// @brief Time the position is for.
+    [[nodiscard]] Time stamp() const noexcept {
+        return {edgefirst_msgs_target_get_stamp_sec(h()),
+                edgefirst_msgs_target_get_stamp_nanosec(h())};
+    }
+    /// @brief Frame of `position()` and `velocity()`.
+    /// @warning Borrows the CDR buffer.
+    [[nodiscard]] std::string_view frame_id() const noexcept { return edgefirst_msgs_target_get_frame_id(h()); }
+    /// @brief Identity of the target, chosen by its publisher.
+    [[nodiscard]] std::uint32_t id() const noexcept { return edgefirst_msgs_target_get_id(h()); }
+    /// @brief One of the `STATE_*` values; `STATE_NONE` is no target.
+    [[nodiscard]] std::uint8_t state() const noexcept { return edgefirst_msgs_target_get_state(h()); }
+    /// @brief Bitmask of `SOURCE_*` values.
+    [[nodiscard]] std::uint8_t sources() const noexcept { return edgefirst_msgs_target_get_sources(h()); }
+    /// @brief Label of the target's class; empty when unknown.
+    /// @warning Borrows the CDR buffer.
+    [[nodiscard]] std::string_view label() const noexcept { return edgefirst_msgs_target_get_label(h()); }
+    /// @brief Confidence from 0 to 1 that the estimate is of the intended target; NaN when unknown.
+    [[nodiscard]] float confidence() const noexcept { return edgefirst_msgs_target_get_confidence(h()); }
+    /// @brief `ObstacleTrack.id` of the target among the costmap's tracks; 0 when unknown.
+    [[nodiscard]] std::uint32_t track_id() const noexcept { return edgefirst_msgs_target_get_track_id(h()); }
+    /// @brief Position of the centre of the target; NaN components when unknown.
+    [[nodiscard]] geometry_msgs::Point position() const noexcept {
+        geometry_msgs::Point p;
+        edgefirst_msgs_target_get_position(h(), &p.x, &p.y, &p.z);
+        return p;
+    }
+    /// @brief Velocity in m/s; NaN components when unknown.
+    [[nodiscard]] geometry_msgs::Vector3 velocity() const noexcept {
+        geometry_msgs::Vector3 v;
+        edgefirst_msgs_target_get_velocity(h(), &v.x, &v.y, &v.z);
+        return v;
+    }
+    /// @brief Covariance of position in x and y, 2 by 2, row-major, in m².
+    [[nodiscard]] std::array<float, 4> position_covariance() const noexcept {
+        std::array<float, 4> cov{};
+        edgefirst_msgs_target_get_position_covariance(h(), cov.data());
+        return cov;
+    }
+    /// @brief Radius in metres of the target on the floor; NaN when unknown.
+    [[nodiscard]] float radius() const noexcept { return edgefirst_msgs_target_get_radius(h()); }
+    /// @brief Distance in metres to keep from `position()`; 0 to go to it, NaN for the receiver's setting.
+    [[nodiscard]] float standoff() const noexcept { return edgefirst_msgs_target_get_standoff(h()); }
+    /// @brief Seconds since the target was last observed, 0 while observed; NaN when unknown.
+    [[nodiscard]] float unseen() const noexcept { return edgefirst_msgs_target_get_unseen(h()); }
+};
+
+} // namespace detail
+
+/**
+ * @brief A Target borrowed from its status message.
+ *
+ * Returned by `PlannerStatusView::target()`. The handle is owned by the
+ * status view; it must NOT be freed and must not outlive that view.
+ *
+ * @warning Do not store past the lifetime of the parent view.
+ */
+class BorrowedTargetView : public detail::TargetAccessors<BorrowedTargetView> {
+    friend class detail::TargetAccessors<BorrowedTargetView>;
+    [[nodiscard]] const edgefirst_msgs_target_t* target_handle() const noexcept { return handle_; }
+
+public:
+    BorrowedTargetView() = delete;                                    ///< @brief Deleted: requires a valid handle.
+    BorrowedTargetView(const BorrowedTargetView&) = default;          ///< @brief Trivial copy constructor.
+    BorrowedTargetView& operator=(const BorrowedTargetView&) = delete;  ///< @brief Deleted: prevents storing past parent lifetime.
+    BorrowedTargetView(BorrowedTargetView&&) = default;               ///< @brief Trivial move constructor.
+    BorrowedTargetView& operator=(BorrowedTargetView&&) = delete;     ///< @brief Deleted: prevents reassignment.
+
+    /// @brief Wrap a borrowed child handle.
+    /// @param h Non-null borrowed `edgefirst_msgs_target_t*` owned by the status view.
+    explicit BorrowedTargetView(const edgefirst_msgs_target_t* h) noexcept : handle_(h) {}
+
+private:
+    const edgefirst_msgs_target_t* handle_;
+};
+
+namespace edgefirst_msgs {
+/// @brief Owning view over a standalone `edgefirst_msgs/Target` message.
+///
+/// Something for the robot to go to and stay near.
+///
+/// Experimental: draft schema for testing the navigation prototype; fields,
+/// constants and the CDR layout are likely to change, including breaking
+/// changes, until the schema is finalized.
+class TargetView : public detail::ViewBase<TargetView, detail::TargetTraits>,
+                   public detail::TargetAccessors<TargetView> {
+    using Base = detail::ViewBase<TargetView, detail::TargetTraits>;
+    friend Base;
+    friend class detail::TargetAccessors<TargetView>;
+    using Base::Base;
+
+    [[nodiscard]] const edgefirst_msgs_target_t* target_handle() const noexcept { return handle(); }
+
+public:
+    using Base::from_cdr;
+    using Base::as_cdr;
 };
 } // namespace edgefirst_msgs
 
@@ -7488,6 +7659,7 @@ public:
     static constexpr std::uint8_t STATE_NO_PATH      = 5;
     static constexpr std::uint8_t STATE_GOAL_BLOCKED = 6;
     static constexpr std::uint8_t STATE_GOAL_REFUSED = 7;
+    static constexpr std::uint8_t STATE_AT_TARGET    = 8;
 
     // speed_limit_term
     static constexpr std::uint8_t TERM_NONE              = 0;
@@ -7496,6 +7668,8 @@ public:
     static constexpr std::uint8_t TERM_CLEARANCE         = 3;
     static constexpr std::uint8_t TERM_CURVATURE         = 4;
     static constexpr std::uint8_t TERM_YIELD             = 5;
+    static constexpr std::uint8_t TERM_SEEN_FLOOR        = 6;
+    static constexpr std::uint8_t TERM_TARGET            = 7;
 
     [[nodiscard]] Time stamp() const noexcept {
         return {edgefirst_msgs_planner_status_get_stamp_sec(handle()),
@@ -7584,6 +7758,12 @@ public:
         geometry_msgs::Point p;
         edgefirst_msgs_planner_status_get_suggested_goal(handle(), &p.x, &p.y, &p.z);
         return p;
+    }
+    /// @brief The target the planner holds, placed in the header frame;
+    ///        `state()` is `TargetView::STATE_NONE` when there is none.
+    /// @return A `BorrowedTargetView` valid only while this view is alive.
+    [[nodiscard]] BorrowedTargetView target() const noexcept {
+        return BorrowedTargetView{edgefirst_msgs_planner_status_get_target(handle())};
     }
 };
 } // namespace edgefirst_msgs
@@ -8064,6 +8244,7 @@ public:
     static constexpr std::uint8_t STATE_BLOCKED   = 4;
     static constexpr std::uint8_t STATE_ARRIVED   = 5;
     static constexpr std::uint8_t STATE_PAUSED    = 6;
+    static constexpr std::uint8_t STATE_HOLDING   = 7;
 
     // owner
     static constexpr std::uint8_t OWNER_NONE          = 0;
@@ -8093,6 +8274,8 @@ public:
     static constexpr std::uint8_t TERM_CLEARANCE   = 4;
     static constexpr std::uint8_t TERM_APPROACH    = 5;
     static constexpr std::uint8_t TERM_GUARD       = 6;
+    static constexpr std::uint8_t TERM_TARGET      = 7;
+    static constexpr std::uint8_t TERM_SEEN_FLOOR  = 8;
     [[nodiscard]] Time stamp() const noexcept {
         return {edgefirst_msgs_controller_status_get_stamp_sec(handle()),
                 edgefirst_msgs_controller_status_get_stamp_nanosec(handle())};
@@ -8145,6 +8328,11 @@ public:
     }
     [[nodiscard]] float goal_distance() const noexcept {
         return edgefirst_msgs_controller_status_get_goal_distance(handle());
+    }
+    /// @brief Bearing in radians of the target's position from the way the
+    ///        base faces, positive to the left; NaN when there is no target.
+    [[nodiscard]] float target_bearing() const noexcept {
+        return edgefirst_msgs_controller_status_get_target_bearing(handle());
     }
     /// @brief Command asked for by the owner; NaN components when there is none.
     [[nodiscard]] geometry_msgs::Twist requested() const noexcept {
@@ -9433,6 +9621,79 @@ public:
 } // namespace edgefirst_msgs
 
 // ---------------------------------------------------------------------------
+// edgefirst_msgs - TargetBuilder
+// ---------------------------------------------------------------------------
+
+namespace edgefirst_msgs {
+/// @brief Fluent builder for `edgefirst_msgs::Target` messages.
+class TargetBuilder
+    : public detail::BuilderBase<TargetBuilder,
+                                 detail::TargetBuilderTraits> {
+    using Base = detail::BuilderBase<TargetBuilder,
+                                     detail::TargetBuilderTraits>;
+    friend Base;
+    using Base::Base;
+public:
+    using Base::create;
+    using Base::build;
+    using Base::encode_into;
+
+    TargetBuilder& stamp(Time t) noexcept {
+        edgefirst_msgs_target_builder_set_stamp(ptr(), t.sec, t.nanosec);
+        return *this;
+    }
+    [[nodiscard]] expected<void, Error> frame_id(const char* s) noexcept {
+        if (edgefirst_msgs_target_builder_set_frame_id(ptr(), s) != 0)
+            return unexpected<Error>(Error::from_errno("edgefirst_msgs_target_builder_set_frame_id"));
+        return {};
+    }
+    TargetBuilder& id(std::uint32_t v) noexcept {
+        edgefirst_msgs_target_builder_set_id(ptr(), v); return *this;
+    }
+    TargetBuilder& state(std::uint8_t v) noexcept {
+        edgefirst_msgs_target_builder_set_state(ptr(), v); return *this;
+    }
+    TargetBuilder& sources(std::uint8_t v) noexcept {
+        edgefirst_msgs_target_builder_set_sources(ptr(), v); return *this;
+    }
+    [[nodiscard]] expected<void, Error> label(const char* s) noexcept {
+        if (edgefirst_msgs_target_builder_set_label(ptr(), s) != 0)
+            return unexpected<Error>(Error::from_errno("edgefirst_msgs_target_builder_set_label"));
+        return {};
+    }
+    TargetBuilder& confidence(float v) noexcept {
+        edgefirst_msgs_target_builder_set_confidence(ptr(), v); return *this;
+    }
+    TargetBuilder& track_id(std::uint32_t v) noexcept {
+        edgefirst_msgs_target_builder_set_track_id(ptr(), v); return *this;
+    }
+    TargetBuilder& position(const geometry_msgs::Point& v) noexcept {
+        edgefirst_msgs_target_builder_set_position(ptr(), v.x, v.y, v.z);
+        return *this;
+    }
+    TargetBuilder& velocity(const geometry_msgs::Vector3& v) noexcept {
+        edgefirst_msgs_target_builder_set_velocity(ptr(), v.x, v.y, v.z);
+        return *this;
+    }
+    [[nodiscard]] expected<void, Error>
+    position_covariance(const std::array<float, 4>& cov) noexcept {
+        if (edgefirst_msgs_target_builder_set_position_covariance(ptr(), cov.data()) != 0)
+            return unexpected<Error>(Error::from_errno("edgefirst_msgs_target_builder_set_position_covariance"));
+        return {};
+    }
+    TargetBuilder& radius(float v) noexcept {
+        edgefirst_msgs_target_builder_set_radius(ptr(), v); return *this;
+    }
+    TargetBuilder& standoff(float v) noexcept {
+        edgefirst_msgs_target_builder_set_standoff(ptr(), v); return *this;
+    }
+    TargetBuilder& unseen(float v) noexcept {
+        edgefirst_msgs_target_builder_set_unseen(ptr(), v); return *this;
+    }
+};
+} // namespace edgefirst_msgs
+
+// ---------------------------------------------------------------------------
 // edgefirst_msgs - CostmapStatusBuilder
 // ---------------------------------------------------------------------------
 
@@ -9628,6 +9889,15 @@ public:
     PlannerStatusBuilder& suggested_goal(const geometry_msgs::Point& v) noexcept {
         edgefirst_msgs_planner_status_builder_set_suggested_goal(ptr(), v.x, v.y, v.z);
         return *this;
+    }
+    /// @brief Set the target (BORROWED — `target`, its frame_id and its
+    ///        label must remain valid until next setter/build/free). A null
+    ///        pointer selects no target.
+    [[nodiscard]] expected<void, Error>
+    target(const edgefirst_msgs_target_elem_t* target) noexcept {
+        if (edgefirst_msgs_planner_status_builder_set_target(ptr(), target) != 0)
+            return unexpected<Error>(Error::from_errno("edgefirst_msgs_planner_status_builder_set_target"));
+        return {};
     }
 };
 } // namespace edgefirst_msgs
@@ -10031,6 +10301,9 @@ public:
     }
     ControllerStatusBuilder& goal_distance(float v) noexcept {
         edgefirst_msgs_controller_status_builder_set_goal_distance(ptr(), v); return *this;
+    }
+    ControllerStatusBuilder& target_bearing(float v) noexcept {
+        edgefirst_msgs_controller_status_builder_set_target_bearing(ptr(), v); return *this;
     }
     ControllerStatusBuilder& requested(const geometry_msgs::Twist& t) noexcept {
         edgefirst_msgs_controller_status_builder_set_requested(ptr(), t.lx, t.ly, t.lz, t.ax, t.ay, t.az);

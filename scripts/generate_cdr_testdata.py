@@ -145,6 +145,8 @@ _NAN_VECTOR3 = _legacy_geometry_msgs.Vector3(x=_NAN, y=_NAN, z=_NAN)
 _NAN_TWIST = _legacy_geometry_msgs.Twist(
     linear=_NAN_VECTOR3, angular=_NAN_VECTOR3)
 _ZERO_TIME = _legacy_builtin_interfaces.Time(sec=0, nanosec=0)
+_ZERO_HEADER = _legacy_edgefirst_msgs.Header(
+    stamp=_legacy_edgefirst_msgs.Time(sec=0, nanosec=0), frame_id="")
 _ZERO_MAP_META_DATA = _legacy_nav_msgs.MapMetaData(
     map_load_time=_ZERO_TIME,
     resolution=0.0, width=0, height=0,
@@ -195,6 +197,23 @@ class _CostmapStatus(IdlStruct, typename="edgefirst_msgs/CostmapStatus"):
 
 
 @dataclass
+class _Target(IdlStruct, typename="edgefirst_msgs/Target"):
+    header: _legacy_edgefirst_msgs.Header = default_field(_ZERO_HEADER)
+    id: uint32 = 0
+    state: uint8 = 0
+    sources: uint8 = 0
+    label: str = ""
+    confidence: float32 = _NAN
+    track_id: uint32 = 0
+    position: _legacy_geometry_msgs.Point = default_field(_NAN_POINT)
+    velocity: _legacy_geometry_msgs.Vector3 = default_field(_NAN_VECTOR3)
+    position_covariance: array[float32, 4] = default_field([_NAN] * 4)
+    radius: float32 = _NAN
+    standoff: float32 = _NAN
+    unseen: float32 = _NAN
+
+
+@dataclass
 class _PlannerStatus(IdlStruct, typename="edgefirst_msgs/PlannerStatus"):
     header: _legacy_edgefirst_msgs.Header
     reset_stamp: _legacy_builtin_interfaces.Time = default_field(_ZERO_TIME)
@@ -216,6 +235,7 @@ class _PlannerStatus(IdlStruct, typename="edgefirst_msgs/PlannerStatus"):
     last_change_stamp: _legacy_builtin_interfaces.Time = default_field(_ZERO_TIME)
     advisories: sequence[_Reason] = default_field([])
     suggested_goal: _legacy_geometry_msgs.Point = default_field(_NAN_POINT)
+    target: _Target = default_field(_Target())
 
 
 @dataclass
@@ -302,6 +322,7 @@ class _ControllerStatus(IdlStruct, typename="edgefirst_msgs/ControllerStatus"):
     free_distance: float32 = _NAN
     cross_track_error: float32 = _NAN
     goal_distance: float32 = _NAN
+    target_bearing: float32 = _NAN
     requested: _legacy_geometry_msgs.Twist = default_field(_NAN_TWIST)
     sent: _legacy_geometry_msgs.Twist = default_field(_NAN_TWIST)
     measured: _legacy_geometry_msgs.Twist = default_field(_NAN_TWIST)
@@ -1001,6 +1022,25 @@ def gen_edgefirst_msgs():
     write_cdr("edgefirst_msgs", "Reason", _blocked)
     write_cdr("edgefirst_msgs", "Reason_empty", _Reason())
 
+    # Target — the frame_id and the label each leave one byte of padding,
+    # and four bytes of padding precede the position.
+    _followed = _Target(
+        header=_le.Header(
+            stamp=_le.Time(sec=1234567880, nanosec=500000000),
+            frame_id=FRAME_ID),
+        id=7,
+        state=2,      # STATE_PREDICTED
+        sources=10,   # SOURCE_CAMERA | SOURCE_MARKER
+        label="person",
+        confidence=0.875,
+        track_id=17,
+        position=_lg_geo.Point(x=3.5, y=-0.75, z=0.0),
+        velocity=_lg_geo.Vector3(x=0.5, y=0.125, z=0.0),
+        position_covariance=[0.25, 0.0625, -0.0625, 0.5],
+        radius=0.375, standoff=1.5, unseen=0.75)
+    write_cdr("edgefirst_msgs", "Target", _followed)
+    write_cdr("edgefirst_msgs", "Target_empty", _Target())
+
     write_cdr("edgefirst_msgs", "CostmapStatus",
               _CostmapStatus(
                   header=_ns_header,
@@ -1078,7 +1118,8 @@ def gen_edgefirst_msgs():
                           label="grass",
                           along=6.5, value=40.0, limit=1.0),
                   ],
-                  suggested_goal=_lg_geo.Point(x=4.5, y=-2.25, z=0.0)))
+                  suggested_goal=_lg_geo.Point(x=4.5, y=-2.25, z=0.0),
+                  target=_followed))
     write_cdr("edgefirst_msgs", "PlannerStatus_empty",
               _PlannerStatus(header=_ns_empty_header))
 
@@ -1180,7 +1221,7 @@ def gen_edgefirst_msgs():
               _LidarInfo(header=_ns_empty_header))
 
     # ControllerStatus — the four-byte frame_id leaves three bytes of
-    # padding after it and four before the twists.
+    # padding after it and none before the twists.
     write_cdr("edgefirst_msgs", "ControllerStatus",
               _ControllerStatus(
                   header=_le.Header(stamp=_le.Time(sec=STAMP.sec,
@@ -1192,6 +1233,7 @@ def gen_edgefirst_msgs():
                   verdict=3, speed_cap_term=6,
                   speed_cap=0.375, free_distance=1.25,
                   cross_track_error=-0.0625, goal_distance=8.5,
+                  target_bearing=-0.25,
                   requested=_lg_geo.Twist(
                       linear=_lg_geo.Vector3(x=0.75, y=0.125, z=0.0),
                       angular=_lg_geo.Vector3(x=0.0, y=0.0, z=0.25)),

@@ -23,8 +23,8 @@ use edgefirst_schemas::builtin_interfaces::{Duration, Time};
 use edgefirst_schemas::cdr::{decode_fixed, encode_fixed};
 use edgefirst_schemas::edgefirst_msgs::{
     self, controller_status, costmap_status, lidar_info, model_info, obstacle_track,
-    planner_status, reason, surface_grid, Date, DetectBoxView, MaskView, ObstacleTrackView,
-    PointSeq, ReasonView,
+    planner_status, reason, surface_grid, target, Date, DetectBoxView, MaskView, ObstacleTrackView,
+    PointSeq, ReasonView, TargetView,
 };
 use edgefirst_schemas::foxglove_msgs::{
     self, FoxgloveCircleAnnotations, FoxgloveColor, FoxglovePoint2, FoxglovePointAnnotationView,
@@ -2945,6 +2945,183 @@ fn reason_rejects_truncated_buffer() {
     });
 }
 
+// ── edgefirst_msgs/Target ───────────────────────────────────────────────
+
+const TARGET_STAMP: Time = Time {
+    sec: 1234567880,
+    nanosec: 500_000_000,
+};
+
+fn target_followed() -> TargetView<'static> {
+    TargetView {
+        stamp: TARGET_STAMP,
+        frame_id: FRAME_ID,
+        id: 7,
+        state: target::STATE_PREDICTED,
+        sources: target::SOURCE_CAMERA | target::SOURCE_MARKER,
+        label: "person",
+        confidence: 0.875,
+        track_id: 17,
+        position: point(3.5, -0.75, 0.0),
+        velocity: Vector3 {
+            x: 0.5,
+            y: 0.125,
+            z: 0.0,
+        },
+        position_covariance: [0.25, 0.0625, -0.0625, 0.5],
+        radius: 0.375,
+        standoff: 1.5,
+        unseen: 0.75,
+    }
+}
+
+/// Compares every field of two targets, treating NaN as equal to NaN.
+fn assert_target(got: &TargetView<'_>, want: &TargetView<'_>, what: &str) {
+    assert_eq!(got.stamp, want.stamp, "{what}.stamp");
+    assert_eq!(got.frame_id, want.frame_id, "{what}.frame_id");
+    assert_eq!(got.id, want.id, "{what}.id");
+    assert_eq!(got.state, want.state, "{what}.state");
+    assert_eq!(got.sources, want.sources, "{what}.sources");
+    assert_eq!(got.label, want.label, "{what}.label");
+    assert_f32_bits(
+        got.confidence,
+        want.confidence,
+        &format!("{what}.confidence"),
+    );
+    assert_eq!(got.track_id, want.track_id, "{what}.track_id");
+    assert_point_bits(got.position, want.position, &format!("{what}.position"));
+    assert_point_bits(
+        point(got.velocity.x, got.velocity.y, got.velocity.z),
+        point(want.velocity.x, want.velocity.y, want.velocity.z),
+        &format!("{what}.velocity"),
+    );
+    assert_f32s_bits(
+        &got.position_covariance,
+        &want.position_covariance,
+        &format!("{what}.position_covariance"),
+    );
+    assert_f32_bits(got.radius, want.radius, &format!("{what}.radius"));
+    assert_f32_bits(got.standoff, want.standoff, &format!("{what}.standoff"));
+    assert_f32_bits(got.unseen, want.unseen, &format!("{what}.unseen"));
+}
+
+/// Checks that a target is no target, field by field.
+fn assert_target_unset(got: &TargetView<'_>, what: &str) {
+    assert_eq!(got.stamp, ZERO_STAMP, "{what}.stamp");
+    assert_eq!(got.frame_id, "", "{what}.frame_id");
+    assert_eq!(got.id, 0, "{what}.id");
+    assert_eq!(got.state, target::STATE_NONE, "{what}.state");
+    assert_eq!(got.sources, 0, "{what}.sources");
+    assert_eq!(got.label, "", "{what}.label");
+    assert!(got.confidence.is_nan(), "{what}.confidence");
+    assert_eq!(got.track_id, 0, "{what}.track_id");
+    assert!(got.position.x.is_nan(), "{what}.position.x");
+    assert!(got.position.y.is_nan(), "{what}.position.y");
+    assert!(got.position.z.is_nan(), "{what}.position.z");
+    assert!(got.velocity.x.is_nan(), "{what}.velocity.x");
+    assert!(got.velocity.y.is_nan(), "{what}.velocity.y");
+    assert!(got.velocity.z.is_nan(), "{what}.velocity.z");
+    for (i, v) in got.position_covariance.iter().enumerate() {
+        assert!(v.is_nan(), "{what}.position_covariance[{i}]");
+    }
+    assert!(got.radius.is_nan(), "{what}.radius");
+    assert!(got.standoff.is_nan(), "{what}.standoff");
+    assert!(got.unseen.is_nan(), "{what}.unseen");
+}
+
+#[test]
+fn golden_edgefirst_msgs_target() {
+    let golden = read_golden("edgefirst_msgs", "Target");
+    let want = target_followed();
+    let msg = edgefirst_msgs::Target::from_cdr(&golden[..]).unwrap();
+    assert_eq!(msg.stamp(), TARGET_STAMP);
+    assert_eq!(msg.frame_id(), FRAME_ID);
+    assert_eq!(msg.header().stamp(), TARGET_STAMP);
+    assert_eq!(msg.header().frame_id(), FRAME_ID);
+    assert_eq!(msg.id(), 7);
+    assert_eq!(msg.state(), target::STATE_PREDICTED);
+    assert_eq!(msg.sources(), target::SOURCE_CAMERA | target::SOURCE_MARKER);
+    assert_eq!(msg.label(), "person");
+    assert_eq!(msg.confidence(), 0.875);
+    assert_eq!(msg.track_id(), 17);
+    assert_eq!(msg.position(), point(3.5, -0.75, 0.0));
+    assert_eq!(
+        msg.velocity(),
+        Vector3 {
+            x: 0.5,
+            y: 0.125,
+            z: 0.0
+        }
+    );
+    assert_eq!(msg.position_covariance(), [0.25, 0.0625, -0.0625, 0.5]);
+    assert_eq!(msg.radius(), 0.375);
+    assert_eq!(msg.standoff(), 1.5);
+    assert_eq!(msg.unseen(), 0.75);
+    assert_target(&msg.as_view(), &want, "as_view");
+    let view = edgefirst_msgs::Target::from_cdr_as_view(&golden[..]).unwrap();
+    assert_target(&view, &want, "from_cdr_as_view");
+
+    let mut builder = edgefirst_msgs::Target::builder();
+    builder
+        .stamp(TARGET_STAMP)
+        .frame_id(FRAME_ID)
+        .id(7)
+        .state(target::STATE_PREDICTED)
+        .sources(target::SOURCE_CAMERA | target::SOURCE_MARKER)
+        .label("person")
+        .confidence(0.875)
+        .track_id(17)
+        .position(point(3.5, -0.75, 0.0))
+        .velocity(Vector3 {
+            x: 0.5,
+            y: 0.125,
+            z: 0.0,
+        })
+        .position_covariance([0.25, 0.0625, -0.0625, 0.5])
+        .radius(0.375)
+        .standoff(1.5)
+        .unseen(0.75);
+    assert_target(&builder.as_view(), &want, "builder.as_view");
+    assert_eq!(builder.build().unwrap().to_cdr(), golden);
+}
+
+#[test]
+fn golden_edgefirst_msgs_target_empty() {
+    let golden = read_golden("edgefirst_msgs", "Target_empty");
+    let msg = edgefirst_msgs::Target::from_cdr(&golden[..]).unwrap();
+    assert_eq!(msg.stamp(), ZERO_STAMP);
+    assert_eq!(msg.frame_id(), "");
+    assert_eq!(msg.id(), 0);
+    assert_eq!(msg.state(), target::STATE_NONE);
+    assert_eq!(msg.sources(), 0);
+    assert_eq!(msg.label(), "");
+    assert!(msg.confidence().is_nan());
+    assert_eq!(msg.track_id(), 0);
+    let p = msg.position();
+    assert!(p.x.is_nan() && p.y.is_nan() && p.z.is_nan());
+    let v = msg.velocity();
+    assert!(v.x.is_nan() && v.y.is_nan() && v.z.is_nan());
+    assert!(msg.position_covariance().iter().all(|x| x.is_nan()));
+    assert!(msg.radius().is_nan());
+    assert!(msg.standoff().is_nan());
+    assert!(msg.unseen().is_nan());
+    assert_target_unset(&msg.as_view(), "as_view");
+    assert_target_unset(&TargetView::default(), "default");
+    let built = edgefirst_msgs::Target::builder().build().unwrap();
+    assert_eq!(built.to_cdr(), golden);
+}
+
+#[test]
+fn target_rejects_truncated_buffer() {
+    for fixture in ["Target", "Target_empty"] {
+        let golden = read_golden("edgefirst_msgs", fixture);
+        assert_rejects_every_truncation(&golden, |b| edgefirst_msgs::Target::from_cdr(b).is_ok());
+        assert_rejects_every_truncation(&golden, |b| {
+            edgefirst_msgs::Target::from_cdr_as_view(b).is_ok()
+        });
+    }
+}
+
 // ── edgefirst_msgs/CostmapStatus ────────────────────────────────────────
 
 #[test]
@@ -3077,6 +3254,12 @@ fn golden_edgefirst_msgs_planner_status() {
         assert_reason(g, w, &format!("advisories[{i}]"));
     }
     assert_eq!(view.suggested_goal(), point(4.5, -2.25, 0.0));
+    assert_target(&view.target(), &target_followed(), "target");
+    assert_target(
+        &view.target_borrowed(),
+        &target_followed(),
+        "target_borrowed",
+    );
 
     assert_reason(
         &view.cause_borrowed(),
@@ -3116,6 +3299,7 @@ fn golden_edgefirst_msgs_planner_status() {
         .last_change_stamp(CHANGE_STAMP)
         .advisories(&want)
         .suggested_goal(point(4.5, -2.25, 0.0))
+        .target(target_followed())
         .build()
         .unwrap();
     assert_eq!(built.to_cdr(), golden);
@@ -3142,6 +3326,7 @@ fn golden_edgefirst_msgs_planner_status() {
         .last_change_stamp(view.last_change_stamp())
         .advisories(&got)
         .suggested_goal(view.suggested_goal())
+        .target(view.target())
         .build()
         .unwrap();
     assert_eq!(reencoded.to_cdr(), golden);
@@ -3174,6 +3359,7 @@ fn golden_edgefirst_msgs_planner_status_empty() {
     assert!(view.advisories().is_empty());
     let goal = view.suggested_goal();
     assert!(goal.x.is_nan() && goal.y.is_nan() && goal.z.is_nan());
+    assert_target_unset(&view.target(), "target");
     let built = edgefirst_msgs::PlannerStatus::builder().build().unwrap();
     assert_eq!(built.to_cdr(), golden);
 }
@@ -3830,6 +4016,7 @@ fn golden_edgefirst_msgs_controller_status() {
     assert_eq!(view.free_distance(), 1.25);
     assert_eq!(view.cross_track_error(), -0.0625);
     assert_eq!(view.goal_distance(), 8.5);
+    assert_eq!(view.target_bearing(), -0.25);
     assert_eq!(view.requested(), controller_requested());
     assert_eq!(view.sent(), controller_sent());
     assert_eq!(view.measured(), controller_measured());
@@ -3858,6 +4045,7 @@ fn golden_edgefirst_msgs_controller_status() {
         .free_distance(1.25)
         .cross_track_error(-0.0625)
         .goal_distance(8.5)
+        .target_bearing(-0.25)
         .requested(controller_requested())
         .sent(controller_sent())
         .measured(controller_measured())
@@ -3884,6 +4072,7 @@ fn golden_edgefirst_msgs_controller_status() {
         .free_distance(view.free_distance())
         .cross_track_error(view.cross_track_error())
         .goal_distance(view.goal_distance())
+        .target_bearing(view.target_bearing())
         .requested(view.requested())
         .sent(view.sent())
         .measured(view.measured())
@@ -3914,6 +4103,7 @@ fn golden_edgefirst_msgs_controller_status_empty() {
     assert!(view.free_distance().is_nan());
     assert!(view.cross_track_error().is_nan());
     assert!(view.goal_distance().is_nan());
+    assert!(view.target_bearing().is_nan());
     assert_twist_unset(view.requested(), "requested");
     assert_twist_unset(view.sent(), "sent");
     assert_twist_unset(view.measured(), "measured");
@@ -4138,6 +4328,63 @@ fn frame_id_alignment_sweep_vibration() {
 }
 
 #[test]
+fn frame_id_alignment_sweep_target() {
+    for len in 0..=16_usize {
+        let fid: String = "g".repeat(len);
+        for label_len in 0..=8_usize {
+            let label: String = "l".repeat(label_len);
+            let want = TargetView {
+                frame_id: &fid,
+                label: &label,
+                ..target_followed()
+            };
+            let built = edgefirst_msgs::Target::builder()
+                .stamp(want.stamp)
+                .frame_id(want.frame_id)
+                .id(want.id)
+                .state(want.state)
+                .sources(want.sources)
+                .label(want.label)
+                .confidence(want.confidence)
+                .track_id(want.track_id)
+                .position(want.position)
+                .velocity(want.velocity)
+                .position_covariance(want.position_covariance)
+                .radius(want.radius)
+                .standoff(want.standoff)
+                .unseen(want.unseen)
+                .build()
+                .unwrap();
+            let bytes = built.to_cdr();
+            let at = format!("at len={len} label_len={label_len}");
+            assert_eq!(bytes.len() % 4, 0, "length {at}");
+            let msg = edgefirst_msgs::Target::from_cdr(&bytes[..]).unwrap();
+            assert_eq!(msg.stamp(), want.stamp, "stamp {at}");
+            assert_eq!(msg.frame_id(), fid, "frame_id {at}");
+            assert_eq!(msg.id(), want.id, "id {at}");
+            assert_eq!(msg.state(), want.state, "state {at}");
+            assert_eq!(msg.sources(), want.sources, "sources {at}");
+            assert_eq!(msg.label(), label, "label {at}");
+            assert_eq!(msg.confidence(), want.confidence, "confidence {at}");
+            assert_eq!(msg.track_id(), want.track_id, "track_id {at}");
+            assert_eq!(msg.position(), want.position, "position {at}");
+            assert_eq!(msg.velocity(), want.velocity, "velocity {at}");
+            assert_eq!(
+                msg.position_covariance(),
+                want.position_covariance,
+                "position_covariance {at}"
+            );
+            assert_eq!(msg.radius(), want.radius, "radius {at}");
+            assert_eq!(msg.standoff(), want.standoff, "standoff {at}");
+            assert_eq!(msg.unseen(), want.unseen, "unseen {at}");
+            assert_target(&msg.as_view(), &want, &format!("as_view {at}"));
+            let view = edgefirst_msgs::Target::from_cdr_as_view(&bytes[..]).unwrap();
+            assert_target(&view, &want, &format!("from_cdr_as_view {at}"));
+        }
+    }
+}
+
+#[test]
 fn frame_id_alignment_sweep_costmap_status() {
     for len in 0..=16_usize {
         let fid: String = "c".repeat(len);
@@ -4216,6 +4463,11 @@ fn frame_id_alignment_sweep_planner_status() {
             };
             let mut advisories: [ReasonView<'_>; 3] = planner_advisories();
             advisories[1].label = &label;
+            let followed = TargetView {
+                frame_id: &fid,
+                label: &label,
+                ..target_followed()
+            };
             for count in 0..=advisories.len() {
                 let built = edgefirst_msgs::PlannerStatus::builder()
                     .stamp(STAMP)
@@ -4233,6 +4485,7 @@ fn frame_id_alignment_sweep_planner_status() {
                     .last_change_stamp(CHANGE_STAMP)
                     .advisories(&advisories[..count])
                     .suggested_goal(point(1.0, 2.0, 3.0))
+                    .target(followed)
                     .build()
                     .unwrap();
                 let bytes = built.to_cdr();
@@ -4272,6 +4525,7 @@ fn frame_id_alignment_sweep_planner_status() {
                     point(1.0, 2.0, 3.0),
                     "suggested_goal {at}"
                 );
+                assert_target(&view.target(), &followed, &format!("target {at}"));
             }
         }
     }
@@ -4431,6 +4685,7 @@ fn frame_id_alignment_sweep_controller_status() {
                 .free_distance(2.5)
                 .cross_track_error(0.125)
                 .goal_distance(4.5)
+                .target_bearing(0.75)
                 .requested(controller_requested())
                 .sent(controller_sent())
                 .measured(controller_measured())
@@ -4469,6 +4724,7 @@ fn frame_id_alignment_sweep_controller_status() {
             assert_eq!(view.free_distance(), 2.5, "free_distance {at}");
             assert_eq!(view.cross_track_error(), 0.125, "cross_track_error {at}");
             assert_eq!(view.goal_distance(), 4.5, "goal_distance {at}");
+            assert_eq!(view.target_bearing(), 0.75, "target_bearing {at}");
             assert_eq!(view.requested(), controller_requested(), "requested {at}");
             assert_eq!(view.sent(), controller_sent(), "sent {at}");
             assert_eq!(view.measured(), controller_measured(), "measured {at}");

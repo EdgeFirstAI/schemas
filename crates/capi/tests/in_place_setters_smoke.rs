@@ -297,6 +297,8 @@ extern "C" {
         v: f32,
     ) -> i32;
     fn edgefirst_msgs_controller_status_set_goal_distance(buf: *mut u8, len: usize, v: f32) -> i32;
+    fn edgefirst_msgs_controller_status_set_target_bearing(buf: *mut u8, len: usize, v: f32)
+        -> i32;
     fn edgefirst_msgs_controller_status_set_requested(
         buf: *mut u8,
         len: usize,
@@ -1361,6 +1363,10 @@ fn edgefirst_msgs_controller_status_in_place_setters() {
             0
         );
         assert_eq!(
+            edgefirst_msgs_controller_status_set_target_bearing(p, len, 0.5),
+            0
+        );
+        assert_eq!(
             edgefirst_msgs_controller_status_set_requested(p, len, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0),
             0
         );
@@ -1393,6 +1399,7 @@ fn edgefirst_msgs_controller_status_in_place_setters() {
     assert_eq!(decoded.free_distance(), 3.5);
     assert_eq!(decoded.cross_track_error(), -0.125);
     assert_eq!(decoded.goal_distance(), 6.75);
+    assert_eq!(decoded.target_bearing(), 0.5);
     assert_eq!(decoded.requested(), twist(1.0, 2.0, 3.0, 4.0, 5.0, 6.0));
     assert_eq!(decoded.sent(), twist(-1.0, -2.0, -3.0, -4.0, -5.0, -6.0));
     assert_eq!(

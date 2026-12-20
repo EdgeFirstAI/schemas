@@ -51,6 +51,7 @@ uint8 STATE_REPLANNING   = 4  # The plan failed a check; the part still clear is
 uint8 STATE_NO_PATH      = 5  # A completed field found no path
 uint8 STATE_GOAL_BLOCKED = 6  # The goal cannot be reached now and stays set
 uint8 STATE_GOAL_REFUSED = 7  # The goal was refused; nothing changes until another is set
+uint8 STATE_AT_TARGET    = 8  # Within the standoff of the target; no path is needed
 uint8 state
 
 # Length in metres of the published path. NaN = no path.
@@ -72,6 +73,8 @@ uint8 TERM_TIME_TO_COLLISION = 2
 uint8 TERM_CLEARANCE         = 3
 uint8 TERM_CURVATURE         = 4
 uint8 TERM_YIELD             = 5  # Arriving later lets a tracked obstacle pass
+uint8 TERM_SEEN_FLOOR        = 6  # Stopping within the part of the path on floor known to be free
+uint8 TERM_TARGET            = 7  # The target's speed, near the standoff
 uint8 speed_limit_term
 
 # Time to collision with a tracked obstacle in seconds. NaN = none computed.
@@ -91,3 +94,7 @@ Reason[] advisories
 
 # Nearest position a blocked or refused goal could be moved to. NaN = none.
 geometry_msgs/Point suggested_goal
+
+# The target the planner holds, as last received, placed in the frame of this
+# message's header. state STATE_NONE = no target.
+Target target

@@ -10,9 +10,9 @@
 //! `Detect`, `Model`, `ModelInfo`, `TensorStamped`, `CameraFrame`
 //!
 //! Experimental (navigation prototype; may change incompatibly):
-//! `Reason` (`ReasonView`), `CostmapStatus`, `PlannerStatus`,
-//! `ControllerStatus`, `ObstacleTrack` (`ObstacleTrackView`),
-//! `ObstacleTrackArray`, `SurfaceGrid`, `LidarInfo`
+//! `Reason` (`ReasonView`), `Target` (`TargetView`), `CostmapStatus`,
+//! `PlannerStatus`, `ControllerStatus`, `ObstacleTrack`
+//! (`ObstacleTrackView`), `ObstacleTrackArray`, `SurfaceGrid`, `LidarInfo`
 
 use crate::builtin_interfaces::{Duration, Time};
 use crate::cdr::*;
@@ -3691,11 +3691,15 @@ pub mod reason {
     /// Planner: the footprint does not fit at the goal. `value` is the
     /// distance in metres to the suggested goal.
     pub const CODE_GOAL_BLOCKED: u16 = 4;
-    /// Planner: the last goal sent was in a frame the planner cannot place.
+    /// Planner: the last goal or target sent was in a frame the planner
+    /// cannot place.
     pub const CODE_GOAL_FRAME_UNKNOWN: u16 = 5;
     /// Planner, moving base: the goal is off the grid. `value` is the
     /// distance in metres from the path's end to the goal.
     pub const CODE_GOAL_BEYOND_GRID: u16 = 6;
+    /// Planner: within the standoff of the target. `value` is the distance
+    /// to the target and `limit` the standoff, in metres.
+    pub const CODE_AT_STANDOFF: u16 = 7;
 
     /// Planner: the kept path failed its check; the subject is what blocks
     /// it.
@@ -3734,7 +3738,7 @@ pub mod reason {
     /// Planner: the path was cut back to the part still clear. `value` is
     /// the distance removed in metres.
     pub const CODE_CUT_BACK: u16 = 44;
-    /// Planner: the goal was cleared.
+    /// Planner: the goal or target was cleared.
     pub const CODE_GOAL_CLEARED: u16 = 45;
     /// Planner: the grid's frame changed or its map began again, and the
     /// goal was placed afresh.
@@ -3745,6 +3749,11 @@ pub mod reason {
     /// Planner: with no goal, the path was renewed as the base neared its
     /// end.
     pub const CODE_EXTENDED: u16 = 48;
+    /// Planner: a target was taken, or one with another id replaced it.
+    pub const CODE_TARGET_SET: u16 = 49;
+    /// Planner: the path was planned again because the target moved.
+    /// `value` is the distance moved and `limit` the tolerance, in metres.
+    pub const CODE_TARGET_MOVED: u16 = 50;
 
     /// Planner: a tracked obstacle is predicted to reach the corridor.
     pub const CODE_WILL_ENTER: u16 = 60;
@@ -3763,6 +3772,22 @@ pub mod reason {
     /// kept. `value` is the delay needed and `limit` the yield limit, in
     /// seconds.
     pub const CODE_YIELD: u16 = 65;
+    /// Planner: the target is not observed and the path leads to its
+    /// estimated position. `value` is the time in seconds since it was
+    /// observed.
+    pub const CODE_TARGET_HIDDEN: u16 = 66;
+    /// Planner: the target is no longer estimated and the path leads to its
+    /// last estimate. `value` is the time in seconds since it was observed.
+    pub const CODE_TARGET_LOST: u16 = 67;
+    /// Planner: no message about the target has arrived. `value` is the
+    /// time in seconds since the last.
+    pub const CODE_TARGET_SILENT: u16 = 68;
+    /// Planner: the path crosses floor not seen. `value` is the length in
+    /// metres of the path before it.
+    pub const CODE_UNSEEN_AHEAD: u16 = 69;
+    /// Planner: the path is longer than the cheapest so the target's
+    /// position stays in view. `value` is the extra length in metres.
+    pub const CODE_KEEPING_VIEW: u16 = 70;
 
     /// Controller: the swept footprint reaches an obstacle. `value` is the
     /// free distance and `limit` the stopping distance, in metres.
@@ -3800,6 +3825,13 @@ pub mod reason {
     /// Controller: slowing so a tracked obstacle has left the path first.
     /// `value` is the delay and `limit` the yield limit, in seconds.
     pub const CODE_YIELDING: u16 = 93;
+    /// Controller: the turn is limited so the target's position stays in
+    /// the sensors' view. `value` is its bearing and `limit` half the view,
+    /// in degrees.
+    pub const CODE_TURN_LIMITED: u16 = 94;
+    /// Controller: at the standoff from the target. `value` is the distance
+    /// to the target and `limit` the standoff, in metres.
+    pub const CODE_HOLDING: u16 = 95;
 
     /// Costmap: the service started or was reset.
     pub const CODE_MAP_STARTED: u16 = 100;
@@ -3827,6 +3859,8 @@ pub mod reason {
     pub const SUBJECT_GRID_EDGE: u8 = 6;
     /// An input: missing, late or obstructed.
     pub const SUBJECT_SENSOR: u8 = 7;
+    /// The target the planner holds.
+    pub const SUBJECT_TARGET: u8 = 8;
 
     pub const MOTION_UNKNOWN: u8 = 0;
     pub const MOTION_STATIONARY: u8 = 1;
@@ -4325,6 +4359,539 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Reason<B> {
     }
     pub fn set_limit(&mut self, v: f32) -> Result<(), CdrError> {
         wr_f32(self.buf.as_mut(), self.offsets[1] + 48, v)
+    }
+}
+
+// ── Target<B> — edgefirst_msgs/msg/Target ───────────────────────────
+//
+// CDR layout, standalone: Header → pad to 4 → offsets[0]:
+//
+//   id                   offsets[0] + 0   (u32)
+//   state                offsets[0] + 4   (u8)
+//   sources              offsets[0] + 5   (u8)
+//   label                offsets[0] + 8   (string)
+//   → pad to 4 → offsets[1]:
+//   confidence           offsets[1] + 0   (f32)
+//   track_id             offsets[1] + 4   (u32)
+//   → pad to 8 → offsets[2]:
+//   position             offsets[2] + 0   (Point, 24 B)
+//   velocity             offsets[2] + 24  (Vector3, 24 B)
+//   position_covariance  offsets[2] + 48  (f32[4])
+//   radius               offsets[2] + 64  (f32)
+//   standoff             offsets[2] + 68  (f32)
+//   unseen               offsets[2] + 72  (f32)
+//
+// Nested in another message the same fields follow one another from the
+// position the parent gives, with the same padding rules. A Target ends on
+// a 4-byte boundary.
+
+/// Constants for [`Target`] fields.
+///
+/// **Experimental:** values may change until the schema is finalized.
+pub mod target {
+    /// No target; a receiver drops the one it holds.
+    pub const STATE_NONE: u8 = 0;
+    /// Observed.
+    pub const STATE_OBSERVED: u8 = 1;
+    /// Not observed; position and velocity are estimates.
+    pub const STATE_PREDICTED: u8 = 2;
+    /// No longer estimated; position is the last estimate.
+    pub const STATE_LOST: u8 = 3;
+
+    /// `sources` bit: LiDAR.
+    pub const SOURCE_LIDAR: u8 = 1;
+    /// `sources` bit: camera.
+    pub const SOURCE_CAMERA: u8 = 2;
+    /// `sources` bit: radar.
+    pub const SOURCE_RADAR: u8 = 4;
+    /// `sources` bit: a fiducial marker.
+    pub const SOURCE_MARKER: u8 = 8;
+    /// `sources` bit: a radio tag.
+    pub const SOURCE_RADIO: u8 = 16;
+    /// `sources` bit: chosen by a person.
+    pub const SOURCE_OPERATOR: u8 = 32;
+}
+
+/// Bytes from the start of `position` to the end of a Target.
+const TARGET_TAIL_LEN: usize = 76;
+
+/// `edgefirst_msgs/msg/Target`: something for the robot to go to and stay
+/// near.
+///
+/// **Experimental:** a draft schema for testing the navigation prototype.
+/// Fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `stamp()` is the time the position is for. `position()` and `velocity()`
+/// are on the floor, in the frame named by `frame_id()`. Unknown scalars are
+/// NaN; an unknown label is `""`; an unknown `track_id()` is 0.
+pub struct Target<B> {
+    buf: B,
+    offsets: [usize; 3],
+}
+
+impl<B> Target<B> {
+    /// Convert the buffer type without re-parsing the offset table.
+    #[inline]
+    pub fn map_buffer<C>(self, f: impl FnOnce(B) -> C) -> Target<C> {
+        Target {
+            buf: f(self.buf),
+            offsets: self.offsets,
+        }
+    }
+}
+
+/// Zero-copy view of a Target nested in another message.
+///
+/// Also the input the builders of those messages take. `Default` is no
+/// target: zero stamp, empty frame id and label, [`target::STATE_NONE`],
+/// zero `id`, `sources` and `track_id`, NaN for every other scalar.
+#[derive(Copy, Clone, Debug)]
+pub struct TargetView<'a> {
+    /// Time the position is for.
+    pub stamp: Time,
+    /// Frame of `position` and `velocity`.
+    pub frame_id: &'a str,
+    /// Identity of the target, chosen by its publisher.
+    pub id: u32,
+    /// One of the [`target`] `STATE_*` values.
+    pub state: u8,
+    /// Bitmask of [`target`] `SOURCE_*` values.
+    pub sources: u8,
+    /// Label of the target's class.
+    pub label: &'a str,
+    /// Confidence from 0 to 1 that the estimate is of the intended target.
+    pub confidence: f32,
+    /// `ObstacleTrack` id of the target; 0 when unknown.
+    pub track_id: u32,
+    /// Position of the centre of the target.
+    pub position: Point,
+    /// Velocity in m/s.
+    pub velocity: Vector3,
+    /// Covariance of position in x and y, 2 by 2, row-major, in m².
+    pub position_covariance: [f32; 4],
+    /// Radius in metres of the target on the floor.
+    pub radius: f32,
+    /// Distance in metres to keep from `position`; 0 to go to it, NaN for
+    /// the receiver's setting.
+    pub standoff: f32,
+    /// Seconds since the target was last observed; 0 while observed.
+    pub unseen: f32,
+}
+
+impl Default for TargetView<'_> {
+    fn default() -> Self {
+        TargetView {
+            stamp: ZERO_TIME,
+            frame_id: "",
+            id: 0,
+            state: target::STATE_NONE,
+            sources: 0,
+            label: "",
+            confidence: f32::NAN,
+            track_id: 0,
+            position: NAN_POINT,
+            velocity: NAN_VECTOR3,
+            position_covariance: [f32::NAN; 4],
+            radius: f32::NAN,
+            standoff: f32::NAN,
+            unseen: f32::NAN,
+        }
+    }
+}
+
+pub(crate) fn scan_target_element<'a>(c: &mut CdrCursor<'a>) -> Result<TargetView<'a>, CdrError> {
+    let stamp = Time::read_cdr(c)?;
+    let frame_id = c.read_string()?;
+    let id = c.read_u32()?;
+    let state = c.read_u8()?;
+    let sources = c.read_u8()?;
+    let label = c.read_string()?;
+    let confidence = c.read_f32()?;
+    let track_id = c.read_u32()?;
+    let position = Point::read_cdr(c)?;
+    let velocity = Vector3::read_cdr(c)?;
+    let position_covariance = scan_f32x4(c)?;
+    let radius = c.read_f32()?;
+    let standoff = c.read_f32()?;
+    let unseen = c.read_f32()?;
+    Ok(TargetView {
+        stamp,
+        frame_id,
+        id,
+        state,
+        sources,
+        label,
+        confidence,
+        track_id,
+        position,
+        velocity,
+        position_covariance,
+        radius,
+        standoff,
+        unseen,
+    })
+}
+
+pub(crate) fn write_target_element(w: &mut CdrWriter<'_>, t: &TargetView<'_>) {
+    t.stamp.write_cdr(w);
+    w.write_string(t.frame_id);
+    w.write_u32(t.id);
+    w.write_u8(t.state);
+    w.write_u8(t.sources);
+    w.write_string(t.label);
+    w.write_f32(t.confidence);
+    w.write_u32(t.track_id);
+    t.position.write_cdr(w);
+    t.velocity.write_cdr(w);
+    for v in t.position_covariance {
+        w.write_f32(v);
+    }
+    w.write_f32(t.radius);
+    w.write_f32(t.standoff);
+    w.write_f32(t.unseen);
+}
+
+pub(crate) fn size_target_element(s: &mut CdrSizer, frame_id: &str, label: &str) {
+    Time::size_cdr(s);
+    s.size_string(frame_id);
+    s.size_u32();
+    s.size_u8();
+    s.size_u8();
+    s.size_string(label);
+    s.size_f32();
+    s.size_u32();
+    Point::size_cdr(s);
+    s.size_raw(TARGET_TAIL_LEN - Point::CDR_SIZE);
+}
+
+/// Read a validated Target that starts at `pos`.
+fn rd_target(b: &[u8], pos: usize) -> TargetView<'_> {
+    scan_target_element(&mut CdrCursor::resume(b, pos)).expect("target validated during from_cdr")
+}
+
+impl<'a> Target<&'a [u8]> {
+    /// Parse a standalone Target CDR buffer into a view that borrows `buf`.
+    ///
+    /// # Errors
+    /// Returns a [`CdrError`] if the buffer is truncated or malformed.
+    pub fn from_cdr_as_view(buf: &'a [u8]) -> Result<TargetView<'a>, CdrError> {
+        let mut c = CdrCursor::new(buf)?;
+        scan_target_element(&mut c)
+    }
+}
+
+impl<B: AsRef<[u8]>> Target<B> {
+    /// Wraps a CDR buffer, validating that every field is present.
+    ///
+    /// # Errors
+    /// Returns a [`CdrError`] if the buffer is truncated or malformed.
+    pub fn from_cdr(buf: B) -> Result<Self, CdrError> {
+        let header = Header::<&[u8]>::from_cdr(buf.as_ref())?;
+        let mut c = CdrCursor::resume(buf.as_ref(), header.end_offset());
+        c.align(4);
+        let o0 = c.offset();
+        c.read_u32()?;
+        c.read_u8()?;
+        c.read_u8()?;
+        let _ = c.read_string()?;
+        c.align(4);
+        let o1 = c.offset();
+        c.read_f32()?;
+        c.read_u32()?;
+        c.align(8);
+        let o2 = c.offset();
+        c.skip(TARGET_TAIL_LEN)?;
+        Ok(Target {
+            offsets: [o0, o1, o2],
+            buf,
+        })
+    }
+
+    pub fn header(&self) -> Header<&[u8]> {
+        Header::from_cdr(self.buf.as_ref()).expect("header bytes validated during from_cdr")
+    }
+    /// Time the position is for.
+    pub fn stamp(&self) -> Time {
+        rd_time(self.buf.as_ref(), CDR_HEADER_SIZE)
+    }
+    /// Frame of `position()` and `velocity()`.
+    pub fn frame_id(&self) -> &str {
+        rd_string(self.buf.as_ref(), CDR_HEADER_SIZE + 8).0
+    }
+    /// Identity of the target, chosen by its publisher.
+    pub fn id(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0])
+    }
+    /// One of the [`target`] `STATE_*` values.
+    pub fn state(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), self.offsets[0] + 4)
+    }
+    /// Bitmask of [`target`] `SOURCE_*` values.
+    pub fn sources(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), self.offsets[0] + 5)
+    }
+    /// Label of the target's class; `""` when unknown.
+    pub fn label(&self) -> &str {
+        rd_string(self.buf.as_ref(), self.offsets[0] + 8).0
+    }
+    /// Confidence from 0 to 1 that the estimate is of the intended target.
+    pub fn confidence(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1])
+    }
+    /// `ObstacleTrack` id of the target; 0 when unknown.
+    pub fn track_id(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[1] + 4)
+    }
+    /// Position of the centre of the target.
+    pub fn position(&self) -> Point {
+        let (x, y, z) = rd_xyz(self.buf.as_ref(), self.offsets[2]);
+        Point { x, y, z }
+    }
+    /// Velocity in m/s.
+    pub fn velocity(&self) -> Vector3 {
+        let (x, y, z) = rd_xyz(self.buf.as_ref(), self.offsets[2] + 24);
+        Vector3 { x, y, z }
+    }
+    /// Covariance of position in x and y, 2 by 2, row-major, in m².
+    pub fn position_covariance(&self) -> [f32; 4] {
+        rd_f32x4(self.buf.as_ref(), self.offsets[2] + 48)
+    }
+    /// Radius in metres of the target on the floor.
+    pub fn radius(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[2] + 64)
+    }
+    /// Distance in metres to keep from `position()`; 0 to go to it, NaN for
+    /// the receiver's setting.
+    pub fn standoff(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[2] + 68)
+    }
+    /// Seconds since the target was last observed; 0 while observed.
+    pub fn unseen(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[2] + 72)
+    }
+
+    /// Every field as a [`TargetView`] borrowing this message.
+    pub fn as_view(&self) -> TargetView<'_> {
+        rd_target(self.buf.as_ref(), CDR_HEADER_SIZE)
+    }
+
+    #[inline]
+    pub fn as_cdr(&self) -> &[u8] {
+        self.buf.as_ref()
+    }
+    pub fn to_cdr(&self) -> Vec<u8> {
+        self.buf.as_ref().to_vec()
+    }
+}
+
+impl Target<Vec<u8>> {
+    pub fn into_cdr(self) -> Vec<u8> {
+        self.buf
+    }
+
+    /// Start a new [`TargetBuilder`]. Every field defaults to its unset
+    /// value, as [`TargetView::default`].
+    pub fn builder<'a>() -> TargetBuilder<'a> {
+        TargetBuilder::new()
+    }
+}
+
+// ── TargetBuilder<'a> ───────────────────────────────────────────────
+
+/// Builder for `Target<Vec<u8>>` with buffer-reuse finalizers.
+pub struct TargetBuilder<'a> {
+    stamp: Time,
+    frame_id: std::borrow::Cow<'a, str>,
+    id: u32,
+    state: u8,
+    sources: u8,
+    label: std::borrow::Cow<'a, str>,
+    confidence: f32,
+    track_id: u32,
+    position: Point,
+    velocity: Vector3,
+    position_covariance: [f32; 4],
+    radius: f32,
+    standoff: f32,
+    unseen: f32,
+}
+
+impl<'a> Default for TargetBuilder<'a> {
+    fn default() -> Self {
+        Self {
+            stamp: ZERO_TIME,
+            frame_id: std::borrow::Cow::Borrowed(""),
+            id: 0,
+            state: target::STATE_NONE,
+            sources: 0,
+            label: std::borrow::Cow::Borrowed(""),
+            confidence: f32::NAN,
+            track_id: 0,
+            position: NAN_POINT,
+            velocity: NAN_VECTOR3,
+            position_covariance: [f32::NAN; 4],
+            radius: f32::NAN,
+            standoff: f32::NAN,
+            unseen: f32::NAN,
+        }
+    }
+}
+
+impl<'a> TargetBuilder<'a> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn stamp(&mut self, t: Time) -> &mut Self {
+        self.stamp = t;
+        self
+    }
+    pub fn frame_id(&mut self, s: impl Into<std::borrow::Cow<'a, str>>) -> &mut Self {
+        self.frame_id = s.into();
+        self
+    }
+    pub fn id(&mut self, v: u32) -> &mut Self {
+        self.id = v;
+        self
+    }
+    pub fn state(&mut self, v: u8) -> &mut Self {
+        self.state = v;
+        self
+    }
+    pub fn sources(&mut self, v: u8) -> &mut Self {
+        self.sources = v;
+        self
+    }
+    pub fn label(&mut self, s: impl Into<std::borrow::Cow<'a, str>>) -> &mut Self {
+        self.label = s.into();
+        self
+    }
+    pub fn confidence(&mut self, v: f32) -> &mut Self {
+        self.confidence = v;
+        self
+    }
+    pub fn track_id(&mut self, v: u32) -> &mut Self {
+        self.track_id = v;
+        self
+    }
+    pub fn position(&mut self, p: Point) -> &mut Self {
+        self.position = p;
+        self
+    }
+    pub fn velocity(&mut self, v: Vector3) -> &mut Self {
+        self.velocity = v;
+        self
+    }
+    pub fn position_covariance(&mut self, v: [f32; 4]) -> &mut Self {
+        self.position_covariance = v;
+        self
+    }
+    pub fn radius(&mut self, v: f32) -> &mut Self {
+        self.radius = v;
+        self
+    }
+    pub fn standoff(&mut self, v: f32) -> &mut Self {
+        self.standoff = v;
+        self
+    }
+    pub fn unseen(&mut self, v: f32) -> &mut Self {
+        self.unseen = v;
+        self
+    }
+
+    /// The fields set so far as a [`TargetView`] borrowing this builder.
+    pub fn as_view(&self) -> TargetView<'_> {
+        TargetView {
+            stamp: self.stamp,
+            frame_id: &self.frame_id,
+            id: self.id,
+            state: self.state,
+            sources: self.sources,
+            label: &self.label,
+            confidence: self.confidence,
+            track_id: self.track_id,
+            position: self.position,
+            velocity: self.velocity,
+            position_covariance: self.position_covariance,
+            radius: self.radius,
+            standoff: self.standoff,
+            unseen: self.unseen,
+        }
+    }
+
+    fn size(&self) -> usize {
+        let mut s = CdrSizer::new();
+        size_target_element(&mut s, &self.frame_id, &self.label);
+        s.size()
+    }
+
+    fn write_into(&self, buf: &mut [u8]) -> Result<(), CdrError> {
+        let mut w = CdrWriter::new(buf)?;
+        write_target_element(&mut w, &self.as_view());
+        w.finish()
+    }
+
+    pub fn build(&self) -> Result<Target<Vec<u8>>, CdrError> {
+        let mut buf = vec![0u8; self.size()];
+        self.write_into(&mut buf)?;
+        Target::from_cdr(buf)
+    }
+
+    pub fn encode_into_vec(&self, buf: &mut Vec<u8>) -> Result<(), CdrError> {
+        buf.resize(self.size(), 0);
+        self.write_into(buf)
+    }
+
+    pub fn encode_into_slice(&self, buf: &mut [u8]) -> Result<usize, CdrError> {
+        let need = self.size();
+        if buf.len() < need {
+            return Err(CdrError::BufferTooShort {
+                need,
+                have: buf.len(),
+            });
+        }
+        self.write_into(&mut buf[..need])?;
+        Ok(need)
+    }
+}
+
+impl<B: AsRef<[u8]> + AsMut<[u8]>> Target<B> {
+    pub fn set_stamp(&mut self, t: Time) -> Result<(), CdrError> {
+        wr_time(self.buf.as_mut(), CDR_HEADER_SIZE, t)
+    }
+    pub fn set_id(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[0], v)
+    }
+    pub fn set_state(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), self.offsets[0] + 4, v)
+    }
+    pub fn set_sources(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), self.offsets[0] + 5, v)
+    }
+    pub fn set_confidence(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1], v)
+    }
+    pub fn set_track_id(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[1] + 4, v)
+    }
+    pub fn set_position(&mut self, p: Point) -> Result<(), CdrError> {
+        wr_xyz(self.buf.as_mut(), self.offsets[2], p.x, p.y, p.z)
+    }
+    pub fn set_velocity(&mut self, v: Vector3) -> Result<(), CdrError> {
+        wr_xyz(self.buf.as_mut(), self.offsets[2] + 24, v.x, v.y, v.z)
+    }
+    pub fn set_position_covariance(&mut self, v: [f32; 4]) -> Result<(), CdrError> {
+        wr_f32x4(self.buf.as_mut(), self.offsets[2] + 48, v)
+    }
+    pub fn set_radius(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[2] + 64, v)
+    }
+    pub fn set_standoff(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[2] + 68, v)
+    }
+    pub fn set_unseen(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[2] + 72, v)
     }
 }
 
@@ -4833,7 +5400,10 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> CostmapStatus<B> {
 //   last_change_stamp  +0   (Time, 8 B)
 //   advisories         +8   (u32 count, then Reason elements)
 //
-// then pad to 8 → offsets[3]: suggested_goal (Point, 24 B)
+// then pad to 8 → offsets[3], at constant deltas:
+//
+//   suggested_goal     +0   (Point, 24 B)
+//   target             +24  (Target, variable)
 
 /// Constants for [`PlannerStatus`] fields.
 ///
@@ -4854,6 +5424,8 @@ pub mod planner_status {
     pub const STATE_GOAL_BLOCKED: u8 = 6;
     /// The goal was refused; nothing changes until another is set.
     pub const STATE_GOAL_REFUSED: u8 = 7;
+    /// Within the standoff of the target; no path is needed.
+    pub const STATE_AT_TARGET: u8 = 8;
 
     pub const TERM_NONE: u8 = 0;
     pub const TERM_STOPPING_DISTANCE: u8 = 1;
@@ -4862,6 +5434,10 @@ pub mod planner_status {
     pub const TERM_CURVATURE: u8 = 4;
     /// Arriving later lets a tracked obstacle pass.
     pub const TERM_YIELD: u8 = 5;
+    /// Stopping within the part of the path on floor known to be free.
+    pub const TERM_SEEN_FLOOR: u8 = 6;
+    /// The target's speed, near the standoff.
+    pub const TERM_TARGET: u8 = 7;
 }
 
 /// `edgefirst_msgs/msg/PlannerStatus`: counters and state published by the
@@ -4927,6 +5503,7 @@ impl<B: AsRef<[u8]>> PlannerStatus<B> {
         c.align(8);
         let o3 = c.offset();
         Point::read_cdr(&mut c)?;
+        scan_target_element(&mut c)?;
         Ok(PlannerStatus {
             offsets: [o0, o1, o2, o3],
             buf,
@@ -5026,6 +5603,12 @@ impl<B: AsRef<[u8]>> PlannerStatus<B> {
         let (x, y, z) = rd_xyz(self.buf.as_ref(), self.offsets[3]);
         Point { x, y, z }
     }
+    /// The target the planner holds, as last received, placed in the frame
+    /// named by `frame_id()`; its `state` is [`target::STATE_NONE`] when
+    /// there is none.
+    pub fn target(&self) -> TargetView<'_> {
+        rd_target(self.buf.as_ref(), self.offsets[3] + Point::CDR_SIZE)
+    }
     pub fn as_cdr(&self) -> &[u8] {
         self.buf.as_ref()
     }
@@ -5052,6 +5635,12 @@ impl<'a> PlannerStatus<&'a [u8]> {
     pub fn advisories_borrowed(&self) -> Vec<ReasonView<'a>> {
         rd_advisories(self.buf, self.offsets[2] + 8)
     }
+
+    /// [`target`](Self::target) as a view that borrows the backing buffer
+    /// instead of `self`.
+    pub fn target_borrowed(&self) -> TargetView<'a> {
+        rd_target(self.buf, self.offsets[3] + Point::CDR_SIZE)
+    }
 }
 
 impl PlannerStatus<Vec<u8>> {
@@ -5062,7 +5651,7 @@ impl PlannerStatus<Vec<u8>> {
     /// Start a new [`PlannerStatusBuilder`]. Counters, enums and stamps
     /// default to zero; lengths, costs, limits, times and `suggested_goal`
     /// default to NaN; `cause` and `last_change` default to no reason;
-    /// `advisories` defaults to empty.
+    /// `advisories` defaults to empty; `target` defaults to no target.
     pub fn builder<'a>() -> PlannerStatusBuilder<'a> {
         PlannerStatusBuilder::new()
     }
@@ -5072,10 +5661,10 @@ impl PlannerStatus<Vec<u8>> {
 
 /// Builder for `PlannerStatus<Vec<u8>>` with buffer-reuse finalizers.
 ///
-/// `advisories` is borrowed from a caller-owned slice, and every
-/// [`ReasonView`] borrows its `label` from caller memory. All borrows must
-/// remain valid until `build()`, `encode_into_vec()`, or
-/// `encode_into_slice()` is called.
+/// `advisories` is borrowed from a caller-owned slice, every [`ReasonView`]
+/// borrows its `label` from caller memory, and the [`TargetView`] borrows
+/// its `frame_id` and `label`. All borrows must remain valid until
+/// `build()`, `encode_into_vec()`, or `encode_into_slice()` is called.
 pub struct PlannerStatusBuilder<'a> {
     stamp: Time,
     frame_id: std::borrow::Cow<'a, str>,
@@ -5098,6 +5687,7 @@ pub struct PlannerStatusBuilder<'a> {
     last_change_stamp: Time,
     advisories: &'a [ReasonView<'a>],
     suggested_goal: Point,
+    target: TargetView<'a>,
 }
 
 impl<'a> Default for PlannerStatusBuilder<'a> {
@@ -5124,6 +5714,7 @@ impl<'a> Default for PlannerStatusBuilder<'a> {
             last_change_stamp: ZERO_TIME,
             advisories: &[],
             suggested_goal: NAN_POINT,
+            target: TargetView::default(),
         }
     }
 }
@@ -5218,6 +5809,10 @@ impl<'a> PlannerStatusBuilder<'a> {
         self.suggested_goal = p;
         self
     }
+    pub fn target(&mut self, t: TargetView<'a>) -> &mut Self {
+        self.target = t;
+        self
+    }
 
     fn size(&self) -> usize {
         let mut s = CdrSizer::new();
@@ -5233,6 +5828,7 @@ impl<'a> PlannerStatusBuilder<'a> {
             size_reason_element(&mut s, r.label);
         }
         Point::size_cdr(&mut s);
+        size_target_element(&mut s, self.target.frame_id, self.target.label);
         s.size()
     }
 
@@ -5262,6 +5858,7 @@ impl<'a> PlannerStatusBuilder<'a> {
             write_reason_element(&mut w, r);
         }
         self.suggested_goal.write_cdr(&mut w);
+        write_target_element(&mut w, &self.target);
         w.finish()
     }
 
@@ -5362,6 +5959,7 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> PlannerStatus<B> {
 //   free_distance      +36  (f32)
 //   cross_track_error  +40  (f32)
 //   goal_distance      +44  (f32)
+//   target_bearing     +48  (f32)
 //
 // then pad to 8 → offsets[1], at constant deltas:
 //
@@ -5394,11 +5992,13 @@ pub mod controller_status {
     /// Another source owns the robot, or the robot is not in its automatic
     /// mode.
     pub const STATE_PAUSED: u8 = 6;
+    /// At the standoff from the target, until it moves.
+    pub const STATE_HOLDING: u8 = 7;
 
     pub const OWNER_NONE: u8 = 0;
     /// The path follower.
     pub const OWNER_NAVIGATION: u8 = 1;
-    /// Person following.
+    /// A follow application's own commands.
     pub const OWNER_FOLLOW: u8 = 2;
     /// Remote driving.
     pub const OWNER_TELEOP: u8 = 3;
@@ -5434,6 +6034,10 @@ pub mod controller_status {
     pub const TERM_APPROACH: u8 = 5;
     /// The guard's free distance.
     pub const TERM_GUARD: u8 = 6;
+    /// The target's speed, near the standoff.
+    pub const TERM_TARGET: u8 = 7;
+    /// Stopping within the part of the path on floor known to be free.
+    pub const TERM_SEEN_FLOOR: u8 = 8;
 }
 
 /// `edgefirst_msgs/msg/ControllerStatus`: counters and state published by
@@ -5452,8 +6056,8 @@ pub struct ControllerStatus<B> {
     offsets: [usize; 2],
 }
 
-/// Bytes from `reset_stamp` to the end of `goal_distance`.
-const CONTROLLER_STATUS_FIXED_LEN: usize = 48;
+/// Bytes from `reset_stamp` to the end of `target_bearing`.
+const CONTROLLER_STATUS_FIXED_LEN: usize = 52;
 
 /// Bytes from `requested` to the start of `reason`.
 const CONTROLLER_STATUS_TWISTS_LEN: usize = 144;
@@ -5561,6 +6165,11 @@ impl<B: AsRef<[u8]>> ControllerStatus<B> {
     pub fn goal_distance(&self) -> f32 {
         rd_f32(self.buf.as_ref(), self.offsets[0] + 44)
     }
+    /// Bearing in radians of the target's position from the way the base
+    /// faces, positive to the left; NaN when there is no target.
+    pub fn target_bearing(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[0] + 48)
+    }
     /// Command asked for by the owner; NaN when there is none.
     pub fn requested(&self) -> Twist {
         rd_twist(self.buf.as_ref(), self.offsets[1])
@@ -5603,8 +6212,9 @@ impl ControllerStatus<Vec<u8>> {
     }
 
     /// Start a new [`ControllerStatusBuilder`]. Counters, enums and stamps
-    /// default to zero; speeds, distances and every component of the three
-    /// twists default to NaN; `reason` defaults to no reason.
+    /// default to zero; speeds, distances, `target_bearing` and every
+    /// component of the three twists default to NaN; `reason` defaults to
+    /// no reason.
     pub fn builder<'a>() -> ControllerStatusBuilder<'a> {
         ControllerStatusBuilder::new()
     }
@@ -5635,6 +6245,7 @@ pub struct ControllerStatusBuilder<'a> {
     free_distance: f32,
     cross_track_error: f32,
     goal_distance: f32,
+    target_bearing: f32,
     requested: Twist,
     sent: Twist,
     measured: Twist,
@@ -5661,6 +6272,7 @@ impl<'a> Default for ControllerStatusBuilder<'a> {
             free_distance: f32::NAN,
             cross_track_error: f32::NAN,
             goal_distance: f32::NAN,
+            target_bearing: f32::NAN,
             requested: NAN_TWIST,
             sent: NAN_TWIST,
             measured: NAN_TWIST,
@@ -5742,6 +6354,10 @@ impl<'a> ControllerStatusBuilder<'a> {
         self.goal_distance = v;
         self
     }
+    pub fn target_bearing(&mut self, v: f32) -> &mut Self {
+        self.target_bearing = v;
+        self
+    }
     pub fn requested(&mut self, t: Twist) -> &mut Self {
         self.requested = t;
         self
@@ -5791,6 +6407,7 @@ impl<'a> ControllerStatusBuilder<'a> {
         w.write_f32(self.free_distance);
         w.write_f32(self.cross_track_error);
         w.write_f32(self.goal_distance);
+        w.write_f32(self.target_bearing);
         self.requested.write_cdr(&mut w);
         self.sent.write_cdr(&mut w);
         self.measured.write_cdr(&mut w);
@@ -5870,6 +6487,9 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> ControllerStatus<B> {
     }
     pub fn set_goal_distance(&mut self, v: f32) -> Result<(), CdrError> {
         wr_f32(self.buf.as_mut(), self.offsets[0] + 44, v)
+    }
+    pub fn set_target_bearing(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[0] + 48, v)
     }
     pub fn set_requested(&mut self, t: Twist) -> Result<(), CdrError> {
         wr_twist(self.buf.as_mut(), self.offsets[1], t)
@@ -7598,6 +8218,7 @@ pub fn is_type_supported(type_name: &str) -> bool {
             | "RadarInfo"
             | "Reason"
             | "SurfaceGrid"
+            | "Target"
             | "Tensor"
             | "TensorPlane"
             | "TensorStamped"
@@ -7627,6 +8248,7 @@ pub fn list_types() -> &'static [&'static str] {
         "edgefirst_msgs/msg/RadarInfo",
         "edgefirst_msgs/msg/Reason",
         "edgefirst_msgs/msg/SurfaceGrid",
+        "edgefirst_msgs/msg/Target",
         "edgefirst_msgs/msg/Tensor",
         "edgefirst_msgs/msg/TensorPlane",
         "edgefirst_msgs/msg/TensorStamped",
@@ -7656,6 +8278,10 @@ impl SchemaType for ControllerStatus<Vec<u8>> {
 
 impl SchemaType for Reason<Vec<u8>> {
     const SCHEMA_NAME: &str = "edgefirst_msgs/msg/Reason";
+}
+
+impl SchemaType for Target<Vec<u8>> {
+    const SCHEMA_NAME: &str = "edgefirst_msgs/msg/Target";
 }
 
 impl SchemaType for ObstacleTrack<Vec<u8>> {
@@ -8765,6 +9391,215 @@ mod tests {
         }
     }
 
+    fn sample_target<'a>(frame_id: &'a str, label: &'a str) -> TargetView<'a> {
+        TargetView {
+            stamp: Time::new(30, 40),
+            frame_id,
+            id: 5,
+            state: target::STATE_OBSERVED,
+            sources: target::SOURCE_LIDAR | target::SOURCE_RADIO,
+            label,
+            confidence: 0.75,
+            track_id: 12,
+            position: Point {
+                x: 4.0,
+                y: -1.0,
+                z: 0.0,
+            },
+            velocity: Vector3 {
+                x: 0.25,
+                y: 0.5,
+                z: 0.0,
+            },
+            position_covariance: [1.0, 2.0, 3.0, 4.0],
+            radius: 0.5,
+            standoff: 1.25,
+            unseen: 0.125,
+        }
+    }
+
+    fn assert_target_is_sample(t: &TargetView<'_>, frame_id: &str, label: &str) {
+        assert_eq!(t.stamp, Time::new(30, 40));
+        assert_eq!(t.frame_id, frame_id);
+        assert_eq!(t.id, 5);
+        assert_eq!(t.state, target::STATE_OBSERVED);
+        assert_eq!(t.sources, target::SOURCE_LIDAR | target::SOURCE_RADIO);
+        assert_eq!(t.label, label);
+        assert_eq!(t.confidence, 0.75);
+        assert_eq!(t.track_id, 12);
+        assert_eq!(
+            t.position,
+            Point {
+                x: 4.0,
+                y: -1.0,
+                z: 0.0
+            }
+        );
+        assert_eq!(
+            t.velocity,
+            Vector3 {
+                x: 0.25,
+                y: 0.5,
+                z: 0.0
+            }
+        );
+        assert_eq!(t.position_covariance, [1.0, 2.0, 3.0, 4.0]);
+        assert_eq!(t.radius, 0.5);
+        assert_eq!(t.standoff, 1.25);
+        assert_eq!(t.unseen, 0.125);
+    }
+
+    fn assert_target_is_unset(t: &TargetView<'_>) {
+        assert_eq!(t.stamp, Time::new(0, 0));
+        assert_eq!(t.frame_id, "");
+        assert_eq!(t.id, 0);
+        assert_eq!(t.state, target::STATE_NONE);
+        assert_eq!(t.sources, 0);
+        assert_eq!(t.label, "");
+        assert_eq!(t.track_id, 0);
+        assert!(t.position.x.is_nan() && t.position.y.is_nan() && t.position.z.is_nan());
+        assert!(t.velocity.x.is_nan() && t.velocity.y.is_nan() && t.velocity.z.is_nan());
+        assert!(t.position_covariance.iter().all(|v| v.is_nan()));
+        for v in [t.confidence, t.radius, t.standoff, t.unseen] {
+            assert!(v.is_nan());
+        }
+    }
+
+    #[test]
+    fn target_builder_defaults_to_no_target() {
+        let m = Target::builder().build().unwrap();
+        assert_target_is_unset(&m.as_view());
+        assert_target_is_unset(&Target::builder().as_view());
+        assert_target_is_unset(&TargetView::default());
+    }
+
+    #[test]
+    fn target_in_place_setters() {
+        for frame_id in ["", "a", "odom", "base_link"] {
+            for label in ["", "a", "ab", "abc", "abcd", "abcde"] {
+                let mut m = Target::builder()
+                    .frame_id(frame_id)
+                    .label(label)
+                    .build()
+                    .unwrap();
+                m.set_stamp(Time::new(30, 40)).unwrap();
+                m.set_id(5).unwrap();
+                m.set_state(target::STATE_OBSERVED).unwrap();
+                m.set_sources(target::SOURCE_LIDAR | target::SOURCE_RADIO)
+                    .unwrap();
+                m.set_confidence(0.75).unwrap();
+                m.set_track_id(12).unwrap();
+                m.set_position(Point {
+                    x: 4.0,
+                    y: -1.0,
+                    z: 0.0,
+                })
+                .unwrap();
+                m.set_velocity(Vector3 {
+                    x: 0.25,
+                    y: 0.5,
+                    z: 0.0,
+                })
+                .unwrap();
+                m.set_position_covariance([1.0, 2.0, 3.0, 4.0]).unwrap();
+                m.set_radius(0.5).unwrap();
+                m.set_standoff(1.25).unwrap();
+                m.set_unseen(0.125).unwrap();
+                let v = Target::from_cdr(m.to_cdr()).unwrap();
+                assert_target_is_sample(&v.as_view(), frame_id, label);
+                assert_eq!(v.stamp(), Time::new(30, 40));
+                assert_eq!(v.frame_id(), frame_id);
+                assert_eq!(v.id(), 5);
+                assert_eq!(v.state(), target::STATE_OBSERVED);
+                assert_eq!(v.sources(), target::SOURCE_LIDAR | target::SOURCE_RADIO);
+                assert_eq!(v.label(), label);
+                assert_eq!(v.confidence(), 0.75);
+                assert_eq!(v.track_id(), 12);
+                assert_eq!(v.position().x, 4.0);
+                assert_eq!(v.velocity().y, 0.5);
+                assert_eq!(v.position_covariance(), [1.0, 2.0, 3.0, 4.0]);
+                assert_eq!(v.radius(), 0.5);
+                assert_eq!(v.standoff(), 1.25);
+                assert_eq!(v.unseen(), 0.125);
+
+                let want = sample_target(frame_id, label);
+                let mut b = Target::builder();
+                b.stamp(want.stamp)
+                    .frame_id(want.frame_id)
+                    .id(want.id)
+                    .state(want.state)
+                    .sources(want.sources)
+                    .label(want.label)
+                    .confidence(want.confidence)
+                    .track_id(want.track_id)
+                    .position(want.position)
+                    .velocity(want.velocity)
+                    .position_covariance(want.position_covariance)
+                    .radius(want.radius)
+                    .standoff(want.standoff)
+                    .unseen(want.unseen);
+                assert_target_is_sample(&b.as_view(), frame_id, label);
+                assert_eq!(b.build().unwrap().as_cdr(), m.as_cdr());
+            }
+        }
+    }
+
+    #[test]
+    fn target_builder_encodes_into_reused_buffers() {
+        let mut b = Target::builder();
+        b.frame_id("odom").label("person").id(3).standoff(1.0);
+        let want = b.build().unwrap().into_cdr();
+        let mut dirty = [0xAAu8; 256];
+        let n = b.encode_into_slice(&mut dirty).unwrap();
+        assert_eq!(&dirty[..n], &want[..]);
+        let mut vec = vec![0xAAu8; 256];
+        b.encode_into_vec(&mut vec).unwrap();
+        assert_eq!(vec, want);
+        assert!(b.encode_into_slice(&mut [0u8; 8]).is_err());
+    }
+
+    #[test]
+    fn planner_status_carries_a_target() {
+        for frame_id in ["", "a", "odom", "base_link"] {
+            for label in ["", "a", "ab", "abc", "abcd"] {
+                let m = PlannerStatus::builder()
+                    .frame_id(frame_id)
+                    .state(planner_status::STATE_AT_TARGET)
+                    .speed_limit_term(planner_status::TERM_TARGET)
+                    .target(sample_target(frame_id, label))
+                    .build()
+                    .unwrap();
+                let v = PlannerStatus::from_cdr(m.as_cdr()).unwrap();
+                assert_eq!(v.state(), planner_status::STATE_AT_TARGET);
+                assert_eq!(v.speed_limit_term(), planner_status::TERM_TARGET);
+                assert_target_is_sample(&v.target(), frame_id, label);
+                assert_target_is_sample(&v.target_borrowed(), frame_id, label);
+
+                let standalone = Target::builder()
+                    .stamp(Time::new(30, 40))
+                    .frame_id(frame_id)
+                    .id(5)
+                    .state(target::STATE_OBSERVED)
+                    .sources(target::SOURCE_LIDAR | target::SOURCE_RADIO)
+                    .label(label)
+                    .confidence(0.75)
+                    .track_id(12)
+                    .position(v.target().position)
+                    .velocity(v.target().velocity)
+                    .position_covariance([1.0, 2.0, 3.0, 4.0])
+                    .radius(0.5)
+                    .standoff(1.25)
+                    .unseen(0.125)
+                    .build()
+                    .unwrap();
+                assert_eq!(
+                    &m.as_cdr()[v.offsets[3] + Point::CDR_SIZE..],
+                    &standalone.as_cdr()[CDR_HEADER_SIZE..]
+                );
+            }
+        }
+    }
+
     #[test]
     fn costmap_status_builder_defaults_unknown_scalars_to_nan() {
         let m = CostmapStatus::builder().build().unwrap();
@@ -8850,6 +9685,7 @@ mod tests {
         assert!(m.advisories().is_empty());
         let goal = m.suggested_goal();
         assert!(goal.x.is_nan() && goal.y.is_nan() && goal.z.is_nan());
+        assert_target_is_unset(&m.target());
     }
 
     #[test]
@@ -8861,6 +9697,7 @@ mod tests {
                 .cause(sample_reason(label))
                 .last_change(sample_reason("x"))
                 .advisories(&advisories)
+                .target(sample_target("odom", label))
                 .build()
                 .unwrap();
             m.set_stamp(Time::new(10, 20)).unwrap();
@@ -8909,6 +9746,7 @@ mod tests {
             let got = v.advisories();
             assert_reason_is_sample(&got[0], label);
             assert_reason_is_unset(&got[1]);
+            assert_target_is_sample(&v.target(), "odom", label);
             assert_eq!(
                 v.suggested_goal(),
                 Point {
@@ -8968,6 +9806,7 @@ mod tests {
         assert!(m.free_distance().is_nan());
         assert!(m.cross_track_error().is_nan());
         assert!(m.goal_distance().is_nan());
+        assert!(m.target_bearing().is_nan());
         assert_twist_is_nan(m.requested());
         assert_twist_is_nan(m.sent());
         assert_twist_is_nan(m.measured());
@@ -9001,6 +9840,7 @@ mod tests {
                 m.set_free_distance(1.5).unwrap();
                 m.set_cross_track_error(-0.25).unwrap();
                 m.set_goal_distance(7.5).unwrap();
+                m.set_target_bearing(-0.5).unwrap();
                 m.set_requested(sample_twist(10.0)).unwrap();
                 m.set_sent(sample_twist(20.0)).unwrap();
                 m.set_measured(sample_twist(30.0)).unwrap();
@@ -9022,6 +9862,7 @@ mod tests {
                 assert_eq!(v.free_distance(), 1.5);
                 assert_eq!(v.cross_track_error(), -0.25);
                 assert_eq!(v.goal_distance(), 7.5);
+                assert_eq!(v.target_bearing(), -0.5);
                 assert_eq!(v.requested(), sample_twist(10.0));
                 assert_eq!(v.sent(), sample_twist(20.0));
                 assert_eq!(v.measured(), sample_twist(30.0));
@@ -9045,6 +9886,7 @@ mod tests {
                     .free_distance(1.5)
                     .cross_track_error(-0.25)
                     .goal_distance(7.5)
+                    .target_bearing(-0.5)
                     .requested(sample_twist(10.0))
                     .sent(sample_twist(20.0))
                     .measured(sample_twist(30.0))
@@ -9326,6 +10168,7 @@ mod tests {
             "PlannerStatus",
             "Reason",
             "SurfaceGrid",
+            "Target",
         ] {
             assert!(is_type_supported(name), "{name}");
             let schema = format!("edgefirst_msgs/msg/{name}");
@@ -9357,6 +10200,7 @@ mod tests {
             "edgefirst_msgs/msg/PlannerStatus"
         );
         assert_eq!(Reason::<Vec<u8>>::SCHEMA_NAME, "edgefirst_msgs/msg/Reason");
+        assert_eq!(Target::<Vec<u8>>::SCHEMA_NAME, "edgefirst_msgs/msg/Target");
         assert_eq!(
             SurfaceGrid::<Vec<u8>>::SCHEMA_NAME,
             "edgefirst_msgs/msg/SurfaceGrid"

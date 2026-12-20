@@ -434,6 +434,7 @@ from edgefirst.schemas.edgefirst_msgs import (
     PlannerStatus,
     Reason,
     SurfaceGrid,
+    Target,
 )
 from edgefirst.schemas.geometry_msgs import Point, Pose, Quaternion, Twist
 from edgefirst.schemas.nav_msgs import MapMetaData
@@ -498,10 +499,11 @@ def _assert_empty_header(msg):
 @pytest.mark.parametrize(
     "cls,count",
     [
-        (Reason, 67),
+        (Reason, 78),
+        (Target, 10),
         (CostmapStatus, 18),
-        (PlannerStatus, 14),
-        (ControllerStatus, 31),
+        (PlannerStatus, 17),
+        (ControllerStatus, 34),
         (ObstacleTrack, 7),
         (SurfaceGrid, 3),
         (LidarInfo, 4),
@@ -611,13 +613,24 @@ class TestReason:
     def test_constants(self):
         assert Reason.CODE_NONE == 0
         assert Reason.CODE_GOAL_BLOCKED == 4
+        assert Reason.CODE_AT_STANDOFF == 7
         assert Reason.CODE_PATH_BLOCKED == 20
         assert Reason.CODE_REROUTED == 41
+        assert Reason.CODE_TARGET_SET == 49
+        assert Reason.CODE_TARGET_MOVED == 50
         assert Reason.CODE_YIELD == 65
+        assert Reason.CODE_TARGET_HIDDEN == 66
+        assert Reason.CODE_TARGET_LOST == 67
+        assert Reason.CODE_TARGET_SILENT == 68
+        assert Reason.CODE_UNSEEN_AHEAD == 69
+        assert Reason.CODE_KEEPING_VIEW == 70
         assert Reason.CODE_YIELDING == 93
+        assert Reason.CODE_TURN_LIMITED == 94
+        assert Reason.CODE_HOLDING == 95
         assert Reason.CODE_POSES_RESTARTED == 103
         assert Reason.SUBJECT_NONE == 0
         assert Reason.SUBJECT_SENSOR == 7
+        assert Reason.SUBJECT_TARGET == 8
         assert Reason.MOTION_UNKNOWN == 0
         assert Reason.MOTION_AGAINST == 6
         assert Reason.SIDE_UNKNOWN == 0
@@ -625,6 +638,140 @@ class TestReason:
 
     def test_experimental_doc(self):
         assert "Experimental" in Reason.__doc__
+
+
+# ── Target ────────────────────────────────────────────────────────
+
+_TARGET_UNSET = dict(
+    stamp=(0, 0),
+    frame_id="",
+    id=0,
+    state=0,
+    sources=0,
+    label="",
+    confidence=_NAN,
+    track_id=0,
+    position=_NAN_XYZ,
+    velocity=_NAN_XYZ,
+    position_covariance=[_NAN] * 4,
+    radius=_NAN,
+    standoff=_NAN,
+    unseen=_NAN,
+)
+
+_TARGET_FOLLOWED = dict(
+    stamp=(1234567880, 500000000),
+    frame_id="test_frame",
+    id=7,
+    state=2,
+    sources=10,
+    label="person",
+    confidence=0.875,
+    track_id=17,
+    position=(3.5, -0.75, 0.0),
+    velocity=(0.5, 0.125, 0.0),
+    position_covariance=[0.25, 0.0625, -0.0625, 0.5],
+    radius=0.375,
+    standoff=1.5,
+    unseen=0.75,
+)
+
+
+def _make_target(**fields):
+    kwargs = dict(fields)
+    stamp = kwargs.pop("stamp", (0, 0))
+    frame_id = kwargs.pop("frame_id", "")
+    if "position" in kwargs:
+        kwargs["position"] = Point(*kwargs["position"])
+    if "velocity" in kwargs:
+        kwargs["velocity"] = Vector3(*kwargs["velocity"])
+    return Target(header=Header(stamp=Time(*stamp), frame_id=frame_id), **kwargs)
+
+
+def _assert_target(target, **fields):
+    """Check every field of `target`; fields not named are expected unset."""
+    for name, expected in {**_TARGET_UNSET, **fields}.items():
+        actual = getattr(target, name)
+        if name == "stamp":
+            actual = _stamp(actual)
+        elif name in ("position", "velocity"):
+            actual = _xyz(actual)
+        assert _equal(actual, expected), name
+
+
+class TestTarget:
+    def test_from_golden(self):
+        _assert_target(Target.from_cdr(_read_golden("Target")), **_TARGET_FOLLOWED)
+
+    def test_build_matches_golden(self):
+        golden = _read_golden("Target")
+        target = _make_target(**_TARGET_FOLLOWED)
+        assert target.to_bytes() == golden
+        assert target.cdr_size == len(golden)
+
+    def test_from_empty_golden(self):
+        _assert_target(Target.from_cdr(_read_golden("Target_empty")))
+
+    def test_defaults_match_empty_golden(self):
+        target = Target(header=Header())
+        _assert_target(target)
+        assert target.to_bytes() == _read_golden("Target_empty")
+
+    @pytest.mark.parametrize("frame_length", range(9))
+    @pytest.mark.parametrize("label_length", range(9))
+    def test_round_trip_string_lengths(self, frame_length, label_length):
+        fields = dict(
+            _TARGET_FOLLOWED,
+            frame_id="abcdefgh"[:frame_length],
+            label="ijklmnop"[:label_length],
+        )
+        restored = Target.from_cdr(_make_target(**fields).to_bytes())
+        _assert_target(restored, **fields)
+
+    @pytest.mark.parametrize("wrap", [bytes, bytearray, memoryview])
+    def test_from_cdr_buffer_types(self, wrap):
+        _assert_target(Target.from_cdr(wrap(_read_golden("Target"))), **_TARGET_FOLLOWED)
+
+    def test_golden_re_encodes_unchanged(self):
+        golden = _read_golden("Target")
+        assert Target.from_cdr(golden).to_bytes() == golden
+
+    @pytest.mark.parametrize("length", [0, 3, 5])
+    def test_covariance_length_checked(self, length):
+        header = Header()
+        covariance = [0.0] * length
+        with pytest.raises(ValueError, match="position_covariance"):
+            Target(header=header, position_covariance=covariance)
+
+    def test_truncated_buffer_rejected(self):
+        truncated = _read_golden("Target")[:-1]
+        with pytest.raises(ValueError):
+            Target.from_cdr(truncated)
+
+    def test_truncated_empty_buffer_rejected(self):
+        truncated = _read_golden("Target_empty")[:-1]
+        with pytest.raises(ValueError):
+            Target.from_cdr(truncated)
+
+    def test_constants(self):
+        assert Target.STATE_NONE == 0
+        assert Target.STATE_OBSERVED == 1
+        assert Target.STATE_PREDICTED == 2
+        assert Target.STATE_LOST == 3
+        assert Target.SOURCE_LIDAR == 1
+        assert Target.SOURCE_CAMERA == 2
+        assert Target.SOURCE_RADAR == 4
+        assert Target.SOURCE_MARKER == 8
+        assert Target.SOURCE_RADIO == 16
+        assert Target.SOURCE_OPERATOR == 32
+
+    def test_golden_sources_are_camera_and_marker(self):
+        target = Target.from_cdr(_read_golden("Target"))
+        assert target.sources == Target.SOURCE_CAMERA | Target.SOURCE_MARKER
+        assert target.state == Target.STATE_PREDICTED
+
+    def test_experimental_doc(self):
+        assert "Experimental" in Target.__doc__
 
 
 # ── CostmapStatus ─────────────────────────────────────────────────
@@ -732,9 +879,9 @@ class TestCostmapStatus:
         _assert_costmap_golden_body(restored)
 
     def test_truncated_buffer_rejected(self):
-        golden = _read_golden("CostmapStatus")
+        truncated = _read_golden("CostmapStatus")[:-1]
         with pytest.raises(ValueError):
-            CostmapStatus.from_cdr(golden[:-1])
+            CostmapStatus.from_cdr(truncated)
 
     def test_constants(self):
         assert CostmapStatus.FLAG_POSE_EXTRAPOLATED == 1
@@ -837,6 +984,7 @@ def _planner_golden(header):
         last_change_stamp=Time(*_GOLDEN_CHANGE),
         advisories=[_make_reason(**a) for a in _PLANNER_ADVISORIES],
         suggested_goal=Point(*_PLANNER_SUGGESTED_GOAL),
+        target=_make_target(**_TARGET_FOLLOWED),
         **_PLANNER_GOLDEN_FIELDS,
     )
 
@@ -851,6 +999,7 @@ def _assert_planner_golden_body(msg):
     for advisory, expected in zip(advisories, _PLANNER_ADVISORIES):
         _assert_reason(advisory, **expected)
     assert _xyz(msg.suggested_goal) == _PLANNER_SUGGESTED_GOAL
+    _assert_target(msg.target, **_TARGET_FOLLOWED)
     for name, value in _PLANNER_GOLDEN_FIELDS.items():
         assert getattr(msg, name) == value, name
 
@@ -862,6 +1011,7 @@ def _assert_planner_unset_body(msg):
     _assert_reason(msg.last_change)
     assert msg.advisories == []
     assert _equal(_xyz(msg.suggested_goal), _NAN_XYZ)
+    _assert_target(msg.target)
     for name, value in _PLANNER_UNSET_FIELDS.items():
         assert _equal(getattr(msg, name), value), name
 
@@ -902,7 +1052,7 @@ class TestPlannerStatus:
         assert _stamp(restored.stamp) == (7, 9)
         _assert_planner_golden_body(restored)
 
-    def test_decoded_reasons_build_the_same_message(self):
+    def test_decoded_members_build_the_same_message(self):
         golden = _read_golden("PlannerStatus")
         decoded = PlannerStatus.from_cdr(golden)
         rebuilt = PlannerStatus(
@@ -913,14 +1063,35 @@ class TestPlannerStatus:
             last_change_stamp=decoded.last_change_stamp,
             advisories=decoded.advisories,
             suggested_goal=decoded.suggested_goal,
+            target=decoded.target,
             **_PLANNER_GOLDEN_FIELDS,
         )
         assert rebuilt.to_bytes() == golden
 
+    def test_target_matches_standalone_golden(self):
+        msg = PlannerStatus.from_cdr(_read_golden("PlannerStatus"))
+        assert msg.target.to_bytes() == _read_golden("Target")
+
+    @pytest.mark.parametrize("frame_length", range(9))
+    @pytest.mark.parametrize("label_length", range(9))
+    def test_round_trip_target_string_lengths(self, frame_length, label_length):
+        fields = dict(
+            _TARGET_FOLLOWED,
+            frame_id="abcdefgh"[:frame_length],
+            label="ijklmnop"[:label_length],
+        )
+        msg = PlannerStatus(header=_golden_header(), target=_make_target(**fields))
+        _assert_target(PlannerStatus.from_cdr(msg.to_bytes()).target, **fields)
+
     def test_truncated_buffer_rejected(self):
-        golden = _read_golden("PlannerStatus")
+        truncated = _read_golden("PlannerStatus")[:-1]
         with pytest.raises(ValueError):
-            PlannerStatus.from_cdr(golden[:-1])
+            PlannerStatus.from_cdr(truncated)
+
+    def test_truncated_empty_buffer_rejected(self):
+        truncated = _read_golden("PlannerStatus_empty")[:-1]
+        with pytest.raises(ValueError):
+            PlannerStatus.from_cdr(truncated)
 
     def test_constants(self):
         assert PlannerStatus.STATE_UNKNOWN == 0
@@ -931,12 +1102,15 @@ class TestPlannerStatus:
         assert PlannerStatus.STATE_NO_PATH == 5
         assert PlannerStatus.STATE_GOAL_BLOCKED == 6
         assert PlannerStatus.STATE_GOAL_REFUSED == 7
+        assert PlannerStatus.STATE_AT_TARGET == 8
         assert PlannerStatus.TERM_NONE == 0
         assert PlannerStatus.TERM_STOPPING_DISTANCE == 1
         assert PlannerStatus.TERM_TIME_TO_COLLISION == 2
         assert PlannerStatus.TERM_CLEARANCE == 3
         assert PlannerStatus.TERM_CURVATURE == 4
         assert PlannerStatus.TERM_YIELD == 5
+        assert PlannerStatus.TERM_SEEN_FLOOR == 6
+        assert PlannerStatus.TERM_TARGET == 7
 
     def test_experimental_doc(self):
         assert "Experimental" in PlannerStatus.__doc__
@@ -959,6 +1133,7 @@ _CONTROLLER_GOLDEN_FIELDS = dict(
     free_distance=1.25,
     cross_track_error=-0.0625,
     goal_distance=8.5,
+    target_bearing=-0.25,
 )
 
 _CONTROLLER_UNSET_FIELDS = dict(
@@ -976,6 +1151,7 @@ _CONTROLLER_UNSET_FIELDS = dict(
     free_distance=_NAN,
     cross_track_error=_NAN,
     goal_distance=_NAN,
+    target_bearing=_NAN,
 )
 
 _CONTROLLER_GOLDEN_TWISTS = dict(
@@ -1099,14 +1275,14 @@ class TestControllerStatus:
         assert rebuilt.to_bytes() == golden
 
     def test_truncated_buffer_rejected(self):
-        golden = _read_golden("ControllerStatus")
+        truncated = _read_golden("ControllerStatus")[:-1]
         with pytest.raises(ValueError):
-            ControllerStatus.from_cdr(golden[:-1])
+            ControllerStatus.from_cdr(truncated)
 
     def test_truncated_empty_buffer_rejected(self):
-        golden = _read_golden("ControllerStatus_empty")
+        truncated = _read_golden("ControllerStatus_empty")[:-1]
         with pytest.raises(ValueError):
-            ControllerStatus.from_cdr(golden[:-1])
+            ControllerStatus.from_cdr(truncated)
 
     def test_constants(self):
         assert ControllerStatus.MODE_UNKNOWN == 0
@@ -1119,6 +1295,7 @@ class TestControllerStatus:
         assert ControllerStatus.STATE_BLOCKED == 4
         assert ControllerStatus.STATE_ARRIVED == 5
         assert ControllerStatus.STATE_PAUSED == 6
+        assert ControllerStatus.STATE_HOLDING == 7
         assert ControllerStatus.OWNER_NONE == 0
         assert ControllerStatus.OWNER_NAVIGATION == 1
         assert ControllerStatus.OWNER_FOLLOW == 2
@@ -1140,6 +1317,8 @@ class TestControllerStatus:
         assert ControllerStatus.TERM_CLEARANCE == 4
         assert ControllerStatus.TERM_APPROACH == 5
         assert ControllerStatus.TERM_GUARD == 6
+        assert ControllerStatus.TERM_TARGET == 7
+        assert ControllerStatus.TERM_SEEN_FLOOR == 8
 
     def test_experimental_doc(self):
         assert "Experimental" in ControllerStatus.__doc__
@@ -1299,15 +1478,17 @@ class TestObstacleTrack:
     @pytest.mark.parametrize("name", ["position_covariance", "velocity_covariance"])
     @pytest.mark.parametrize("length", [0, 3, 5])
     def test_covariance_length_checked(self, name, length):
+        kwargs = {name: [0.0] * length}
         with pytest.raises(ValueError, match=name):
-            ObstacleTrack(**{name: [0.0] * length})
+            ObstacleTrack(**kwargs)
 
     def test_dynamic_other_than_bool_rejected(self):
         golden = bytearray(_read_golden("ObstacleTrack"))
         assert golden[_TRACK_DYNAMIC_OFFSET] == 1
         golden[_TRACK_DYNAMIC_OFFSET] = 2
+        invalid = bytes(golden)
         with pytest.raises(ValueError):
-            ObstacleTrack.from_cdr(bytes(golden))
+            ObstacleTrack.from_cdr(invalid)
 
     def test_truncated_buffer_rejected(self):
         truncated = _read_golden("ObstacleTrack")[:-1]

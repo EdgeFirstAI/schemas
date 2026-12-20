@@ -119,8 +119,9 @@ class TestBool:
     def test_byte_other_than_bool_rejected(self, byte):
         encoded = bytearray(_read_golden("Bool"))
         encoded[-1] = byte
+        invalid = bytes(encoded)
         with pytest.raises(ValueError):
-            Bool.from_cdr(bytes(encoded))
+            Bool.from_cdr(invalid)
 
     def test_truncated_buffer_rejected(self):
         truncated = _read_golden("Bool")[:-1]

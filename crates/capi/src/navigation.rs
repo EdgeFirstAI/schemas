@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Copyright © 2026 Au-Zone Technologies. All Rights Reserved.
 
-//! C FFI for the navigation types of `edgefirst_msgs`: `Reason`,
+//! C FFI for the navigation types of `edgefirst_msgs`: `Reason`, `Target`,
 //! `ObstacleTrack`, `ObstacleTrackArray`, `SurfaceGrid`, `LidarInfo` and
 //! `ControllerStatus`.
 #![allow(non_camel_case_types)]
@@ -17,7 +17,7 @@ use edgefirst_schemas::cdr::CdrError;
 use edgefirst_schemas::edgefirst_msgs::{
     ControllerStatus, ControllerStatusBuilder, LidarInfo, LidarInfoBuilder, ObstacleTrack,
     ObstacleTrackArray, ObstacleTrackBuilder, ObstacleTrackView, PointSeq, Reason, ReasonBuilder,
-    ReasonView, SurfaceGrid, SurfaceGridBuilder,
+    ReasonView, SurfaceGrid, SurfaceGridBuilder, Target, TargetBuilder, TargetView,
 };
 use edgefirst_schemas::geometry_msgs::{Point, Pose, Quaternion, Twist, Vector3};
 use edgefirst_schemas::nav_msgs::MapMetaData;
@@ -888,6 +888,426 @@ in_place_setter!(
     (v: f32),
     v
 );
+
+// =============================================================================
+// Target (buffer-backed)
+// =============================================================================
+
+/// Opaque handle for a `Target` view.
+///
+/// `owned` is `true` for a handle returned by `edgefirst_msgs_target_from_cdr`
+/// and `false` for one stored inside a parent status handle. `cdr` is the
+/// standalone message of an owned handle and empty for a borrowed one.
+pub struct edgefirst_msgs_target_t {
+    pub(crate) view: TargetView<'static>,
+    pub(crate) cdr: &'static [u8],
+    pub(crate) owned: bool,
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_target_from_cdr(
+    data: *const u8,
+    len: usize,
+) -> *mut edgefirst_msgs_target_t {
+    check_null_ret_null!(data);
+    let cdr = unsafe { erase_lifetime(slice::from_raw_parts(data, len)) };
+    match Target::from_cdr(cdr).and_then(|_| Target::from_cdr_as_view(cdr)) {
+        Ok(view) => Box::into_raw(Box::new(edgefirst_msgs_target_t {
+            view,
+            cdr,
+            owned: true,
+        })),
+        Err(_) => {
+            set_errno(EBADMSG);
+            ptr::null_mut()
+        }
+    }
+}
+
+child_view_free!(edgefirst_msgs_target_free, edgefirst_msgs_target_t);
+
+macro_rules! target_getter {
+    ($name:ident, $field:ident, $ty:ty, $default:expr) => {
+        getter!($name, edgefirst_msgs_target_t, $ty, $default, |v| v
+            .view
+            .$field);
+    };
+}
+
+getter!(
+    edgefirst_msgs_target_get_stamp_sec,
+    edgefirst_msgs_target_t,
+    i32,
+    0,
+    |v| v.view.stamp.sec
+);
+getter!(
+    edgefirst_msgs_target_get_stamp_nanosec,
+    edgefirst_msgs_target_t,
+    u32,
+    0,
+    |v| v.view.stamp.nanosec
+);
+getter!(
+    edgefirst_msgs_target_get_frame_id,
+    edgefirst_msgs_target_t,
+    *const c_char,
+    ptr::null(),
+    |v| str_as_c(v.view.frame_id)
+);
+target_getter!(edgefirst_msgs_target_get_id, id, u32, 0);
+target_getter!(edgefirst_msgs_target_get_state, state, u8, 0);
+target_getter!(edgefirst_msgs_target_get_sources, sources, u8, 0);
+getter!(
+    edgefirst_msgs_target_get_label,
+    edgefirst_msgs_target_t,
+    *const c_char,
+    ptr::null(),
+    |v| str_as_c(v.view.label)
+);
+target_getter!(edgefirst_msgs_target_get_confidence, confidence, f32, 0.0);
+target_getter!(edgefirst_msgs_target_get_track_id, track_id, u32, 0);
+xyz_getter!(
+    edgefirst_msgs_target_get_position,
+    edgefirst_msgs_target_t,
+    |v| v.view.position
+);
+xyz_getter!(
+    edgefirst_msgs_target_get_velocity,
+    edgefirst_msgs_target_t,
+    |v| v.view.velocity
+);
+array4_getter!(
+    edgefirst_msgs_target_get_position_covariance,
+    edgefirst_msgs_target_t,
+    |v| v.view.position_covariance
+);
+target_getter!(edgefirst_msgs_target_get_radius, radius, f32, 0.0);
+target_getter!(edgefirst_msgs_target_get_standoff, standoff, f32, 0.0);
+target_getter!(edgefirst_msgs_target_get_unseen, unseen, f32, 0.0);
+
+/// Return the standalone CDR bytes of an owned handle. A parent-borrowed
+/// handle sets `errno = EINVAL` and returns NULL with a length of 0.
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_target_as_cdr(
+    view: *const edgefirst_msgs_target_t,
+    out_len: *mut usize,
+) -> *const u8 {
+    let cdr: &[u8] = if view.is_null() {
+        &[]
+    } else {
+        let v = unsafe { &*view };
+        if !v.owned {
+            set_errno(EINVAL);
+        }
+        v.cdr
+    };
+    if !out_len.is_null() {
+        unsafe {
+            *out_len = cdr.len();
+        }
+    }
+    if cdr.is_empty() {
+        ptr::null()
+    } else {
+        cdr.as_ptr()
+    }
+}
+
+// ── Target descriptor ───────────────────────────────────────────────
+
+/// C-POD descriptor for one `Target`. `frame_id` and `label` are borrowed C
+/// strings.
+#[repr(C)]
+pub struct edgefirst_msgs_target_elem_t {
+    pub stamp_sec: i32,
+    pub stamp_nanosec: u32,
+    pub frame_id: *const c_char,
+    pub id: u32,
+    pub state: u8,
+    pub sources: u8,
+    pub label: *const c_char,
+    pub confidence: f32,
+    pub track_id: u32,
+    pub position_x: f64,
+    pub position_y: f64,
+    pub position_z: f64,
+    pub velocity_x: f64,
+    pub velocity_y: f64,
+    pub velocity_z: f64,
+    pub position_covariance: [f32; 4],
+    pub radius: f32,
+    pub standoff: f32,
+    pub unseen: f32,
+}
+
+/// Fill `elem` with no target.
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_target_elem_init(elem: *mut edgefirst_msgs_target_elem_t) {
+    if elem.is_null() {
+        return;
+    }
+    let d = TargetView::default();
+    unsafe {
+        elem.write(edgefirst_msgs_target_elem_t {
+            stamp_sec: d.stamp.sec,
+            stamp_nanosec: d.stamp.nanosec,
+            frame_id: c"".as_ptr(),
+            id: d.id,
+            state: d.state,
+            sources: d.sources,
+            label: c"".as_ptr(),
+            confidence: d.confidence,
+            track_id: d.track_id,
+            position_x: d.position.x,
+            position_y: d.position.y,
+            position_z: d.position.z,
+            velocity_x: d.velocity.x,
+            velocity_y: d.velocity.y,
+            velocity_z: d.velocity.z,
+            position_covariance: d.position_covariance,
+            radius: d.radius,
+            standoff: d.standoff,
+            unseen: d.unseen,
+        });
+    }
+}
+
+/// Build a `TargetView` from an optional descriptor; NULL gives no target. A
+/// NULL or non-UTF-8 `frame_id` or `label` sets `errno = EINVAL`.
+///
+/// # Safety
+/// A non-NULL `desc` must point at a valid descriptor whose `frame_id` and
+/// `label` are NULL or valid NUL-terminated C strings that outlive the
+/// returned view.
+pub(crate) unsafe fn target_ptr_to_view(
+    desc: *const edgefirst_msgs_target_elem_t,
+) -> Result<TargetView<'static>, ()> {
+    if desc.is_null() {
+        return Ok(TargetView::default());
+    }
+    let d = &*desc;
+    Ok(TargetView {
+        stamp: Time::new(d.stamp_sec, d.stamp_nanosec),
+        frame_id: c_to_str_checked(d.frame_id)?,
+        id: d.id,
+        state: d.state,
+        sources: d.sources,
+        label: c_to_str_checked(d.label)?,
+        confidence: d.confidence,
+        track_id: d.track_id,
+        position: Point {
+            x: d.position_x,
+            y: d.position_y,
+            z: d.position_z,
+        },
+        velocity: Vector3 {
+            x: d.velocity_x,
+            y: d.velocity_y,
+            z: d.velocity_z,
+        },
+        position_covariance: d.position_covariance,
+        radius: d.radius,
+        standoff: d.standoff,
+        unseen: d.unseen,
+    })
+}
+
+// ── Target builder ──────────────────────────────────────────────────
+
+struct TargetBuilderOwned {
+    stamp: Time,
+    frame_id: String,
+    id: u32,
+    state: u8,
+    sources: u8,
+    label: String,
+    confidence: f32,
+    track_id: u32,
+    position: Point,
+    velocity: Vector3,
+    position_covariance: [f32; 4],
+    radius: f32,
+    standoff: f32,
+    unseen: f32,
+}
+
+impl TargetBuilderOwned {
+    fn new() -> Self {
+        let d = TargetView::default();
+        Self {
+            stamp: d.stamp,
+            frame_id: String::new(),
+            id: d.id,
+            state: d.state,
+            sources: d.sources,
+            label: String::new(),
+            confidence: d.confidence,
+            track_id: d.track_id,
+            position: d.position,
+            velocity: d.velocity,
+            position_covariance: d.position_covariance,
+            radius: d.radius,
+            standoff: d.standoff,
+            unseen: d.unseen,
+        }
+    }
+}
+
+builder_new_free!(
+    edgefirst_msgs_target_builder_t,
+    TargetBuilderOwned,
+    edgefirst_msgs_target_builder_new,
+    edgefirst_msgs_target_builder_free
+);
+
+macro_rules! target_builder_setter {
+    ($name:ident, $field:ident, $ty:ty) => {
+        builder_setter!($name, edgefirst_msgs_target_builder_t, $field, $ty);
+    };
+}
+
+builder_stamp_setter!(
+    edgefirst_msgs_target_builder_set_stamp,
+    edgefirst_msgs_target_builder_t,
+    stamp
+);
+builder_string_setter!(
+    edgefirst_msgs_target_builder_set_frame_id,
+    edgefirst_msgs_target_builder_t,
+    frame_id
+);
+target_builder_setter!(edgefirst_msgs_target_builder_set_id, id, u32);
+target_builder_setter!(edgefirst_msgs_target_builder_set_state, state, u8);
+target_builder_setter!(edgefirst_msgs_target_builder_set_sources, sources, u8);
+builder_string_setter!(
+    edgefirst_msgs_target_builder_set_label,
+    edgefirst_msgs_target_builder_t,
+    label
+);
+target_builder_setter!(
+    edgefirst_msgs_target_builder_set_confidence,
+    confidence,
+    f32
+);
+target_builder_setter!(edgefirst_msgs_target_builder_set_track_id, track_id, u32);
+builder_xyz_setter!(
+    edgefirst_msgs_target_builder_set_position,
+    edgefirst_msgs_target_builder_t,
+    position,
+    Point
+);
+builder_xyz_setter!(
+    edgefirst_msgs_target_builder_set_velocity,
+    edgefirst_msgs_target_builder_t,
+    velocity,
+    Vector3
+);
+builder_array4_setter!(
+    edgefirst_msgs_target_builder_set_position_covariance,
+    edgefirst_msgs_target_builder_t,
+    position_covariance
+);
+target_builder_setter!(edgefirst_msgs_target_builder_set_radius, radius, f32);
+target_builder_setter!(edgefirst_msgs_target_builder_set_standoff, standoff, f32);
+target_builder_setter!(edgefirst_msgs_target_builder_set_unseen, unseen, f32);
+
+fn target_builder(inner: &TargetBuilderOwned) -> TargetBuilder<'_> {
+    let mut bld = Target::builder();
+    bld.stamp(inner.stamp)
+        .frame_id(inner.frame_id.as_str())
+        .id(inner.id)
+        .state(inner.state)
+        .sources(inner.sources)
+        .label(inner.label.as_str())
+        .confidence(inner.confidence)
+        .track_id(inner.track_id)
+        .position(inner.position)
+        .velocity(inner.velocity)
+        .position_covariance(inner.position_covariance)
+        .radius(inner.radius)
+        .standoff(inner.standoff)
+        .unseen(inner.unseen);
+    bld
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_target_builder_build(
+    b: *mut edgefirst_msgs_target_builder_t,
+    out_bytes: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    if b.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let inner = unsafe { &(*b).0 };
+    map_build(
+        target_builder(inner).build(),
+        Target::into_cdr,
+        out_bytes,
+        out_len,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_target_builder_encode_into(
+    b: *mut edgefirst_msgs_target_builder_t,
+    buf: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if b.is_null() || buf.is_null() || out_len.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let inner = unsafe { &(*b).0 };
+    let dst = unsafe { slice::from_raw_parts_mut(buf, cap) };
+    map_encode_into(target_builder(inner).encode_into_slice(dst), out_len)
+}
+
+// ── Target in-place setters ─────────────────────────────────────────
+
+macro_rules! target_in_place_setter {
+    ($name:ident, $method:ident, $ty:ty) => {
+        in_place_setter!($name, Target, $method, (v: $ty), v);
+    };
+}
+
+in_place_setter!(
+    edgefirst_msgs_target_set_stamp,
+    Target,
+    set_stamp,
+    (sec: i32, nsec: u32),
+    Time::new(sec, nsec)
+);
+target_in_place_setter!(edgefirst_msgs_target_set_id, set_id, u32);
+target_in_place_setter!(edgefirst_msgs_target_set_state, set_state, u8);
+target_in_place_setter!(edgefirst_msgs_target_set_sources, set_sources, u8);
+target_in_place_setter!(edgefirst_msgs_target_set_confidence, set_confidence, f32);
+target_in_place_setter!(edgefirst_msgs_target_set_track_id, set_track_id, u32);
+in_place_setter!(
+    edgefirst_msgs_target_set_position,
+    Target,
+    set_position,
+    (x: f64, y: f64, z: f64),
+    Point { x, y, z }
+);
+in_place_setter!(
+    edgefirst_msgs_target_set_velocity,
+    Target,
+    set_velocity,
+    (x: f64, y: f64, z: f64),
+    Vector3 { x, y, z }
+);
+in_place_array4_setter!(
+    edgefirst_msgs_target_set_position_covariance,
+    Target,
+    set_position_covariance
+);
+target_in_place_setter!(edgefirst_msgs_target_set_radius, set_radius, f32);
+target_in_place_setter!(edgefirst_msgs_target_set_standoff, set_standoff, f32);
+target_in_place_setter!(edgefirst_msgs_target_set_unseen, set_unseen, f32);
 
 // =============================================================================
 // ObstacleTrack (buffer-backed)
@@ -2629,6 +3049,12 @@ controller_getter!(
     0.0,
     |v| v.inner.goal_distance()
 );
+controller_getter!(
+    edgefirst_msgs_controller_status_get_target_bearing,
+    f32,
+    0.0,
+    |v| v.inner.target_bearing()
+);
 controller_twist_getter!(edgefirst_msgs_controller_status_get_requested, requested);
 controller_twist_getter!(edgefirst_msgs_controller_status_get_sent, sent);
 controller_twist_getter!(edgefirst_msgs_controller_status_get_measured, measured);
@@ -2672,6 +3098,7 @@ struct ControllerStatusBuilderOwned {
     free_distance: f32,
     cross_track_error: f32,
     goal_distance: f32,
+    target_bearing: f32,
     requested: Twist,
     sent: Twist,
     measured: Twist,
@@ -2699,6 +3126,7 @@ impl ControllerStatusBuilderOwned {
             free_distance: f32::NAN,
             cross_track_error: f32::NAN,
             goal_distance: f32::NAN,
+            target_bearing: f32::NAN,
             requested: unset,
             sent: unset,
             measured: unset,
@@ -2836,6 +3264,12 @@ builder_setter!(
     goal_distance,
     f32
 );
+builder_setter!(
+    edgefirst_msgs_controller_status_builder_set_target_bearing,
+    edgefirst_msgs_controller_status_builder_t,
+    target_bearing,
+    f32
+);
 controller_builder_twist_setter!(
     edgefirst_msgs_controller_status_builder_set_requested,
     requested
@@ -2888,6 +3322,7 @@ fn controller_status_builder(
         .free_distance(inner.free_distance)
         .cross_track_error(inner.cross_track_error)
         .goal_distance(inner.goal_distance)
+        .target_bearing(inner.target_bearing)
         .requested(inner.requested)
         .sent(inner.sent)
         .measured(inner.measured)
@@ -3010,6 +3445,11 @@ controller_in_place_setter!(
 controller_in_place_setter!(
     edgefirst_msgs_controller_status_set_goal_distance,
     set_goal_distance,
+    f32
+);
+controller_in_place_setter!(
+    edgefirst_msgs_controller_status_set_target_bearing,
+    set_target_bearing,
     f32
 );
 controller_in_place_twist_setter!(

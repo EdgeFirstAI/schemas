@@ -357,6 +357,7 @@ Specialized types for edge AI perception workflows:
 - **`PlannerStatus`** *(experimental)* - Counters, state and reasons of the navigation planner service
 - **`ControllerStatus`** *(experimental)* - Counters, state and commands of the navigation controller service
 - **`Reason`** *(experimental)* - Why a navigation service is in a state or changed its output
+- **`Target`** *(experimental)* - Something for the robot to go to and stay near, at an estimated position
 - **`ObstacleTrack`** *(experimental)* - One object on the floor followed from scan to scan
 - **`ObstacleTrackArray`** *(experimental)* - The obstacle tracks of one scan
 - **`SurfaceGrid`** *(experimental)* - Class of floor surface in each cell of a costmap grid

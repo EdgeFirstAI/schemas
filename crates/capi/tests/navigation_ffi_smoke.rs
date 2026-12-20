@@ -2,14 +2,14 @@
 // Copyright © 2026 Au-Zone Technologies. All Rights Reserved.
 
 //! Smoke tests for the C FFI of the navigation types of `edgefirst_msgs`:
-//! `Reason`, `CostmapStatus`, `PlannerStatus`, `ControllerStatus`,
+//! `Reason`, `Target`, `CostmapStatus`, `PlannerStatus`, `ControllerStatus`,
 //! `ObstacleTrack`, `ObstacleTrackArray`, `SurfaceGrid` and `LidarInfo`.
 //!
 //! Views are checked against the golden CDR fixtures under
-//! `testdata/cdr/edgefirst_msgs/`; the builders of `Reason`, `ObstacleTrack`,
-//! `ObstacleTrackArray`, `SurfaceGrid` and `LidarInfo` must reproduce the same
-//! fixtures byte for byte, and their in-place setters and NULL and error paths
-//! are covered. The `CostmapStatus`, `PlannerStatus` and `ControllerStatus`
+//! `testdata/cdr/edgefirst_msgs/`; the builders of `Reason`, `Target`,
+//! `ObstacleTrack`, `ObstacleTrackArray`, `SurfaceGrid` and `LidarInfo` must
+//! reproduce the same fixtures byte for byte, and their in-place setters and
+//! NULL and error paths are covered. The `CostmapStatus`, `PlannerStatus` and `ControllerStatus`
 //! builders and in-place setters are covered in `builder_ffi_smoke.rs` and
 //! `in_place_setters_smoke.rs`.
 
@@ -22,7 +22,7 @@
 use edgefirst_schemas::builtin_interfaces::Time;
 use edgefirst_schemas::edgefirst_msgs::{
     self, controller_status, costmap_status, lidar_info, obstacle_track, planner_status, reason,
-    surface_grid, ObstacleTrackView, PointSeq, ReasonView,
+    surface_grid, target, ObstacleTrackView, PointSeq, ReasonView, TargetView,
 };
 use edgefirst_schemas::geometry_msgs::{Point, Vector3};
 use std::ffi::{CStr, CString};
@@ -32,6 +32,8 @@ use std::ptr;
 
 enum edgefirst_msgs_reason_t {}
 enum edgefirst_msgs_reason_builder_t {}
+enum edgefirst_msgs_target_t {}
+enum edgefirst_msgs_target_builder_t {}
 enum edgefirst_msgs_costmap_status_t {}
 enum edgefirst_msgs_planner_status_t {}
 enum edgefirst_msgs_controller_status_t {}
@@ -97,6 +99,109 @@ extern "C" {
     fn edgefirst_msgs_reason_get_eta(view: *const edgefirst_msgs_reason_t) -> f32;
     fn edgefirst_msgs_reason_get_value(view: *const edgefirst_msgs_reason_t) -> f32;
     fn edgefirst_msgs_reason_get_limit(view: *const edgefirst_msgs_reason_t) -> f32;
+    fn edgefirst_msgs_target_from_cdr(data: *const u8, len: usize) -> *mut edgefirst_msgs_target_t;
+    fn edgefirst_msgs_target_free(view: *mut edgefirst_msgs_target_t);
+    fn edgefirst_msgs_target_get_stamp_sec(view: *const edgefirst_msgs_target_t) -> i32;
+    fn edgefirst_msgs_target_get_stamp_nanosec(view: *const edgefirst_msgs_target_t) -> u32;
+    fn edgefirst_msgs_target_get_frame_id(view: *const edgefirst_msgs_target_t) -> *const c_char;
+    fn edgefirst_msgs_target_get_id(view: *const edgefirst_msgs_target_t) -> u32;
+    fn edgefirst_msgs_target_get_state(view: *const edgefirst_msgs_target_t) -> u8;
+    fn edgefirst_msgs_target_get_sources(view: *const edgefirst_msgs_target_t) -> u8;
+    fn edgefirst_msgs_target_get_label(view: *const edgefirst_msgs_target_t) -> *const c_char;
+    fn edgefirst_msgs_target_get_confidence(view: *const edgefirst_msgs_target_t) -> f32;
+    fn edgefirst_msgs_target_get_track_id(view: *const edgefirst_msgs_target_t) -> u32;
+    fn edgefirst_msgs_target_get_position(
+        view: *const edgefirst_msgs_target_t,
+        x: *mut f64,
+        y: *mut f64,
+        z: *mut f64,
+    );
+    fn edgefirst_msgs_target_get_velocity(
+        view: *const edgefirst_msgs_target_t,
+        x: *mut f64,
+        y: *mut f64,
+        z: *mut f64,
+    );
+    fn edgefirst_msgs_target_get_position_covariance(
+        view: *const edgefirst_msgs_target_t,
+        out: *mut f32,
+    );
+    fn edgefirst_msgs_target_get_radius(view: *const edgefirst_msgs_target_t) -> f32;
+    fn edgefirst_msgs_target_get_standoff(view: *const edgefirst_msgs_target_t) -> f32;
+    fn edgefirst_msgs_target_get_unseen(view: *const edgefirst_msgs_target_t) -> f32;
+    fn edgefirst_msgs_target_as_cdr(
+        view: *const edgefirst_msgs_target_t,
+        out_len: *mut usize,
+    ) -> *const u8;
+    fn edgefirst_msgs_target_builder_new() -> *mut edgefirst_msgs_target_builder_t;
+    fn edgefirst_msgs_target_builder_free(b: *mut edgefirst_msgs_target_builder_t);
+    fn edgefirst_msgs_target_builder_set_stamp(
+        b: *mut edgefirst_msgs_target_builder_t,
+        sec: i32,
+        nanosec: u32,
+    );
+    fn edgefirst_msgs_target_builder_set_frame_id(
+        b: *mut edgefirst_msgs_target_builder_t,
+        s: *const c_char,
+    ) -> i32;
+    fn edgefirst_msgs_target_builder_set_id(b: *mut edgefirst_msgs_target_builder_t, v: u32);
+    fn edgefirst_msgs_target_builder_set_state(b: *mut edgefirst_msgs_target_builder_t, v: u8);
+    fn edgefirst_msgs_target_builder_set_sources(b: *mut edgefirst_msgs_target_builder_t, v: u8);
+    fn edgefirst_msgs_target_builder_set_label(
+        b: *mut edgefirst_msgs_target_builder_t,
+        s: *const c_char,
+    ) -> i32;
+    fn edgefirst_msgs_target_builder_set_confidence(
+        b: *mut edgefirst_msgs_target_builder_t,
+        v: f32,
+    );
+    fn edgefirst_msgs_target_builder_set_track_id(b: *mut edgefirst_msgs_target_builder_t, v: u32);
+    fn edgefirst_msgs_target_builder_set_position(
+        b: *mut edgefirst_msgs_target_builder_t,
+        x: f64,
+        y: f64,
+        z: f64,
+    );
+    fn edgefirst_msgs_target_builder_set_velocity(
+        b: *mut edgefirst_msgs_target_builder_t,
+        x: f64,
+        y: f64,
+        z: f64,
+    );
+    fn edgefirst_msgs_target_builder_set_position_covariance(
+        b: *mut edgefirst_msgs_target_builder_t,
+        cov: *const f32,
+    ) -> i32;
+    fn edgefirst_msgs_target_builder_set_radius(b: *mut edgefirst_msgs_target_builder_t, v: f32);
+    fn edgefirst_msgs_target_builder_set_standoff(b: *mut edgefirst_msgs_target_builder_t, v: f32);
+    fn edgefirst_msgs_target_builder_set_unseen(b: *mut edgefirst_msgs_target_builder_t, v: f32);
+    fn edgefirst_msgs_target_builder_build(
+        b: *mut edgefirst_msgs_target_builder_t,
+        out_bytes: *mut *mut u8,
+        out_len: *mut usize,
+    ) -> i32;
+    fn edgefirst_msgs_target_builder_encode_into(
+        b: *mut edgefirst_msgs_target_builder_t,
+        buf: *mut u8,
+        cap: usize,
+        out_len: *mut usize,
+    ) -> i32;
+    fn edgefirst_msgs_target_set_stamp(buf: *mut u8, len: usize, sec: i32, nsec: u32) -> i32;
+    fn edgefirst_msgs_target_set_id(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_target_set_state(buf: *mut u8, len: usize, v: u8) -> i32;
+    fn edgefirst_msgs_target_set_sources(buf: *mut u8, len: usize, v: u8) -> i32;
+    fn edgefirst_msgs_target_set_confidence(buf: *mut u8, len: usize, v: f32) -> i32;
+    fn edgefirst_msgs_target_set_track_id(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_target_set_position(buf: *mut u8, len: usize, x: f64, y: f64, z: f64) -> i32;
+    fn edgefirst_msgs_target_set_velocity(buf: *mut u8, len: usize, x: f64, y: f64, z: f64) -> i32;
+    fn edgefirst_msgs_target_set_position_covariance(
+        buf: *mut u8,
+        len: usize,
+        cov: *const f32,
+    ) -> i32;
+    fn edgefirst_msgs_target_set_radius(buf: *mut u8, len: usize, v: f32) -> i32;
+    fn edgefirst_msgs_target_set_standoff(buf: *mut u8, len: usize, v: f32) -> i32;
+    fn edgefirst_msgs_target_set_unseen(buf: *mut u8, len: usize, v: f32) -> i32;
     fn edgefirst_msgs_costmap_status_from_cdr(
         data: *const u8,
         len: usize,
@@ -255,6 +360,9 @@ extern "C" {
         y: *mut f64,
         z: *mut f64,
     );
+    fn edgefirst_msgs_planner_status_get_target(
+        view: *const edgefirst_msgs_planner_status_t,
+    ) -> *const edgefirst_msgs_target_t;
     fn edgefirst_msgs_planner_status_as_cdr(
         view: *const edgefirst_msgs_planner_status_t,
         out_len: *mut usize,
@@ -319,6 +427,9 @@ extern "C" {
         view: *const edgefirst_msgs_controller_status_t,
     ) -> f32;
     fn edgefirst_msgs_controller_status_get_goal_distance(
+        view: *const edgefirst_msgs_controller_status_t,
+    ) -> f32;
+    fn edgefirst_msgs_controller_status_get_target_bearing(
         view: *const edgefirst_msgs_controller_status_t,
     ) -> f32;
     fn edgefirst_msgs_controller_status_get_requested(
@@ -1211,6 +1322,32 @@ fn advisories() -> [ReasonView<'static>; 3] {
     ]
 }
 
+fn followed() -> TargetView<'static> {
+    TargetView {
+        stamp: Time {
+            sec: 1_234_567_880,
+            nanosec: 500_000_000,
+        },
+        frame_id: FRAME_ID,
+        id: 7,
+        state: target::STATE_PREDICTED,
+        sources: target::SOURCE_CAMERA | target::SOURCE_MARKER,
+        label: "person",
+        confidence: 0.875,
+        track_id: 17,
+        position: point(3.5, -0.75, 0.0),
+        velocity: Vector3 {
+            x: 0.5,
+            y: 0.125,
+            z: 0.0,
+        },
+        position_covariance: [0.25, 0.0625, -0.0625, 0.5],
+        radius: 0.375,
+        standoff: 1.5,
+        unseen: 0.75,
+    }
+}
+
 const PERSON_PREDICTION: [Point; 3] = [
     Point {
         x: 2.75,
@@ -1349,6 +1486,43 @@ unsafe fn assert_reason(h: *const edgefirst_msgs_reason_t, want: &ReasonView<'_>
         want.value,
         want.limit,
     ];
+    assert_eq!(got.map(f32::to_bits), wanted.map(f32::to_bits));
+}
+
+unsafe fn assert_target(h: *const edgefirst_msgs_target_t, want: &TargetView<'_>) {
+    assert!(!h.is_null());
+    assert_eq!(edgefirst_msgs_target_get_stamp_sec(h), want.stamp.sec);
+    assert_eq!(
+        edgefirst_msgs_target_get_stamp_nanosec(h),
+        want.stamp.nanosec
+    );
+    assert_eq!(text(edgefirst_msgs_target_get_frame_id(h)), want.frame_id);
+    assert_eq!(edgefirst_msgs_target_get_id(h), want.id);
+    assert_eq!(edgefirst_msgs_target_get_state(h), want.state);
+    assert_eq!(edgefirst_msgs_target_get_sources(h), want.sources);
+    assert_eq!(text(edgefirst_msgs_target_get_label(h)), want.label);
+    assert_eq!(edgefirst_msgs_target_get_track_id(h), want.track_id);
+    let (mut x, mut y, mut z) = (0.0, 0.0, 0.0);
+    edgefirst_msgs_target_get_position(h, &mut x, &mut y, &mut z);
+    assert_eq!(
+        bits3(x, y, z),
+        bits3(want.position.x, want.position.y, want.position.z)
+    );
+    edgefirst_msgs_target_get_velocity(h, &mut x, &mut y, &mut z);
+    assert_eq!(
+        bits3(x, y, z),
+        bits3(want.velocity.x, want.velocity.y, want.velocity.z)
+    );
+    let mut cov = [0.0f32; 4];
+    edgefirst_msgs_target_get_position_covariance(h, cov.as_mut_ptr());
+    assert_eq!(bits4(cov), bits4(want.position_covariance));
+    let got = [
+        edgefirst_msgs_target_get_confidence(h),
+        edgefirst_msgs_target_get_radius(h),
+        edgefirst_msgs_target_get_standoff(h),
+        edgefirst_msgs_target_get_unseen(h),
+    ];
+    let wanted = [want.confidence, want.radius, want.standoff, want.unseen];
     assert_eq!(got.map(f32::to_bits), wanted.map(f32::to_bits));
 }
 
@@ -1694,6 +1868,315 @@ fn edgefirst_msgs_reason_in_place_errors() {
 }
 
 // ============================================================================
+// Target
+// ============================================================================
+
+#[test]
+fn edgefirst_msgs_target_view_decodes_golden_fixture() {
+    let bytes = fixture("Target");
+    unsafe {
+        let v = edgefirst_msgs_target_from_cdr(bytes.as_ptr(), bytes.len());
+        assert_target(v, &followed());
+        let mut cdr_len: usize = 0;
+        let cdr = edgefirst_msgs_target_as_cdr(v, &mut cdr_len);
+        assert_eq!(cdr, bytes.as_ptr());
+        assert_eq!(cdr_len, bytes.len());
+        assert_eq!(edgefirst_msgs_target_as_cdr(v, ptr::null_mut()), cdr);
+        edgefirst_msgs_target_free(v);
+    }
+}
+
+#[test]
+fn edgefirst_msgs_target_view_decodes_empty_fixture() {
+    let bytes = fixture("Target_empty");
+    unsafe {
+        let v = edgefirst_msgs_target_from_cdr(bytes.as_ptr(), bytes.len());
+        assert_target(v, &TargetView::default());
+        edgefirst_msgs_target_free(v);
+    }
+}
+
+#[test]
+fn edgefirst_msgs_target_builder_matches_golden_fixture() {
+    let want = followed();
+    let frame_id = c(want.frame_id);
+    let label = c(want.label);
+    unsafe {
+        let b = edgefirst_msgs_target_builder_new();
+        assert!(!b.is_null());
+        edgefirst_msgs_target_builder_set_stamp(b, want.stamp.sec, want.stamp.nanosec);
+        assert_eq!(
+            edgefirst_msgs_target_builder_set_frame_id(b, frame_id.as_ptr()),
+            0
+        );
+        edgefirst_msgs_target_builder_set_id(b, want.id);
+        edgefirst_msgs_target_builder_set_state(b, want.state);
+        edgefirst_msgs_target_builder_set_sources(b, want.sources);
+        assert_eq!(
+            edgefirst_msgs_target_builder_set_label(b, label.as_ptr()),
+            0
+        );
+        edgefirst_msgs_target_builder_set_confidence(b, want.confidence);
+        edgefirst_msgs_target_builder_set_track_id(b, want.track_id);
+        edgefirst_msgs_target_builder_set_position(
+            b,
+            want.position.x,
+            want.position.y,
+            want.position.z,
+        );
+        edgefirst_msgs_target_builder_set_velocity(
+            b,
+            want.velocity.x,
+            want.velocity.y,
+            want.velocity.z,
+        );
+        assert_eq!(
+            edgefirst_msgs_target_builder_set_position_covariance(
+                b,
+                want.position_covariance.as_ptr()
+            ),
+            0
+        );
+        edgefirst_msgs_target_builder_set_radius(b, want.radius);
+        edgefirst_msgs_target_builder_set_standoff(b, want.standoff);
+        edgefirst_msgs_target_builder_set_unseen(b, want.unseen);
+        let bytes = finish(
+            b,
+            edgefirst_msgs_target_builder_build,
+            edgefirst_msgs_target_builder_encode_into,
+        );
+        assert_eq!(bytes, fixture("Target"));
+        edgefirst_msgs_target_builder_free(b);
+    }
+}
+
+#[test]
+fn edgefirst_msgs_target_builder_defaults_match_empty_fixture() {
+    unsafe {
+        let b = edgefirst_msgs_target_builder_new();
+        let bytes = finish(
+            b,
+            edgefirst_msgs_target_builder_build,
+            edgefirst_msgs_target_builder_encode_into,
+        );
+        assert_eq!(bytes, fixture("Target_empty"));
+        edgefirst_msgs_target_builder_free(b);
+    }
+}
+
+#[test]
+fn edgefirst_msgs_target_view_null_and_error_paths() {
+    let bytes = fixture("Target");
+    unsafe {
+        assert_from_cdr_errors(edgefirst_msgs_target_from_cdr, &bytes);
+        edgefirst_msgs_target_free(ptr::null_mut());
+
+        let null: *const edgefirst_msgs_target_t = ptr::null();
+        assert_eq!(edgefirst_msgs_target_get_stamp_sec(null), 0);
+        assert_eq!(edgefirst_msgs_target_get_stamp_nanosec(null), 0);
+        assert!(edgefirst_msgs_target_get_frame_id(null).is_null());
+        assert_eq!(edgefirst_msgs_target_get_id(null), 0);
+        assert_eq!(edgefirst_msgs_target_get_state(null), 0);
+        assert_eq!(edgefirst_msgs_target_get_sources(null), 0);
+        assert!(edgefirst_msgs_target_get_label(null).is_null());
+        assert_eq!(edgefirst_msgs_target_get_confidence(null), 0.0);
+        assert_eq!(edgefirst_msgs_target_get_track_id(null), 0);
+        let (mut x, mut y, mut z) = (7.0, 8.0, 9.0);
+        edgefirst_msgs_target_get_position(null, &mut x, &mut y, &mut z);
+        assert_eq!((x, y, z), (7.0, 8.0, 9.0));
+        edgefirst_msgs_target_get_velocity(null, &mut x, &mut y, &mut z);
+        assert_eq!((x, y, z), (7.0, 8.0, 9.0));
+        let mut cov = [7.0f32; 4];
+        edgefirst_msgs_target_get_position_covariance(null, cov.as_mut_ptr());
+        assert_eq!(cov, [7.0; 4]);
+        assert_eq!(edgefirst_msgs_target_get_radius(null), 0.0);
+        assert_eq!(edgefirst_msgs_target_get_standoff(null), 0.0);
+        assert_eq!(edgefirst_msgs_target_get_unseen(null), 0.0);
+        let mut cdr_len: usize = 9;
+        clear_errno();
+        assert!(edgefirst_msgs_target_as_cdr(null, &mut cdr_len).is_null());
+        assert_eq!(cdr_len, 0);
+        assert_eq!(errno(), 0);
+
+        let v = edgefirst_msgs_target_from_cdr(bytes.as_ptr(), bytes.len());
+        edgefirst_msgs_target_get_position(v, ptr::null_mut(), &mut y, ptr::null_mut());
+        assert_eq!(y, -0.75);
+        edgefirst_msgs_target_get_velocity(v, &mut x, ptr::null_mut(), ptr::null_mut());
+        assert_eq!(x, 0.5);
+        edgefirst_msgs_target_get_position_covariance(v, ptr::null_mut());
+        edgefirst_msgs_target_free(v);
+    }
+}
+
+#[test]
+fn edgefirst_msgs_target_builder_null_and_error_paths() {
+    unsafe {
+        let null: *mut edgefirst_msgs_target_builder_t = ptr::null_mut();
+        edgefirst_msgs_target_builder_free(null);
+        edgefirst_msgs_target_builder_set_stamp(null, 1, 2);
+        edgefirst_msgs_target_builder_set_id(null, 1);
+        edgefirst_msgs_target_builder_set_position(null, 1.0, 2.0, 3.0);
+        edgefirst_msgs_target_builder_set_velocity(null, 1.0, 2.0, 3.0);
+        edgefirst_msgs_target_builder_set_unseen(null, 1.0);
+        let name = c("x");
+        let cov = [0.0f32; 4];
+        clear_errno();
+        assert_eq!(
+            edgefirst_msgs_target_builder_set_frame_id(null, name.as_ptr()),
+            -1
+        );
+        assert_eq!(errno(), libc::EINVAL);
+        clear_errno();
+        assert_eq!(
+            edgefirst_msgs_target_builder_set_label(null, name.as_ptr()),
+            -1
+        );
+        assert_eq!(errno(), libc::EINVAL);
+        clear_errno();
+        assert_eq!(
+            edgefirst_msgs_target_builder_set_position_covariance(null, cov.as_ptr()),
+            -1
+        );
+        assert_eq!(errno(), libc::EINVAL);
+
+        let b = edgefirst_msgs_target_builder_new();
+        let bad: [u8; 2] = [0xFF, 0x00];
+        for set in [
+            edgefirst_msgs_target_builder_set_frame_id
+                as unsafe extern "C" fn(*mut edgefirst_msgs_target_builder_t, *const c_char) -> i32,
+            edgefirst_msgs_target_builder_set_label,
+        ] {
+            clear_errno();
+            assert_eq!(set(b, ptr::null()), -1);
+            assert_eq!(errno(), libc::EINVAL);
+            clear_errno();
+            assert_eq!(set(b, bad.as_ptr() as *const c_char), -1);
+            assert_eq!(errno(), libc::EINVAL);
+        }
+        clear_errno();
+        assert_eq!(
+            edgefirst_msgs_target_builder_set_position_covariance(b, ptr::null()),
+            -1
+        );
+        assert_eq!(errno(), libc::EINVAL);
+        assert_finish_null_args(
+            b,
+            edgefirst_msgs_target_builder_build,
+            edgefirst_msgs_target_builder_encode_into,
+        );
+        edgefirst_msgs_target_builder_free(b);
+    }
+}
+
+#[test]
+fn edgefirst_msgs_target_in_place_setters() {
+    let mut buf = fixture("Target");
+    let len = buf.len();
+    let p = buf.as_mut_ptr();
+    let cov = [20.5f32, 21.5, 22.5, 23.5];
+    unsafe {
+        assert_eq!(edgefirst_msgs_target_set_stamp(p, len, 42, 43), 0);
+        assert_eq!(edgefirst_msgs_target_set_id(p, len, 99), 0);
+        assert_eq!(
+            edgefirst_msgs_target_set_state(p, len, target::STATE_LOST),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_target_set_sources(p, len, target::SOURCE_RADIO),
+            0
+        );
+        assert_eq!(edgefirst_msgs_target_set_confidence(p, len, 0.5), 0);
+        assert_eq!(edgefirst_msgs_target_set_track_id(p, len, 98), 0);
+        assert_eq!(edgefirst_msgs_target_set_position(p, len, 7.0, 8.0, 9.0), 0);
+        assert_eq!(
+            edgefirst_msgs_target_set_velocity(p, len, 10.0, 11.0, 12.0),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_target_set_position_covariance(p, len, cov.as_ptr()),
+            0
+        );
+        assert_eq!(edgefirst_msgs_target_set_radius(p, len, 13.5), 0);
+        assert_eq!(edgefirst_msgs_target_set_standoff(p, len, 14.5), 0);
+        assert_eq!(edgefirst_msgs_target_set_unseen(p, len, 15.5), 0);
+    }
+    let want = TargetView {
+        stamp: Time {
+            sec: 42,
+            nanosec: 43,
+        },
+        frame_id: FRAME_ID,
+        id: 99,
+        state: target::STATE_LOST,
+        sources: target::SOURCE_RADIO,
+        label: "person",
+        confidence: 0.5,
+        track_id: 98,
+        position: point(7.0, 8.0, 9.0),
+        velocity: Vector3 {
+            x: 10.0,
+            y: 11.0,
+            z: 12.0,
+        },
+        position_covariance: cov,
+        radius: 13.5,
+        standoff: 14.5,
+        unseen: 15.5,
+    };
+    unsafe {
+        let v = edgefirst_msgs_target_from_cdr(buf.as_ptr(), len);
+        assert_target(v, &want);
+        edgefirst_msgs_target_free(v);
+    }
+}
+
+#[test]
+fn edgefirst_msgs_target_in_place_errors() {
+    clear_errno();
+    let rc = unsafe { edgefirst_msgs_target_set_id(ptr::null_mut(), 0, 1) };
+    assert_eq!(rc, -1);
+    assert_eq!(errno(), libc::EINVAL);
+
+    let mut buf = fixture("Target");
+    let len = buf.len();
+    clear_errno();
+    let rc = unsafe {
+        edgefirst_msgs_target_set_position_covariance(buf.as_mut_ptr(), len, ptr::null())
+    };
+    assert_eq!(rc, -1);
+    assert_eq!(errno(), libc::EINVAL);
+
+    clear_errno();
+    let rc = unsafe { edgefirst_msgs_target_set_unseen(buf.as_mut_ptr(), len - 1, 1.0) };
+    assert_eq!(rc, -1);
+    assert_eq!(errno(), libc::EBADMSG);
+}
+
+#[test]
+fn edgefirst_msgs_target_constants_match_schema() {
+    assert_eq!(
+        [
+            target::STATE_NONE,
+            target::STATE_OBSERVED,
+            target::STATE_PREDICTED,
+            target::STATE_LOST,
+        ],
+        [0, 1, 2, 3]
+    );
+    assert_eq!(
+        [
+            target::SOURCE_LIDAR,
+            target::SOURCE_CAMERA,
+            target::SOURCE_RADAR,
+            target::SOURCE_MARKER,
+            target::SOURCE_RADIO,
+            target::SOURCE_OPERATOR,
+        ],
+        [1, 2, 4, 8, 16, 32]
+    );
+}
+
+// ============================================================================
 // CostmapStatus
 // ============================================================================
 
@@ -1910,6 +2393,7 @@ fn edgefirst_msgs_planner_status_view_decodes_golden_fixture() {
         let (mut x, mut y, mut z) = (0.0, 0.0, 0.0);
         edgefirst_msgs_planner_status_get_suggested_goal(v, &mut x, &mut y, &mut z);
         assert_eq!((x, y, z), (4.5, -2.25, 0.0));
+        assert_target(edgefirst_msgs_planner_status_get_target(v), &followed());
 
         let mut cdr_len: usize = 0;
         let cdr = edgefirst_msgs_planner_status_as_cdr(v, &mut cdr_len);
@@ -1921,6 +2405,17 @@ fn edgefirst_msgs_planner_status_view_decodes_golden_fixture() {
         edgefirst_msgs_reason_free(advisory as *mut edgefirst_msgs_reason_t);
         assert_eq!(errno(), libc::EINVAL);
         assert_reason(edgefirst_msgs_planner_status_get_advisory(v, 0), &want[0]);
+
+        let held = edgefirst_msgs_planner_status_get_target(v);
+        clear_errno();
+        edgefirst_msgs_target_free(held as *mut edgefirst_msgs_target_t);
+        assert_eq!(errno(), libc::EINVAL);
+        let mut held_len: usize = 9;
+        clear_errno();
+        assert!(edgefirst_msgs_target_as_cdr(held, &mut held_len).is_null());
+        assert_eq!(held_len, 0);
+        assert_eq!(errno(), libc::EINVAL);
+        assert_target(edgefirst_msgs_planner_status_get_target(v), &followed());
         edgefirst_msgs_planner_status_free(v);
     }
 }
@@ -1956,6 +2451,10 @@ fn edgefirst_msgs_planner_status_view_decodes_empty_fixture() {
         let (mut x, mut y, mut z) = (0.0f64, 0.0f64, 0.0f64);
         edgefirst_msgs_planner_status_get_suggested_goal(v, &mut x, &mut y, &mut z);
         assert!(x.is_nan() && y.is_nan() && z.is_nan());
+        assert_target(
+            edgefirst_msgs_planner_status_get_target(v),
+            &TargetView::default(),
+        );
         edgefirst_msgs_planner_status_free(v);
     }
 }
@@ -1992,6 +2491,9 @@ fn edgefirst_msgs_planner_status_view_null_and_error_paths() {
         let (mut x, mut y, mut z) = (7.0, 8.0, 9.0);
         edgefirst_msgs_planner_status_get_suggested_goal(null, &mut x, &mut y, &mut z);
         assert_eq!((x, y, z), (7.0, 8.0, 9.0));
+        clear_errno();
+        assert!(edgefirst_msgs_planner_status_get_target(null).is_null());
+        assert_eq!(errno(), libc::EINVAL);
         let mut cdr_len: usize = 9;
         assert!(edgefirst_msgs_planner_status_as_cdr(null, &mut cdr_len).is_null());
         assert_eq!(cdr_len, 0);
@@ -2102,6 +2604,10 @@ fn edgefirst_msgs_controller_status_view_decodes_golden_fixture() {
         );
         assert_eq!(edgefirst_msgs_controller_status_get_goal_distance(v), 8.5);
         assert_eq!(
+            edgefirst_msgs_controller_status_get_target_bearing(v),
+            -0.25
+        );
+        assert_eq!(
             controller_twist(v, edgefirst_msgs_controller_status_get_requested),
             [0.75, 0.125, 0.0, 0.0, 0.0, 0.25]
         );
@@ -2175,6 +2681,7 @@ fn edgefirst_msgs_controller_status_view_decodes_empty_fixture() {
         assert!(edgefirst_msgs_controller_status_get_free_distance(v).is_nan());
         assert!(edgefirst_msgs_controller_status_get_cross_track_error(v).is_nan());
         assert!(edgefirst_msgs_controller_status_get_goal_distance(v).is_nan());
+        assert!(edgefirst_msgs_controller_status_get_target_bearing(v).is_nan());
         assert!(
             controller_twist(v, edgefirst_msgs_controller_status_get_requested)
                 .iter()
@@ -2237,6 +2744,10 @@ fn edgefirst_msgs_controller_status_view_null_and_error_paths() {
         );
         assert_eq!(
             edgefirst_msgs_controller_status_get_goal_distance(null),
+            0.0
+        );
+        assert_eq!(
+            edgefirst_msgs_controller_status_get_target_bearing(null),
             0.0
         );
         for get in [

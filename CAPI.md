@@ -249,6 +249,7 @@ represented as opaque handles wrapping an internal CDR byte buffer.
 | PlannerStatus (experimental) | edgefirst_msgs |
 | ControllerStatus (experimental) | edgefirst_msgs |
 | Reason (experimental) | edgefirst_msgs |
+| Target (experimental) | edgefirst_msgs |
 | ObstacleTrack (experimental) | edgefirst_msgs |
 | ObstacleTrackArray (experimental) | edgefirst_msgs |
 | SurfaceGrid (experimental) | edgefirst_msgs |
@@ -399,7 +400,7 @@ internal `child_boxes`/`child_masks` vector, which is populated once during
 freed. The parent's CDR buffer (passed to `<package>_<parent>_from_cdr`) must also remain
 valid for as long as the child pointers are used.
 
-The same holds for the `edgefirst_msgs_reason_t` handles returned by `edgefirst_msgs_costmap_status_get_last_change(view)`, `edgefirst_msgs_planner_status_get_cause(view)`, `edgefirst_msgs_planner_status_get_last_change(view)`, `edgefirst_msgs_planner_status_get_advisory(view, i)` and `edgefirst_msgs_controller_status_get_reason(view)`, and for the `edgefirst_msgs_obstacle_track_t` handles returned by `edgefirst_msgs_obstacle_track_array_get_track(view, i)`. `edgefirst_msgs_reason_free()` and `edgefirst_msgs_obstacle_track_free()` free only handles created by the matching `_from_cdr`; given a parent-borrowed handle they leave it untouched and set errno to `EINVAL`.
+The same holds for the `edgefirst_msgs_reason_t` handles returned by `edgefirst_msgs_costmap_status_get_last_change(view)`, `edgefirst_msgs_planner_status_get_cause(view)`, `edgefirst_msgs_planner_status_get_last_change(view)`, `edgefirst_msgs_planner_status_get_advisory(view, i)` and `edgefirst_msgs_controller_status_get_reason(view)`, for the `edgefirst_msgs_target_t` handle returned by `edgefirst_msgs_planner_status_get_target(view)`, and for the `edgefirst_msgs_obstacle_track_t` handles returned by `edgefirst_msgs_obstacle_track_array_get_track(view, i)`. `edgefirst_msgs_reason_free()`, `edgefirst_msgs_target_free()` and `edgefirst_msgs_obstacle_track_free()` free only handles created by the matching `_from_cdr`; given a parent-borrowed handle they leave it untouched and set errno to `EINVAL`. `edgefirst_msgs_target_as_cdr()` returns `NULL` and sets errno to `EINVAL` for a parent-borrowed handle.
 
 ### Summary
 
@@ -416,6 +417,7 @@ The same holds for the `edgefirst_msgs_reason_t` handles returned by `edgefirst_
 | `edgefirst_msgs_planner_status_get_cause(handle)` | Parent handle | Do NOT free; owned by parent |
 | `edgefirst_msgs_planner_status_get_last_change(handle)` | Parent handle | Do NOT free; owned by parent |
 | `edgefirst_msgs_planner_status_get_advisory(handle, i)` | Parent handle | Do NOT free; owned by parent |
+| `edgefirst_msgs_planner_status_get_target(handle)` | Parent handle | Do NOT free; owned by parent |
 | `edgefirst_msgs_controller_status_get_reason(handle)` | Parent handle | Do NOT free; owned by parent |
 | `edgefirst_msgs_obstacle_track_array_get_track(handle, i)` | Parent handle | Do NOT free; owned by parent |
 | CdrFixed `_encode(buf, ...)` | Caller | Stack/caller buffer, no free needed |
@@ -1732,13 +1734,13 @@ A handle from `edgefirst_msgs_reason_from_cdr` is freed with `edgefirst_msgs_rea
 | Field | Constants |
 |-------|-----------|
 | `code` (no reason) | `EDGEFIRST_MSGS_REASON_CODE_NONE` (0) |
-| `code` (planner: why a goal is not planned to) | `EDGEFIRST_MSGS_REASON_CODE_GOAL_NOT_FINITE` (1), `_GOAL_OUTSIDE_GRID` (2), `_GOAL_OUTSIDE_VIEW` (3), `_GOAL_BLOCKED` (4), `_GOAL_FRAME_UNKNOWN` (5), `_GOAL_BEYOND_GRID` (6) |
+| `code` (planner: why a goal is not planned to) | `EDGEFIRST_MSGS_REASON_CODE_GOAL_NOT_FINITE` (1), `_GOAL_OUTSIDE_GRID` (2), `_GOAL_OUTSIDE_VIEW` (3), `_GOAL_BLOCKED` (4), `_GOAL_FRAME_UNKNOWN` (5), `_GOAL_BEYOND_GRID` (6), `_AT_STANDOFF` (7) |
 | `code` (planner: why the state is not a clear path) | `EDGEFIRST_MSGS_REASON_CODE_PATH_BLOCKED` (20), `_NO_OPENING` (21), `_START_BLOCKED` (22), `_VIEW_OBSTRUCTED` (23), `_UNSEEN_FLOOR` (24), `_NO_GRID` (25), `_GRID_REFUSED` (26), `_COLLISION_PREDICTED` (27) |
-| `code` (planner: why the published path changed) | `EDGEFIRST_MSGS_REASON_CODE_NEW_GOAL` (40), `_REROUTED` (41), `_SHORTER_FOUND` (42), `_OPENED` (43), `_CUT_BACK` (44), `_GOAL_CLEARED` (45), `_FRAME_CHANGED` (46), `_OFF_PATH` (47), `_EXTENDED` (48) |
-| `code` (planner: what may affect the path and has not changed it) | `EDGEFIRST_MSGS_REASON_CODE_WILL_ENTER` (60), `_IN_CORRIDOR` (61), `_WILL_CLEAR` (62), `_HELD` (63), `_SURFACE_COST` (64), `_YIELD` (65) |
-| `code` (controller) | `EDGEFIRST_MSGS_REASON_CODE_OBSTACLE_AHEAD` (80), `_TURN_BLOCKED` (81), `_DYNAMIC_MARGIN` (82), `_UNSEEN_DIRECTION` (83), `_DATA_STALE` (84), `_NO_POSE` (85), `_BAD_COMMAND` (86), `_OPERATOR_STOP` (87), `_WAITING` (88), `_NO_PROGRESS` (89), `_ARRIVED` (90), `_NOT_IN_AUTO` (91), `_SPEED_CAPPED` (92), `_YIELDING` (93) |
+| `code` (planner: why the published path changed) | `EDGEFIRST_MSGS_REASON_CODE_NEW_GOAL` (40), `_REROUTED` (41), `_SHORTER_FOUND` (42), `_OPENED` (43), `_CUT_BACK` (44), `_GOAL_CLEARED` (45), `_FRAME_CHANGED` (46), `_OFF_PATH` (47), `_EXTENDED` (48), `_TARGET_SET` (49), `_TARGET_MOVED` (50) |
+| `code` (planner: what may affect the path and has not changed it) | `EDGEFIRST_MSGS_REASON_CODE_WILL_ENTER` (60), `_IN_CORRIDOR` (61), `_WILL_CLEAR` (62), `_HELD` (63), `_SURFACE_COST` (64), `_YIELD` (65), `_TARGET_HIDDEN` (66), `_TARGET_LOST` (67), `_TARGET_SILENT` (68), `_UNSEEN_AHEAD` (69), `_KEEPING_VIEW` (70) |
+| `code` (controller) | `EDGEFIRST_MSGS_REASON_CODE_OBSTACLE_AHEAD` (80), `_TURN_BLOCKED` (81), `_DYNAMIC_MARGIN` (82), `_UNSEEN_DIRECTION` (83), `_DATA_STALE` (84), `_NO_POSE` (85), `_BAD_COMMAND` (86), `_OPERATOR_STOP` (87), `_WAITING` (88), `_NO_PROGRESS` (89), `_ARRIVED` (90), `_NOT_IN_AUTO` (91), `_SPEED_CAPPED` (92), `_YIELDING` (93), `_TURN_LIMITED` (94), `_HOLDING` (95) |
 | `code` (costmap: why the map began again) | `EDGEFIRST_MSGS_REASON_CODE_MAP_STARTED` (100), `_POSES_STARTED` (101), `_POSES_LOST` (102), `_POSES_RESTARTED` (103) |
-| `subject` | `EDGEFIRST_MSGS_REASON_SUBJECT_NONE` (0), `_OBSTACLE` (1), `_SURFACE` (2), `_VOID` (3), `_UNSEEN` (4), `_HIDDEN` (5), `_GRID_EDGE` (6), `_SENSOR` (7) |
+| `subject` | `EDGEFIRST_MSGS_REASON_SUBJECT_NONE` (0), `_OBSTACLE` (1), `_SURFACE` (2), `_VOID` (3), `_UNSEEN` (4), `_HIDDEN` (5), `_GRID_EDGE` (6), `_SENSOR` (7), `_TARGET` (8) |
 | `motion` | `EDGEFIRST_MSGS_REASON_MOTION_UNKNOWN` (0), `_STATIONARY` (1), `_TOWARDS` (2), `_AWAY` (3), `_CROSSING` (4), `_ALONG` (5), `_AGAINST` (6) |
 | `side` | `EDGEFIRST_MSGS_REASON_SIDE_UNKNOWN` (0), `_LEFT` (1), `_RIGHT` (2), `_AHEAD` (3) |
 
@@ -1819,6 +1821,124 @@ int32_t edgefirst_msgs_reason_set_limit(uint8_t* buf, size_t len, float v);
 ```
 
 The buffer holds a standalone Reason message. Setters return 0 on success and -1 on error (errno: `EINVAL` for a `NULL` buffer, `EBADMSG` for a buffer that does not decode).
+
+#### Target
+
+> **Experimental:** draft schema for testing the navigation prototype; fields, constants and the CDR layout are likely to change, including breaking changes, until the schema is finalized.
+
+Something for the robot to go to and stay near: a person, a marker, a radio tag or any other object whose position a service estimates. Published on its own and carried inside `PlannerStatus`. The header stamp is the time the position is for and the header frame is the frame of `position` and `velocity`, which are on the floor; z is 0. Carried inside `PlannerStatus`, `position` and `velocity` are in the frame of that message's header. A state of `STATE_NONE` is no target. Unknown floats are NaN, an unknown label is `""` and an unknown `track_id` is 0.
+
+```c
+edgefirst_msgs_target_t* edgefirst_msgs_target_from_cdr(const uint8_t* data, size_t len);
+void        edgefirst_msgs_target_free(edgefirst_msgs_target_t* view);
+
+int32_t     edgefirst_msgs_target_get_stamp_sec(const edgefirst_msgs_target_t* view);
+uint32_t    edgefirst_msgs_target_get_stamp_nanosec(const edgefirst_msgs_target_t* view);
+const char* edgefirst_msgs_target_get_frame_id(const edgefirst_msgs_target_t* view);
+uint32_t    edgefirst_msgs_target_get_id(const edgefirst_msgs_target_t* view);
+uint8_t     edgefirst_msgs_target_get_state(const edgefirst_msgs_target_t* view);
+uint8_t     edgefirst_msgs_target_get_sources(const edgefirst_msgs_target_t* view);
+const char* edgefirst_msgs_target_get_label(const edgefirst_msgs_target_t* view);
+float       edgefirst_msgs_target_get_confidence(const edgefirst_msgs_target_t* view);
+uint32_t    edgefirst_msgs_target_get_track_id(const edgefirst_msgs_target_t* view);
+void        edgefirst_msgs_target_get_position(const edgefirst_msgs_target_t* view, double* x, double* y, double* z);
+void        edgefirst_msgs_target_get_velocity(const edgefirst_msgs_target_t* view, double* x, double* y, double* z);
+void        edgefirst_msgs_target_get_position_covariance(const edgefirst_msgs_target_t* view, float* out);
+float       edgefirst_msgs_target_get_radius(const edgefirst_msgs_target_t* view);
+float       edgefirst_msgs_target_get_standoff(const edgefirst_msgs_target_t* view);
+float       edgefirst_msgs_target_get_unseen(const edgefirst_msgs_target_t* view);
+
+const uint8_t* edgefirst_msgs_target_as_cdr(const edgefirst_msgs_target_t* view, size_t* out_len);
+```
+
+Getters return 0 (or `NULL` for `frame_id` and `label`) when `view` is `NULL`. `get_position` and `get_velocity` write through each of `x`, `y`, `z` that is not `NULL` and write nothing when `view` is `NULL`; `velocity` is in m/s. `get_position_covariance` writes the covariance of the position in x and y (2 by 2, row-major, m²) to `out[0..3]` and writes nothing when `view` or `out` is `NULL`. `confidence` runs from 0 to 1, `track_id` is the `ObstacleTrack.id` of the target among the costmap's tracks, `radius` is in metres, `standoff` is the distance in metres to keep from `position` (0 to go to it, NaN for the receiver's setting) and `unseen` is the seconds since the target was last observed (0 while observed).
+
+A handle from `edgefirst_msgs_target_from_cdr` is freed with `edgefirst_msgs_target_free`. A handle returned by `edgefirst_msgs_planner_status_get_target` is owned by its parent (Rule 5); `edgefirst_msgs_target_free` leaves such a handle untouched and sets errno to `EINVAL`. `edgefirst_msgs_target_as_cdr` returns the bytes of a handle from `edgefirst_msgs_target_from_cdr`; for a `NULL` handle it returns `NULL` with a length of 0, and for a parent-borrowed handle it returns `NULL` with a length of 0 and sets errno to `EINVAL`.
+
+| Field | Constants |
+|-------|-----------|
+| `state` | `EDGEFIRST_MSGS_TARGET_STATE_NONE` (0), `_OBSERVED` (1), `_PREDICTED` (2), `_LOST` (3) |
+| `sources` (bitmask) | `EDGEFIRST_MSGS_TARGET_SOURCE_LIDAR` (1), `_CAMERA` (2), `_RADAR` (4), `_MARKER` (8), `_RADIO` (16), `_OPERATOR` (32) |
+
+The C++ wrapper exposes the same values as `static constexpr` members of `edgefirst::schemas::edgefirst_msgs::TargetView` and `edgefirst::schemas::BorrowedTargetView` (for example `TargetView::STATE_OBSERVED`). `BorrowedTargetView` has no `as_cdr()`.
+
+**Builder:**
+
+```c
+edgefirst_msgs_target_builder_t* edgefirst_msgs_target_builder_new(void);
+void edgefirst_msgs_target_builder_free(edgefirst_msgs_target_builder_t* b);
+
+void edgefirst_msgs_target_builder_set_stamp(edgefirst_msgs_target_builder_t* b, int32_t sec, uint32_t nanosec);
+int  edgefirst_msgs_target_builder_set_frame_id(edgefirst_msgs_target_builder_t* b, const char* s);
+void edgefirst_msgs_target_builder_set_id(edgefirst_msgs_target_builder_t* b, uint32_t v);
+void edgefirst_msgs_target_builder_set_state(edgefirst_msgs_target_builder_t* b, uint8_t v);
+void edgefirst_msgs_target_builder_set_sources(edgefirst_msgs_target_builder_t* b, uint8_t v);
+int  edgefirst_msgs_target_builder_set_label(edgefirst_msgs_target_builder_t* b, const char* s);
+void edgefirst_msgs_target_builder_set_confidence(edgefirst_msgs_target_builder_t* b, float v);
+void edgefirst_msgs_target_builder_set_track_id(edgefirst_msgs_target_builder_t* b, uint32_t v);
+void edgefirst_msgs_target_builder_set_position(edgefirst_msgs_target_builder_t* b, double x, double y, double z);
+void edgefirst_msgs_target_builder_set_velocity(edgefirst_msgs_target_builder_t* b, double x, double y, double z);
+int  edgefirst_msgs_target_builder_set_position_covariance(edgefirst_msgs_target_builder_t* b, const float* cov);
+void edgefirst_msgs_target_builder_set_radius(edgefirst_msgs_target_builder_t* b, float v);
+void edgefirst_msgs_target_builder_set_standoff(edgefirst_msgs_target_builder_t* b, float v);
+void edgefirst_msgs_target_builder_set_unseen(edgefirst_msgs_target_builder_t* b, float v);
+
+int  edgefirst_msgs_target_builder_build(edgefirst_msgs_target_builder_t* b, uint8_t** out_bytes, size_t* out_len);
+int  edgefirst_msgs_target_builder_encode_into(edgefirst_msgs_target_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
+```
+
+A new builder holds no target: the stamp, `id`, `state`, `sources` and `track_id` are 0, `frame_id` and `label` are empty and every float is NaN. `set_frame_id` and `set_label` copy the string and return -1 (errno: `EINVAL`) for a `NULL` builder, `NULL` string or invalid UTF-8. `set_position_covariance` copies four floats and returns -1 (errno: `EINVAL`) for a `NULL` builder or `NULL` array. `build` returns a heap buffer released with `edgefirst_schemas_bytes_free`; `encode_into` writes into the caller's buffer and returns -1 with `ENOBUFS` when `cap` is too small.
+
+**Descriptor:** the `PlannerStatus` builder takes the target as a descriptor.
+
+```c
+typedef struct edgefirst_msgs_target_elem_s {
+    int32_t  stamp_sec;
+    uint32_t stamp_nanosec;
+    const char* frame_id;
+    uint32_t id;
+    uint8_t  state;
+    uint8_t  sources;
+    const char* label;
+    float    confidence;
+    uint32_t track_id;
+    double   position_x;
+    double   position_y;
+    double   position_z;
+    double   velocity_x;
+    double   velocity_y;
+    double   velocity_z;
+    float    position_covariance[4];
+    float    radius;
+    float    standoff;
+    float    unseen;
+} edgefirst_msgs_target_elem_t;
+```
+
+```c
+void edgefirst_msgs_target_elem_init(edgefirst_msgs_target_elem_t* elem);
+```
+
+`edgefirst_msgs_target_elem_init` fills a descriptor with no target (`frame_id` and `label` are `""`); call it before setting fields, because a zero-filled descriptor is not a valid descriptor. `frame_id` and `label` must be NUL-terminated UTF-8 strings and must not be `NULL`.
+
+**In-place setters:**
+
+```c
+int32_t edgefirst_msgs_target_set_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+int32_t edgefirst_msgs_target_set_id(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_target_set_state(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_target_set_sources(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_target_set_confidence(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_target_set_track_id(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_target_set_position(uint8_t* buf, size_t len, double x, double y, double z);
+int32_t edgefirst_msgs_target_set_velocity(uint8_t* buf, size_t len, double x, double y, double z);
+int32_t edgefirst_msgs_target_set_position_covariance(uint8_t* buf, size_t len, const float* cov);
+int32_t edgefirst_msgs_target_set_radius(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_target_set_standoff(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_target_set_unseen(uint8_t* buf, size_t len, float v);
+```
+
+The buffer holds a standalone Target message. Setters return 0 on success and -1 on error (errno: `EINVAL` for a `NULL` buffer, `EBADMSG` for a buffer that does not decode). `set_position_covariance` reads four floats from `cov` and also returns -1 with `EINVAL` when `cov` is `NULL`.
 
 #### CostmapStatus
 
@@ -1929,7 +2049,7 @@ int32_t edgefirst_msgs_costmap_status_set_tracks(uint8_t* buf, size_t len, uint3
 
 > **Experimental:** draft schema for testing the navigation prototype; fields, constants and the CDR layout are likely to change, including breaking changes, until the schema is finalized.
 
-Counters and state published by the planner service each planning cycle. The header stamp is the stamp of the scan behind the grid the plan was last checked against. Counters count from `reset_stamp`. Unknown float fields are NaN; unknown enum fields are 0. A Reason with code 0 is no reason. Positions are in the frame of the header.
+Counters and state published by the planner service each planning cycle. The header stamp is the stamp of the scan behind the grid the plan was last checked against. Counters count from `reset_stamp`. Unknown float fields are NaN; unknown enum fields are 0. A Reason with code 0 is no reason. A Target with state `STATE_NONE` is no target. Positions are in the frame of the header.
 
 ```c
 edgefirst_msgs_planner_status_t* edgefirst_msgs_planner_status_from_cdr(const uint8_t* data, size_t len);
@@ -1960,16 +2080,17 @@ uint32_t    edgefirst_msgs_planner_status_get_last_change_stamp_nanosec(const ed
 uint32_t    edgefirst_msgs_planner_status_get_advisories_len(const edgefirst_msgs_planner_status_t* view);
 const edgefirst_msgs_reason_t* edgefirst_msgs_planner_status_get_advisory(const edgefirst_msgs_planner_status_t* view, uint32_t index);
 void        edgefirst_msgs_planner_status_get_suggested_goal(const edgefirst_msgs_planner_status_t* view, double* x, double* y, double* z);
+const edgefirst_msgs_target_t* edgefirst_msgs_planner_status_get_target(const edgefirst_msgs_planner_status_t* view);
 
 const uint8_t* edgefirst_msgs_planner_status_as_cdr(const edgefirst_msgs_planner_status_t* view, size_t* out_len);
 ```
 
-Getters return 0 (or `NULL` for `frame_id` and the reasons) when `view` is `NULL`. `length` and `known_free_length` are in metres, `cost` in metres of free floor, `speed_limit` in m/s and `time_to_collision` in seconds. `cause` is why the state is not `STATE_FOLLOWING`, `last_change` why the published path last changed, and the advisories what may affect the path and has not changed it, soonest first. `get_cause`, `get_last_change` and `get_advisory` return [Reason](#reason) handles owned by the view (Rule 5), read with the `edgefirst_msgs_reason_get_*` getters and never freed; `get_advisory` returns `NULL` with errno `EINVAL` when `index` is out of range. `get_suggested_goal` writes through each of `x`, `y`, `z` that is not `NULL`; the goal is NaN when there is none.
+Getters return 0 (or `NULL` for `frame_id`, the reasons and the target) when `view` is `NULL`. `length` and `known_free_length` are in metres, `cost` in metres of free floor, `speed_limit` in m/s and `time_to_collision` in seconds. `cause` is why the state is not `STATE_FOLLOWING`, `last_change` why the published path last changed, and the advisories what may affect the path and has not changed it, soonest first. `get_cause`, `get_last_change` and `get_advisory` return [Reason](#reason) handles owned by the view (Rule 5), read with the `edgefirst_msgs_reason_get_*` getters and never freed; `get_advisory` returns `NULL` with errno `EINVAL` when `index` is out of range. `get_suggested_goal` writes through each of `x`, `y`, `z` that is not `NULL`; the goal is NaN when there is none. `target` is the target the planner holds, as last received, placed in the frame of the header; `edgefirst_msgs_planner_status_get_target` returns a [Target](#target) handle owned by the view (Rule 5), read with the `edgefirst_msgs_target_get_*` getters and never freed, whose state is `EDGEFIRST_MSGS_TARGET_STATE_NONE` when there is no target.
 
 | Field | Constants |
 |-------|-----------|
-| `state` | `EDGEFIRST_MSGS_PLANNER_STATUS_STATE_UNKNOWN` (0), `_NO_GOAL` (1), `_PLANNING` (2), `_FOLLOWING` (3), `_REPLANNING` (4), `_NO_PATH` (5), `_GOAL_BLOCKED` (6), `_GOAL_REFUSED` (7) |
-| `speed_limit_term` | `EDGEFIRST_MSGS_PLANNER_STATUS_TERM_NONE` (0), `_STOPPING_DISTANCE` (1), `_TIME_TO_COLLISION` (2), `_CLEARANCE` (3), `_CURVATURE` (4), `_YIELD` (5) |
+| `state` | `EDGEFIRST_MSGS_PLANNER_STATUS_STATE_UNKNOWN` (0), `_NO_GOAL` (1), `_PLANNING` (2), `_FOLLOWING` (3), `_REPLANNING` (4), `_NO_PATH` (5), `_GOAL_BLOCKED` (6), `_GOAL_REFUSED` (7), `_AT_TARGET` (8) |
+| `speed_limit_term` | `EDGEFIRST_MSGS_PLANNER_STATUS_TERM_NONE` (0), `_STOPPING_DISTANCE` (1), `_TIME_TO_COLLISION` (2), `_CLEARANCE` (3), `_CURVATURE` (4), `_YIELD` (5), `_SEEN_FLOOR` (6), `_TARGET` (7) |
 
 The C++ wrapper exposes the same values as `static constexpr` members of `edgefirst::schemas::edgefirst_msgs::PlannerStatusView` (for example `PlannerStatusView::STATE_FOLLOWING`).
 
@@ -2000,12 +2121,13 @@ int  edgefirst_msgs_planner_status_builder_set_last_change(edgefirst_msgs_planne
 void edgefirst_msgs_planner_status_builder_set_last_change_stamp(edgefirst_msgs_planner_status_builder_t* b, int32_t sec, uint32_t nanosec);
 int  edgefirst_msgs_planner_status_builder_set_advisories(edgefirst_msgs_planner_status_builder_t* b, const edgefirst_msgs_reason_elem_t* advisories, size_t count);
 void edgefirst_msgs_planner_status_builder_set_suggested_goal(edgefirst_msgs_planner_status_builder_t* b, double x, double y, double z);
+int  edgefirst_msgs_planner_status_builder_set_target(edgefirst_msgs_planner_status_builder_t* b, const edgefirst_msgs_target_elem_t* target);
 
 int  edgefirst_msgs_planner_status_builder_build(edgefirst_msgs_planner_status_builder_t* b, uint8_t** out_bytes, size_t* out_len);
 int  edgefirst_msgs_planner_status_builder_encode_into(edgefirst_msgs_planner_status_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
 ```
 
-A new builder has counters and enums at 0, `length`, `cost`, `known_free_length`, `speed_limit`, `time_to_collision` and `suggested_goal` at NaN, `cause` and `last_change` at the unset reason and no advisories. `set_cause`, `set_last_change` and `set_advisories` borrow the [descriptors](#reason) and their labels until the next call of the same setter, `build`, `encode_into` or `free`. `set_cause` and `set_last_change` take `NULL` for the unset reason; `set_advisories` returns -1 (errno: `EINVAL`) for a `NULL` array with a non-zero count, and a count of 0 clears the sequence. Other error handling matches the CostmapStatus builder.
+A new builder has counters and enums at 0, `length`, `cost`, `known_free_length`, `speed_limit`, `time_to_collision` and `suggested_goal` at NaN, `cause` and `last_change` at the unset reason, no advisories and no target. `set_cause`, `set_last_change` and `set_advisories` borrow the [descriptors](#reason) and their labels until the next call of the same setter, `build`, `encode_into` or `free`. `set_cause` and `set_last_change` take `NULL` for the unset reason; `set_advisories` returns -1 (errno: `EINVAL`) for a `NULL` array with a non-zero count, and a count of 0 clears the sequence. `set_target` borrows the [descriptor](#target), its `frame_id` and its `label` until the next call of the setter, `build`, `encode_into` or `free`; `NULL` selects no target; it returns -1 (errno: `EINVAL`) for a `NULL` builder, and a `NULL` or non-UTF-8 `frame_id` or `label` makes `build` and `encode_into` return -1 with `EINVAL`. Other error handling matches the CostmapStatus builder.
 
 **In-place setters:**
 
@@ -2058,6 +2180,7 @@ float       edgefirst_msgs_controller_status_get_speed_cap(const edgefirst_msgs_
 float       edgefirst_msgs_controller_status_get_free_distance(const edgefirst_msgs_controller_status_t* view);
 float       edgefirst_msgs_controller_status_get_cross_track_error(const edgefirst_msgs_controller_status_t* view);
 float       edgefirst_msgs_controller_status_get_goal_distance(const edgefirst_msgs_controller_status_t* view);
+float       edgefirst_msgs_controller_status_get_target_bearing(const edgefirst_msgs_controller_status_t* view);
 void        edgefirst_msgs_controller_status_get_requested(
     const edgefirst_msgs_controller_status_t* view,
     double* lx, double* ly, double* lz,
@@ -2075,16 +2198,16 @@ const edgefirst_msgs_reason_t* edgefirst_msgs_controller_status_get_reason(const
 const uint8_t* edgefirst_msgs_controller_status_as_cdr(const edgefirst_msgs_controller_status_t* view, size_t* out_len);
 ```
 
-Getters return 0 (or `NULL` for `frame_id` and `reason`) when `view` is `NULL`. `speed_cap` is in m/s; `free_distance`, `cross_track_error` and `goal_distance` are in metres. `get_requested`, `get_sent` and `get_measured` give the command asked for by the owner, the command sent to the robot and the motion the robot reports; each writes the linear components (m/s) and the angular components (rad/s) through each output pointer that is not `NULL`, and writes nothing when `view` is `NULL`. `reason` is why the latest command was stopped or slowed, or why the state is not `STATE_FOLLOWING`; `edgefirst_msgs_controller_status_get_reason` returns a [Reason](#reason) handle owned by the view (Rule 5), read with the `edgefirst_msgs_reason_get_*` getters and never freed.
+Getters return 0 (or `NULL` for `frame_id` and `reason`) when `view` is `NULL`. `speed_cap` is in m/s; `free_distance`, `cross_track_error` and `goal_distance` are in metres. `target_bearing` is the bearing in radians of the target's position from the way the base faces, positive to the left, and NaN when there is no target. `get_requested`, `get_sent` and `get_measured` give the command asked for by the owner, the command sent to the robot and the motion the robot reports; each writes the linear components (m/s) and the angular components (rad/s) through each output pointer that is not `NULL`, and writes nothing when `view` is `NULL`. `reason` is why the latest command was stopped or slowed, or why the state is not `STATE_FOLLOWING`; `edgefirst_msgs_controller_status_get_reason` returns a [Reason](#reason) handle owned by the view (Rule 5), read with the `edgefirst_msgs_reason_get_*` getters and never freed.
 
 | Field | Constants |
 |-------|-----------|
 | `mode` | `EDGEFIRST_MSGS_CONTROLLER_STATUS_MODE_UNKNOWN` (0), `_WATCH` (1), `_DRIVE` (2) |
-| `state` | `EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_UNKNOWN` (0), `_IDLE` (1), `_FOLLOWING` (2), `_YIELDING` (3), `_BLOCKED` (4), `_ARRIVED` (5), `_PAUSED` (6) |
+| `state` | `EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_UNKNOWN` (0), `_IDLE` (1), `_FOLLOWING` (2), `_YIELDING` (3), `_BLOCKED` (4), `_ARRIVED` (5), `_PAUSED` (6), `_HOLDING` (7) |
 | `owner` | `EDGEFIRST_MSGS_CONTROLLER_STATUS_OWNER_NONE` (0), `_NAVIGATION` (1), `_FOLLOW` (2), `_TELEOP` (3), `_OPERATOR_STOP` (4) |
 | `robot_mode` | `EDGEFIRST_MSGS_CONTROLLER_STATUS_ROBOT_MODE_UNKNOWN` (0), `_MANUAL` (1), `_AUTO` (2), `_HOLD` (3), `_ESTOP` (4) |
 | `verdict` | `EDGEFIRST_MSGS_CONTROLLER_STATUS_VERDICT_UNKNOWN` (0), `_ADMIT` (1), `_SLOWED` (2), `_STOPPED` (3) |
-| `speed_cap_term` | `EDGEFIRST_MSGS_CONTROLLER_STATUS_TERM_NONE` (0), `_ROBOT_LIMIT` (1), `_PLANNER` (2), `_CURVATURE` (3), `_CLEARANCE` (4), `_APPROACH` (5), `_GUARD` (6) |
+| `speed_cap_term` | `EDGEFIRST_MSGS_CONTROLLER_STATUS_TERM_NONE` (0), `_ROBOT_LIMIT` (1), `_PLANNER` (2), `_CURVATURE` (3), `_CLEARANCE` (4), `_APPROACH` (5), `_GUARD` (6), `_TARGET` (7), `_SEEN_FLOOR` (8) |
 
 The C++ wrapper exposes the same values as `static constexpr` members of `edgefirst::schemas::edgefirst_msgs::ControllerStatusView` (for example `ControllerStatusView::STATE_FOLLOWING`).
 
@@ -2111,6 +2234,7 @@ void edgefirst_msgs_controller_status_builder_set_speed_cap(edgefirst_msgs_contr
 void edgefirst_msgs_controller_status_builder_set_free_distance(edgefirst_msgs_controller_status_builder_t* b, float v);
 void edgefirst_msgs_controller_status_builder_set_cross_track_error(edgefirst_msgs_controller_status_builder_t* b, float v);
 void edgefirst_msgs_controller_status_builder_set_goal_distance(edgefirst_msgs_controller_status_builder_t* b, float v);
+void edgefirst_msgs_controller_status_builder_set_target_bearing(edgefirst_msgs_controller_status_builder_t* b, float v);
 void edgefirst_msgs_controller_status_builder_set_requested(
     edgefirst_msgs_controller_status_builder_t* b,
     double lx, double ly, double lz,
@@ -2129,7 +2253,7 @@ int  edgefirst_msgs_controller_status_builder_build(edgefirst_msgs_controller_st
 int  edgefirst_msgs_controller_status_builder_encode_into(edgefirst_msgs_controller_status_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
 ```
 
-A new builder has counters and enums at 0, `speed_cap`, `free_distance`, `cross_track_error`, `goal_distance` and every component of `requested`, `sent` and `measured` at NaN, and `reason` at the unset reason. `set_reason` borrows the [descriptor](#reason) and its label until the next call of the setter, `build`, `encode_into` or `free`; `NULL` selects the unset reason; it returns -1 (errno: `EINVAL`) for a `NULL` builder. Other error handling matches the CostmapStatus builder.
+A new builder has counters and enums at 0, `speed_cap`, `free_distance`, `cross_track_error`, `goal_distance`, `target_bearing` and every component of `requested`, `sent` and `measured` at NaN, and `reason` at the unset reason. `set_reason` borrows the [descriptor](#reason) and its label until the next call of the setter, `build`, `encode_into` or `free`; `NULL` selects the unset reason; it returns -1 (errno: `EINVAL`) for a `NULL` builder. Other error handling matches the CostmapStatus builder.
 
 **In-place setters:**
 
@@ -2150,6 +2274,7 @@ int32_t edgefirst_msgs_controller_status_set_speed_cap(uint8_t* buf, size_t len,
 int32_t edgefirst_msgs_controller_status_set_free_distance(uint8_t* buf, size_t len, float v);
 int32_t edgefirst_msgs_controller_status_set_cross_track_error(uint8_t* buf, size_t len, float v);
 int32_t edgefirst_msgs_controller_status_set_goal_distance(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_controller_status_set_target_bearing(uint8_t* buf, size_t len, float v);
 int32_t edgefirst_msgs_controller_status_set_requested(
     uint8_t* buf, size_t len,
     double lx, double ly, double lz,

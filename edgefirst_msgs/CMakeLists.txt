@@ -30,6 +30,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   msg/RadarInfo.msg
   msg/Reason.msg
   msg/SurfaceGrid.msg
+  msg/Target.msg
   msg/Tensor.msg
   msg/TensorPlane.msg
   msg/TensorStamped.msg

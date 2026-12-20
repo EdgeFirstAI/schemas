@@ -1,6 +1,6 @@
 /**
  * @file test_navigation_messages.cpp
- * @brief C++ tests for edgefirst_msgs Reason, ObstacleTrack,
+ * @brief C++ tests for edgefirst_msgs Reason, Target, ObstacleTrack,
  *        ObstacleTrackArray, SurfaceGrid and LidarInfo.
  *
  * SPDX-License-Identifier: Apache-2.0
@@ -34,6 +34,8 @@ using ef::edgefirst_msgs::ReasonBuilder;
 using ef::edgefirst_msgs::ReasonView;
 using ef::edgefirst_msgs::SurfaceGridBuilder;
 using ef::edgefirst_msgs::SurfaceGridView;
+using ef::edgefirst_msgs::TargetBuilder;
+using ef::edgefirst_msgs::TargetView;
 
 struct ReleasedGuard {
     ef::Released r;
@@ -93,6 +95,7 @@ TEST_CASE("ReasonView constants match the schema", "[reason]") {
     STATIC_REQUIRE(ReasonView::CODE_GOAL_BLOCKED == 4);
     STATIC_REQUIRE(ReasonView::CODE_GOAL_FRAME_UNKNOWN == 5);
     STATIC_REQUIRE(ReasonView::CODE_GOAL_BEYOND_GRID == 6);
+    STATIC_REQUIRE(ReasonView::CODE_AT_STANDOFF == 7);
     STATIC_REQUIRE(ReasonView::CODE_PATH_BLOCKED == 20);
     STATIC_REQUIRE(ReasonView::CODE_NO_OPENING == 21);
     STATIC_REQUIRE(ReasonView::CODE_START_BLOCKED == 22);
@@ -110,12 +113,19 @@ TEST_CASE("ReasonView constants match the schema", "[reason]") {
     STATIC_REQUIRE(ReasonView::CODE_FRAME_CHANGED == 46);
     STATIC_REQUIRE(ReasonView::CODE_OFF_PATH == 47);
     STATIC_REQUIRE(ReasonView::CODE_EXTENDED == 48);
+    STATIC_REQUIRE(ReasonView::CODE_TARGET_SET == 49);
+    STATIC_REQUIRE(ReasonView::CODE_TARGET_MOVED == 50);
     STATIC_REQUIRE(ReasonView::CODE_WILL_ENTER == 60);
     STATIC_REQUIRE(ReasonView::CODE_IN_CORRIDOR == 61);
     STATIC_REQUIRE(ReasonView::CODE_WILL_CLEAR == 62);
     STATIC_REQUIRE(ReasonView::CODE_HELD == 63);
     STATIC_REQUIRE(ReasonView::CODE_SURFACE_COST == 64);
     STATIC_REQUIRE(ReasonView::CODE_YIELD == 65);
+    STATIC_REQUIRE(ReasonView::CODE_TARGET_HIDDEN == 66);
+    STATIC_REQUIRE(ReasonView::CODE_TARGET_LOST == 67);
+    STATIC_REQUIRE(ReasonView::CODE_TARGET_SILENT == 68);
+    STATIC_REQUIRE(ReasonView::CODE_UNSEEN_AHEAD == 69);
+    STATIC_REQUIRE(ReasonView::CODE_KEEPING_VIEW == 70);
     STATIC_REQUIRE(ReasonView::CODE_OBSTACLE_AHEAD == 80);
     STATIC_REQUIRE(ReasonView::CODE_TURN_BLOCKED == 81);
     STATIC_REQUIRE(ReasonView::CODE_DYNAMIC_MARGIN == 82);
@@ -130,6 +140,8 @@ TEST_CASE("ReasonView constants match the schema", "[reason]") {
     STATIC_REQUIRE(ReasonView::CODE_NOT_IN_AUTO == 91);
     STATIC_REQUIRE(ReasonView::CODE_SPEED_CAPPED == 92);
     STATIC_REQUIRE(ReasonView::CODE_YIELDING == 93);
+    STATIC_REQUIRE(ReasonView::CODE_TURN_LIMITED == 94);
+    STATIC_REQUIRE(ReasonView::CODE_HOLDING == 95);
     STATIC_REQUIRE(ReasonView::CODE_MAP_STARTED == 100);
     STATIC_REQUIRE(ReasonView::CODE_POSES_STARTED == 101);
     STATIC_REQUIRE(ReasonView::CODE_POSES_LOST == 102);
@@ -142,6 +154,7 @@ TEST_CASE("ReasonView constants match the schema", "[reason]") {
     STATIC_REQUIRE(ReasonView::SUBJECT_HIDDEN == 5);
     STATIC_REQUIRE(ReasonView::SUBJECT_GRID_EDGE == 6);
     STATIC_REQUIRE(ReasonView::SUBJECT_SENSOR == 7);
+    STATIC_REQUIRE(ReasonView::SUBJECT_TARGET == 8);
     STATIC_REQUIRE(ReasonView::MOTION_UNKNOWN == 0);
     STATIC_REQUIRE(ReasonView::MOTION_STATIONARY == 1);
     STATIC_REQUIRE(ReasonView::MOTION_TOWARDS == 2);
@@ -266,6 +279,164 @@ TEST_CASE("BorrowedReasonView reads the reasons of a PlannerStatus", "[reason]")
         labels.emplace_back(advisory.label());
     }
     CHECK(labels == std::vector<std::string>{"forklift", "", "grass"});
+}
+
+// ============================================================================
+// Target
+// ============================================================================
+
+static const std::array<float, 4> kTargetCovariance{0.25f, 0.0625f, -0.0625f, 0.5f};
+
+// Checks that `t` is the target of Target.cdr and of PlannerStatus.cdr.
+template <typename Target>
+static void check_followed(const Target& t) {
+    CHECK(t.stamp().sec == 1234567880);
+    CHECK(t.stamp().nanosec == 500000000u);
+    CHECK(t.frame_id() == "test_frame");
+    CHECK(t.id() == 7u);
+    CHECK(t.state() == TargetView::STATE_PREDICTED);
+    CHECK(t.sources() == (TargetView::SOURCE_CAMERA | TargetView::SOURCE_MARKER));
+    CHECK(t.label() == "person");
+    CHECK(t.confidence() == 0.875f);
+    CHECK(t.track_id() == 17u);
+    const auto p = t.position();
+    CHECK(p.x == 3.5);
+    CHECK(p.y == -0.75);
+    CHECK(p.z == 0.0);
+    const auto v = t.velocity();
+    CHECK(v.x == 0.5);
+    CHECK(v.y == 0.125);
+    CHECK(v.z == 0.0);
+    CHECK(t.position_covariance() == kTargetCovariance);
+    CHECK(t.radius() == 0.375f);
+    CHECK(t.standoff() == 1.5f);
+    CHECK(t.unseen() == 0.75f);
+}
+
+// Checks that `t` is no target.
+template <typename Target>
+static void check_no_target(const Target& t) {
+    CHECK(t.stamp().sec == 0);
+    CHECK(t.stamp().nanosec == 0u);
+    CHECK(t.frame_id().empty());
+    CHECK(t.id() == 0u);
+    CHECK(t.state() == TargetView::STATE_NONE);
+    CHECK(t.sources() == 0);
+    CHECK(t.label().empty());
+    CHECK(std::isnan(t.confidence()));
+    CHECK(t.track_id() == 0u);
+    const auto p = t.position();
+    CHECK(std::isnan(p.x));
+    CHECK(std::isnan(p.y));
+    CHECK(std::isnan(p.z));
+    const auto v = t.velocity();
+    CHECK(std::isnan(v.x));
+    CHECK(std::isnan(v.y));
+    CHECK(std::isnan(v.z));
+    for (float c : t.position_covariance()) {
+        CHECK(std::isnan(c));
+    }
+    CHECK(std::isnan(t.radius()));
+    CHECK(std::isnan(t.standoff()));
+    CHECK(std::isnan(t.unseen()));
+}
+
+TEST_CASE("TargetView constants match the schema", "[target]") {
+    STATIC_REQUIRE(TargetView::STATE_NONE == 0);
+    STATIC_REQUIRE(TargetView::STATE_OBSERVED == 1);
+    STATIC_REQUIRE(TargetView::STATE_PREDICTED == 2);
+    STATIC_REQUIRE(TargetView::STATE_LOST == 3);
+    STATIC_REQUIRE(TargetView::SOURCE_LIDAR == 1);
+    STATIC_REQUIRE(TargetView::SOURCE_CAMERA == 2);
+    STATIC_REQUIRE(TargetView::SOURCE_RADAR == 4);
+    STATIC_REQUIRE(TargetView::SOURCE_MARKER == 8);
+    STATIC_REQUIRE(TargetView::SOURCE_RADIO == 16);
+    STATIC_REQUIRE(TargetView::SOURCE_OPERATOR == 32);
+    STATIC_REQUIRE(std::is_same_v<decltype(TargetView::STATE_LOST), const std::uint8_t>);
+    STATIC_REQUIRE(std::is_same_v<decltype(TargetView::SOURCE_OPERATOR), const std::uint8_t>);
+    STATIC_REQUIRE(ef::BorrowedTargetView::STATE_PREDICTED == TargetView::STATE_PREDICTED);
+}
+
+TEST_CASE("TargetView decodes golden fixture", "[target]") {
+    auto bytes = load_fixture("testdata/cdr/edgefirst_msgs/Target.cdr");
+    auto view = TargetView::from_cdr({bytes.data(), bytes.size()});
+    REQUIRE(view.has_value());
+    check_followed(*view);
+    auto cdr = view->as_cdr();
+    CHECK(cdr.data() == bytes.data());
+    CHECK(cdr.size() == bytes.size());
+}
+
+TEST_CASE("TargetView decodes empty fixture", "[target]") {
+    auto bytes = load_fixture("testdata/cdr/edgefirst_msgs/Target_empty.cdr");
+    auto view = TargetView::from_cdr({bytes.data(), bytes.size()});
+    REQUIRE(view.has_value());
+    check_no_target(*view);
+}
+
+TEST_CASE("TargetView rejects malformed CDR", "[target]") {
+    auto bytes = load_fixture("testdata/cdr/edgefirst_msgs/Target.cdr");
+    auto view = TargetView::from_cdr({bytes.data(), bytes.size() - 1});
+    REQUIRE_FALSE(view.has_value());
+    CHECK(view.error().code == EBADMSG);
+}
+
+TEST_CASE("TargetBuilder reproduces golden bytes", "[target][builder]") {
+    auto b = TargetBuilder::create();
+    REQUIRE(b.has_value());
+    REQUIRE(b->frame_id("test_frame").has_value());
+    REQUIRE(b->label("person").has_value());
+    REQUIRE(b->position_covariance(kTargetCovariance).has_value());
+    b->stamp(Time{1234567880, 500000000})
+      .id(7)
+      .state(TargetView::STATE_PREDICTED)
+      .sources(TargetView::SOURCE_CAMERA | TargetView::SOURCE_MARKER)
+      .confidence(0.875f)
+      .track_id(17)
+      .position(ef::geometry_msgs::Point{3.5, -0.75, 0.0})
+      .velocity(ef::geometry_msgs::Vector3{0.5, 0.125, 0.0})
+      .radius(0.375f)
+      .standoff(1.5f)
+      .unseen(0.75f);
+    check_builder_matches(*b, "testdata/cdr/edgefirst_msgs/Target.cdr");
+}
+
+TEST_CASE("TargetBuilder defaults", "[target][builder]") {
+    auto b = TargetBuilder::create();
+    REQUIRE(b.has_value());
+    check_builder_matches(*b, "testdata/cdr/edgefirst_msgs/Target_empty.cdr");
+}
+
+TEST_CASE("TargetBuilder frame_id and label reject null", "[target][builder]") {
+    auto b = TargetBuilder::create();
+    REQUIRE(b.has_value());
+    auto frame = b->frame_id(nullptr);
+    REQUIRE_FALSE(frame.has_value());
+    CHECK(frame.error().code == EINVAL);
+    auto label = b->label(nullptr);
+    REQUIRE_FALSE(label.has_value());
+    CHECK(label.error().code == EINVAL);
+}
+
+TEST_CASE("TargetView is move-only", "[target]") {
+    STATIC_REQUIRE_FALSE(std::is_copy_constructible_v<TargetView>);
+    STATIC_REQUIRE(std::is_move_constructible_v<TargetView>);
+    STATIC_REQUIRE_FALSE(std::is_copy_constructible_v<TargetBuilder>);
+    STATIC_REQUIRE(std::is_move_constructible_v<TargetBuilder>);
+    STATIC_REQUIRE(std::is_copy_constructible_v<ef::BorrowedTargetView>);
+}
+
+TEST_CASE("BorrowedTargetView reads the target of a PlannerStatus", "[target]") {
+    auto bytes = load_fixture("testdata/cdr/edgefirst_msgs/PlannerStatus.cdr");
+    auto status = PlannerStatusView::from_cdr({bytes.data(), bytes.size()});
+    REQUIRE(status.has_value());
+    const ef::BorrowedTargetView held = status->target();
+    check_followed(held);
+
+    auto empty = load_fixture("testdata/cdr/edgefirst_msgs/PlannerStatus_empty.cdr");
+    auto idle = PlannerStatusView::from_cdr({empty.data(), empty.size()});
+    REQUIRE(idle.has_value());
+    check_no_target(idle->target());
 }
 
 // ============================================================================

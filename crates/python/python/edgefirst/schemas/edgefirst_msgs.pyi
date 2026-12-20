@@ -34,6 +34,7 @@ __all__ = [
     "RadarInfo",
     "Reason",
     "SurfaceGrid",
+    "Target",
     "Tensor",
     "TensorPlane",
     "TensorStamped",
@@ -608,6 +609,7 @@ class Reason:
     CODE_GOAL_BLOCKED: ClassVar[int]
     CODE_GOAL_FRAME_UNKNOWN: ClassVar[int]
     CODE_GOAL_BEYOND_GRID: ClassVar[int]
+    CODE_AT_STANDOFF: ClassVar[int]
     CODE_PATH_BLOCKED: ClassVar[int]
     CODE_NO_OPENING: ClassVar[int]
     CODE_START_BLOCKED: ClassVar[int]
@@ -625,12 +627,19 @@ class Reason:
     CODE_FRAME_CHANGED: ClassVar[int]
     CODE_OFF_PATH: ClassVar[int]
     CODE_EXTENDED: ClassVar[int]
+    CODE_TARGET_SET: ClassVar[int]
+    CODE_TARGET_MOVED: ClassVar[int]
     CODE_WILL_ENTER: ClassVar[int]
     CODE_IN_CORRIDOR: ClassVar[int]
     CODE_WILL_CLEAR: ClassVar[int]
     CODE_HELD: ClassVar[int]
     CODE_SURFACE_COST: ClassVar[int]
     CODE_YIELD: ClassVar[int]
+    CODE_TARGET_HIDDEN: ClassVar[int]
+    CODE_TARGET_LOST: ClassVar[int]
+    CODE_TARGET_SILENT: ClassVar[int]
+    CODE_UNSEEN_AHEAD: ClassVar[int]
+    CODE_KEEPING_VIEW: ClassVar[int]
     CODE_OBSTACLE_AHEAD: ClassVar[int]
     CODE_TURN_BLOCKED: ClassVar[int]
     CODE_DYNAMIC_MARGIN: ClassVar[int]
@@ -645,6 +654,8 @@ class Reason:
     CODE_NOT_IN_AUTO: ClassVar[int]
     CODE_SPEED_CAPPED: ClassVar[int]
     CODE_YIELDING: ClassVar[int]
+    CODE_TURN_LIMITED: ClassVar[int]
+    CODE_HOLDING: ClassVar[int]
     CODE_MAP_STARTED: ClassVar[int]
     CODE_POSES_STARTED: ClassVar[int]
     CODE_POSES_LOST: ClassVar[int]
@@ -657,6 +668,7 @@ class Reason:
     SUBJECT_HIDDEN: ClassVar[int]
     SUBJECT_GRID_EDGE: ClassVar[int]
     SUBJECT_SENSOR: ClassVar[int]
+    SUBJECT_TARGET: ClassVar[int]
     MOTION_UNKNOWN: ClassVar[int]
     MOTION_STATIONARY: ClassVar[int]
     MOTION_TOWARDS: ClassVar[int]
@@ -725,6 +737,101 @@ class Reason:
     def to_bytes(self) -> bytes: ...
     @classmethod
     def from_cdr(cls, buf: BufferLike) -> Reason: ...
+
+
+class Target:
+    """``edgefirst_msgs.Target`` — something for the robot to go to and stay
+    near, at a position a service estimates.
+
+    **Experimental:** draft schema for testing the navigation prototype;
+    fields, constants and the CDR layout are likely to change, including
+    breaking changes, until the schema is finalized.
+
+    Published on its own and carried inside :class:`PlannerStatus`.
+    ``stamp`` is the time the position is for and ``frame_id`` the frame of
+    ``position`` and ``velocity``, which are on the floor. ``state`` takes
+    the ``STATE_*`` class attributes; ``STATE_NONE`` is no target.
+    ``sources`` is a bitmask of the ``SOURCE_*`` class attributes. Unknown
+    scalars, positions, velocities and covariances are NaN; an unknown label
+    is empty; an unknown ``track_id`` is 0.
+
+    ``velocity`` is in m/s. ``position_covariance`` holds the 2 by 2
+    covariance of the position in x and y, row-major, in m². ``radius`` and
+    ``standoff`` are in metres; a ``standoff`` of 0 means go to the
+    position and NaN leaves the distance to the receiver. ``unseen`` is the
+    seconds since the target was last observed. ``track_id`` is the
+    ``ObstacleTrack.id`` of the target.
+    """
+
+    STATE_NONE: ClassVar[int]
+    STATE_OBSERVED: ClassVar[int]
+    STATE_PREDICTED: ClassVar[int]
+    STATE_LOST: ClassVar[int]
+    SOURCE_LIDAR: ClassVar[int]
+    SOURCE_CAMERA: ClassVar[int]
+    SOURCE_RADAR: ClassVar[int]
+    SOURCE_MARKER: ClassVar[int]
+    SOURCE_RADIO: ClassVar[int]
+    SOURCE_OPERATOR: ClassVar[int]
+
+    def __init__(
+        self,
+        header: Header,
+        id: int = 0,
+        state: int = 0,
+        sources: int = 0,
+        label: str = "",
+        confidence: float = ...,
+        track_id: int = 0,
+        position: Optional[Point] = None,
+        velocity: Optional[Vector3] = None,
+        position_covariance: Optional[Sequence[float]] = None,
+        radius: float = ...,
+        standoff: float = ...,
+        unseen: float = ...,
+    ) -> None:
+        """``confidence``, ``radius``, ``standoff`` and ``unseen`` default to
+        NaN; ``position`` and ``velocity`` default to NaN in every
+        component; ``position_covariance`` defaults to four NaN.
+
+        Raises ``ValueError`` when ``position_covariance`` does not have 4
+        elements.
+        """
+
+    @property
+    def stamp(self) -> Time: ...
+    @property
+    def frame_id(self) -> str: ...
+    @property
+    def id(self) -> int: ...
+    @property
+    def state(self) -> int: ...
+    @property
+    def sources(self) -> int: ...
+    @property
+    def label(self) -> str: ...
+    @property
+    def confidence(self) -> float: ...
+    @property
+    def track_id(self) -> int: ...
+    @property
+    def position(self) -> Point: ...
+    @property
+    def velocity(self) -> Vector3: ...
+    @property
+    def position_covariance(self) -> List[float]: ...
+    @property
+    def radius(self) -> float: ...
+    @property
+    def standoff(self) -> float: ...
+    @property
+    def unseen(self) -> float: ...
+    @property
+    def cdr_size(self) -> int: ...
+
+    def to_bytes(self) -> bytes: ...
+    @classmethod
+    def from_cdr(cls, buf: BufferLike) -> Target: ...
 
 
 class CostmapStatus:
@@ -852,8 +959,10 @@ class PlannerStatus:
     attributes and ``speed_limit_term`` the ``TERM_*`` class attributes.
     ``length`` and ``known_free_length`` are in metres, ``cost`` in metres
     of free floor, ``speed_limit`` in m/s and ``time_to_collision`` in
-    seconds. A reason with code ``Reason.CODE_NONE`` is no reason.
-    ``suggested_goal`` and the positions of the reasons are in ``frame_id``.
+    seconds. A reason with code ``Reason.CODE_NONE`` is no reason and a
+    ``target`` with state ``Target.STATE_NONE`` is no target.
+    ``suggested_goal``, the positions of the reasons and the position and
+    velocity of ``target`` are in ``frame_id``.
     """
 
     STATE_UNKNOWN: ClassVar[int]
@@ -864,12 +973,15 @@ class PlannerStatus:
     STATE_NO_PATH: ClassVar[int]
     STATE_GOAL_BLOCKED: ClassVar[int]
     STATE_GOAL_REFUSED: ClassVar[int]
+    STATE_AT_TARGET: ClassVar[int]
     TERM_NONE: ClassVar[int]
     TERM_STOPPING_DISTANCE: ClassVar[int]
     TERM_TIME_TO_COLLISION: ClassVar[int]
     TERM_CLEARANCE: ClassVar[int]
     TERM_CURVATURE: ClassVar[int]
     TERM_YIELD: ClassVar[int]
+    TERM_SEEN_FLOOR: ClassVar[int]
+    TERM_TARGET: ClassVar[int]
 
     def __init__(
         self,
@@ -893,12 +1005,14 @@ class PlannerStatus:
         last_change_stamp: Optional[Time] = None,
         advisories: Optional[Sequence[Reason]] = None,
         suggested_goal: Optional[Point] = None,
+        target: Optional[Target] = None,
     ) -> None:
         """``reset_stamp`` and ``last_change_stamp`` default to
         ``Time(0, 0)``; ``length``, ``cost``, ``known_free_length``,
         ``speed_limit`` and ``time_to_collision`` default to NaN; ``cause``
         and ``last_change`` default to ``Reason()``; ``advisories`` defaults
-        to empty; ``suggested_goal`` defaults to a point of NaN.
+        to empty; ``suggested_goal`` defaults to a point of NaN; ``target``
+        defaults to ``Target(Header())``.
         """
 
     @property
@@ -944,6 +1058,8 @@ class PlannerStatus:
     @property
     def suggested_goal(self) -> Point: ...
     @property
+    def target(self) -> Target: ...
+    @property
     def cdr_size(self) -> int: ...
 
     def to_bytes(self) -> bytes: ...
@@ -966,8 +1082,10 @@ class ControllerStatus:
     ``robot_mode``, ``verdict`` and ``speed_cap_term`` take the ``MODE_*``,
     ``STATE_*``, ``OWNER_*``, ``ROBOT_MODE_*``, ``VERDICT_*`` and ``TERM_*``
     class attributes. ``speed_cap`` is in m/s; ``free_distance``,
-    ``cross_track_error`` and ``goal_distance`` are in metres. A ``reason``
-    with code ``Reason.CODE_NONE`` is no reason.
+    ``cross_track_error`` and ``goal_distance`` are in metres.
+    ``target_bearing`` is the bearing in radians of the target's position
+    from the way the base faces, positive to the left. A ``reason`` with
+    code ``Reason.CODE_NONE`` is no reason.
     """
 
     MODE_UNKNOWN: ClassVar[int]
@@ -980,6 +1098,7 @@ class ControllerStatus:
     STATE_BLOCKED: ClassVar[int]
     STATE_ARRIVED: ClassVar[int]
     STATE_PAUSED: ClassVar[int]
+    STATE_HOLDING: ClassVar[int]
     OWNER_NONE: ClassVar[int]
     OWNER_NAVIGATION: ClassVar[int]
     OWNER_FOLLOW: ClassVar[int]
@@ -1001,6 +1120,8 @@ class ControllerStatus:
     TERM_CLEARANCE: ClassVar[int]
     TERM_APPROACH: ClassVar[int]
     TERM_GUARD: ClassVar[int]
+    TERM_TARGET: ClassVar[int]
+    TERM_SEEN_FLOOR: ClassVar[int]
 
     def __init__(
         self,
@@ -1020,14 +1141,15 @@ class ControllerStatus:
         free_distance: float = ...,
         cross_track_error: float = ...,
         goal_distance: float = ...,
+        target_bearing: float = ...,
         requested: Optional[Twist] = None,
         sent: Optional[Twist] = None,
         measured: Optional[Twist] = None,
         reason: Optional[Reason] = None,
     ) -> None:
         """``reset_stamp`` defaults to ``Time(0, 0)``; ``speed_cap``,
-        ``free_distance``, ``cross_track_error`` and ``goal_distance``
-        default to NaN; ``requested``, ``sent`` and ``measured`` default to
+        ``free_distance``, ``cross_track_error``, ``goal_distance`` and
+        ``target_bearing`` default to NaN; ``requested``, ``sent`` and ``measured`` default to
         NaN in every component; ``reason`` defaults to ``Reason()``.
         """
 
@@ -1065,6 +1187,8 @@ class ControllerStatus:
     def cross_track_error(self) -> float: ...
     @property
     def goal_distance(self) -> float: ...
+    @property
+    def target_bearing(self) -> float: ...
     @property
     def requested(self) -> Twist: ...
     @property

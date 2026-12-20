@@ -3,8 +3,8 @@
  * @brief C++ tests for edgefirst_msgs CostmapStatus, PlannerStatus and
  *        ControllerStatus.
  *
- * The Reason, ObstacleTrack, ObstacleTrackArray, SurfaceGrid and LidarInfo
- * wrappers are covered in test_navigation_messages.cpp.
+ * The Reason, Target, ObstacleTrack, ObstacleTrackArray, SurfaceGrid and
+ * LidarInfo wrappers are covered in test_navigation_messages.cpp.
  *
  * SPDX-License-Identifier: Apache-2.0
  * Copyright (c) 2026 Au-Zone Technologies. All Rights Reserved.
@@ -32,6 +32,7 @@ using ef::edgefirst_msgs::CostmapStatusView;
 using ef::edgefirst_msgs::PlannerStatusBuilder;
 using ef::edgefirst_msgs::PlannerStatusView;
 using ef::edgefirst_msgs::ReasonView;
+using ef::edgefirst_msgs::TargetView;
 using ef::geometry_msgs::Twist;
 
 struct ReleasedGuard {
@@ -143,6 +144,68 @@ static std::vector<edgefirst_msgs_reason_elem_t> golden_advisories() {
     a[2].value = 40.0f;
     a[2].limit = 1.0f;
     return a;
+}
+
+static edgefirst_msgs_target_elem_t no_target() {
+    edgefirst_msgs_target_elem_t e;
+    edgefirst_msgs_target_elem_init(&e);
+    return e;
+}
+
+// target of PlannerStatus.cdr.
+static edgefirst_msgs_target_elem_t followed() {
+    auto e = no_target();
+    e.stamp_sec = 1234567880;
+    e.stamp_nanosec = 500000000u;
+    e.frame_id = "test_frame";
+    e.id = 7;
+    e.state = TargetView::STATE_PREDICTED;
+    e.sources = TargetView::SOURCE_CAMERA | TargetView::SOURCE_MARKER;
+    e.label = "person";
+    e.confidence = 0.875f;
+    e.track_id = 17;
+    e.position_x = 3.5;
+    e.position_y = -0.75;
+    e.position_z = 0.0;
+    e.velocity_x = 0.5;
+    e.velocity_y = 0.125;
+    e.velocity_z = 0.0;
+    e.position_covariance[0] = 0.25f;
+    e.position_covariance[1] = 0.0625f;
+    e.position_covariance[2] = -0.0625f;
+    e.position_covariance[3] = 0.5f;
+    e.radius = 0.375f;
+    e.standoff = 1.5f;
+    e.unseen = 0.75f;
+    return e;
+}
+
+template <typename Target>
+static void check_target(const Target& t, const edgefirst_msgs_target_elem_t& want) {
+    CHECK(t.stamp().sec == want.stamp_sec);
+    CHECK(t.stamp().nanosec == want.stamp_nanosec);
+    CHECK(t.frame_id() == want.frame_id);
+    CHECK(t.id() == want.id);
+    CHECK(t.state() == want.state);
+    CHECK(t.sources() == want.sources);
+    CHECK(t.label() == want.label);
+    CHECK(same(t.confidence(), want.confidence));
+    CHECK(t.track_id() == want.track_id);
+    const auto p = t.position();
+    CHECK(same(p.x, want.position_x));
+    CHECK(same(p.y, want.position_y));
+    CHECK(same(p.z, want.position_z));
+    const auto v = t.velocity();
+    CHECK(same(v.x, want.velocity_x));
+    CHECK(same(v.y, want.velocity_y));
+    CHECK(same(v.z, want.velocity_z));
+    const auto cov = t.position_covariance();
+    for (std::size_t i = 0; i < cov.size(); ++i) {
+        CHECK(same(cov[i], want.position_covariance[i]));
+    }
+    CHECK(same(t.radius(), want.radius));
+    CHECK(same(t.standoff(), want.standoff));
+    CHECK(same(t.unseen(), want.unseen));
 }
 
 template <typename Reason>
@@ -366,12 +429,15 @@ TEST_CASE("PlannerStatusView constants match the schema", "[planner_status]") {
     STATIC_REQUIRE(PlannerStatusView::STATE_NO_PATH == 5);
     STATIC_REQUIRE(PlannerStatusView::STATE_GOAL_BLOCKED == 6);
     STATIC_REQUIRE(PlannerStatusView::STATE_GOAL_REFUSED == 7);
+    STATIC_REQUIRE(PlannerStatusView::STATE_AT_TARGET == 8);
     STATIC_REQUIRE(PlannerStatusView::TERM_NONE == 0);
     STATIC_REQUIRE(PlannerStatusView::TERM_STOPPING_DISTANCE == 1);
     STATIC_REQUIRE(PlannerStatusView::TERM_TIME_TO_COLLISION == 2);
     STATIC_REQUIRE(PlannerStatusView::TERM_CLEARANCE == 3);
     STATIC_REQUIRE(PlannerStatusView::TERM_CURVATURE == 4);
     STATIC_REQUIRE(PlannerStatusView::TERM_YIELD == 5);
+    STATIC_REQUIRE(PlannerStatusView::TERM_SEEN_FLOOR == 6);
+    STATIC_REQUIRE(PlannerStatusView::TERM_TARGET == 7);
 }
 
 TEST_CASE("PlannerStatusView decodes golden fixture", "[planner_status]") {
@@ -413,6 +479,7 @@ TEST_CASE("PlannerStatusView decodes golden fixture", "[planner_status]") {
     CHECK(goal.x == 4.5);
     CHECK(goal.y == -2.25);
     CHECK(goal.z == 0.0);
+    check_target(view->target(), followed());
     auto cdr = view->as_cdr();
     CHECK(cdr.data() == bytes.data());
     CHECK(cdr.size() == bytes.size());
@@ -438,6 +505,7 @@ TEST_CASE("PlannerStatusView decodes empty fixture", "[planner_status]") {
     CHECK(std::isnan(goal.x));
     CHECK(std::isnan(goal.y));
     CHECK(std::isnan(goal.z));
+    check_target(view->target(), no_target());
 }
 
 TEST_CASE("PlannerStatusView rejects malformed CDR", "[planner_status]") {
@@ -452,6 +520,7 @@ TEST_CASE("PlannerStatusBuilder reproduces golden bytes", "[planner_status][buil
     const auto cause = path_blocked();
     const auto last_change = rerouted();
     const auto advisories = golden_advisories();
+    const auto target = followed();
     auto b = PlannerStatusBuilder::create();
     REQUIRE(b.has_value());
     b->stamp(Time{1234567890, 123456789});
@@ -459,6 +528,7 @@ TEST_CASE("PlannerStatusBuilder reproduces golden bytes", "[planner_status][buil
     REQUIRE(b->cause(&cause).has_value());
     REQUIRE(b->last_change(&last_change).has_value());
     REQUIRE(b->advisories({advisories.data(), advisories.size()}).has_value());
+    REQUIRE(b->target(&target).has_value());
     b->reset_stamp(Time{1234567000, 500})
       .plans(345)
       .failed_checks(12)
@@ -517,6 +587,7 @@ TEST_CASE("PlannerStatusBuilder defaults", "[planner_status][builder]") {
     CHECK(std::isnan(view->cost()));
     CHECK(view->cause().code() == ReasonView::CODE_NONE);
     CHECK(view->advisories_len() == 0u);
+    CHECK(view->target().state() == TargetView::STATE_NONE);
 }
 
 TEST_CASE("PlannerStatusBuilder reasons accept null and reject a null label",
@@ -550,6 +621,42 @@ TEST_CASE("PlannerStatusBuilder reasons accept null and reject a null label",
     auto n = b->encode_into({buf.data(), buf.size()});
     REQUIRE(n.has_value());
     CHECK(buf == golden);
+}
+
+TEST_CASE("PlannerStatusBuilder target accepts null and rejects a null frame_id or label",
+          "[planner_status][builder]") {
+    auto golden = load_fixture("testdata/cdr/edgefirst_msgs/PlannerStatus_empty.cdr");
+    auto b = PlannerStatusBuilder::create();
+    REQUIRE(b.has_value());
+    std::vector<std::uint8_t> buf(golden.size() + 64);
+
+    auto bad_frame = followed();
+    bad_frame.frame_id = nullptr;
+    REQUIRE(b->target(&bad_frame).has_value());
+    auto failed = b->encode_into({buf.data(), buf.size()});
+    REQUIRE_FALSE(failed.has_value());
+    CHECK(failed.error().code == EINVAL);
+
+    auto bad_label = followed();
+    bad_label.label = nullptr;
+    REQUIRE(b->target(&bad_label).has_value());
+    auto failed_build = b->build();
+    REQUIRE_FALSE(failed_build.has_value());
+    CHECK(failed_build.error().code == EINVAL);
+
+    const auto target = followed();
+    REQUIRE(b->target(&target).has_value());
+    auto n = b->encode_into({buf.data(), buf.size()});
+    REQUIRE(n.has_value());
+    auto view = PlannerStatusView::from_cdr({buf.data(), *n});
+    REQUIRE(view.has_value());
+    check_target(view->target(), target);
+
+    REQUIRE(b->target(nullptr).has_value());
+    n = b->encode_into({buf.data(), buf.size()});
+    REQUIRE(n.has_value());
+    REQUIRE(*n == golden.size());
+    CHECK(std::memcmp(buf.data(), golden.data(), golden.size()) == 0);
 }
 
 TEST_CASE("PlannerStatusBuilder frame_id rejects null", "[planner_status][builder]") {
@@ -613,6 +720,7 @@ TEST_CASE("ControllerStatusView constants match the schema", "[controller_status
     STATIC_REQUIRE(ControllerStatusView::STATE_BLOCKED == 4);
     STATIC_REQUIRE(ControllerStatusView::STATE_ARRIVED == 5);
     STATIC_REQUIRE(ControllerStatusView::STATE_PAUSED == 6);
+    STATIC_REQUIRE(ControllerStatusView::STATE_HOLDING == 7);
     STATIC_REQUIRE(ControllerStatusView::OWNER_NONE == 0);
     STATIC_REQUIRE(ControllerStatusView::OWNER_NAVIGATION == 1);
     STATIC_REQUIRE(ControllerStatusView::OWNER_FOLLOW == 2);
@@ -634,6 +742,8 @@ TEST_CASE("ControllerStatusView constants match the schema", "[controller_status
     STATIC_REQUIRE(ControllerStatusView::TERM_CLEARANCE == 4);
     STATIC_REQUIRE(ControllerStatusView::TERM_APPROACH == 5);
     STATIC_REQUIRE(ControllerStatusView::TERM_GUARD == 6);
+    STATIC_REQUIRE(ControllerStatusView::TERM_TARGET == 7);
+    STATIC_REQUIRE(ControllerStatusView::TERM_SEEN_FLOOR == 8);
 }
 
 TEST_CASE("ControllerStatusView decodes golden fixture", "[controller_status]") {
@@ -659,6 +769,7 @@ TEST_CASE("ControllerStatusView decodes golden fixture", "[controller_status]") 
     CHECK(view->free_distance() == 1.25f);
     CHECK(view->cross_track_error() == -0.0625f);
     CHECK(view->goal_distance() == 8.5f);
+    CHECK(view->target_bearing() == -0.25f);
     check_twist(view->requested(), Twist{0.75, 0.125, 0.0, 0.0, 0.0, 0.25});
     check_twist(view->sent(), Twist{0.375, 0.0625, 0.0, 0.0, 0.0, 0.125});
     check_twist(view->measured(), Twist{0.5, -0.03125, 0.015625, -0.25, 0.5, 0.1875});
@@ -692,6 +803,7 @@ TEST_CASE("ControllerStatusView decodes empty fixture", "[controller_status]") {
     CHECK(std::isnan(view->free_distance()));
     CHECK(std::isnan(view->cross_track_error()));
     CHECK(std::isnan(view->goal_distance()));
+    CHECK(std::isnan(view->target_bearing()));
     check_twist(view->requested(), Twist{nan, nan, nan, nan, nan, nan});
     check_twist(view->sent(), Twist{nan, nan, nan, nan, nan, nan});
     check_twist(view->measured(), Twist{nan, nan, nan, nan, nan, nan});
@@ -728,6 +840,7 @@ TEST_CASE("ControllerStatusBuilder reproduces golden bytes", "[controller_status
       .free_distance(1.25f)
       .cross_track_error(-0.0625f)
       .goal_distance(8.5f)
+      .target_bearing(-0.25f)
       .requested(Twist{0.75, 0.125, 0.0, 0.0, 0.0, 0.25})
       .sent(Twist{0.375, 0.0625, 0.0, 0.0, 0.0, 0.125})
       .measured(Twist{0.5, -0.03125, 0.015625, -0.25, 0.5, 0.1875});
