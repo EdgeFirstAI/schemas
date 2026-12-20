@@ -10,10 +10,14 @@
 //! `Detect`, `Model`, `ModelInfo`, `TensorStamped`, `CameraFrame`
 //!
 //! Experimental (navigation prototype; may change incompatibly):
-//! `CostmapStatus`, `PlannerStatus`
+//! `Reason` (`ReasonView`), `CostmapStatus`, `PlannerStatus`,
+//! `ControllerStatus`, `ObstacleTrack` (`ObstacleTrackView`),
+//! `ObstacleTrackArray`, `SurfaceGrid`, `LidarInfo`
 
 use crate::builtin_interfaces::{Duration, Time};
 use crate::cdr::*;
+use crate::geometry_msgs::{Point, Pose, Quaternion, Twist, Vector3};
+use crate::nav_msgs::MapMetaData;
 use crate::std_msgs::Header;
 // `Tensor` and `TensorFields` are brought into scope by the `pub use` near
 // the bottom of this block, which also re-exports them for downstream
@@ -3340,25 +3344,1015 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Vibration<B> {
     }
 }
 
+// ── Shared helpers for the navigation types ─────────────────────────
+
+const NAN_POINT: Point = Point {
+    x: f64::NAN,
+    y: f64::NAN,
+    z: f64::NAN,
+};
+
+const NAN_VECTOR3: Vector3 = Vector3 {
+    x: f64::NAN,
+    y: f64::NAN,
+    z: f64::NAN,
+};
+
+const NAN_TWIST: Twist = Twist {
+    linear: NAN_VECTOR3,
+    angular: NAN_VECTOR3,
+};
+
+const ZERO_TIME: Time = Time { sec: 0, nanosec: 0 };
+
+/// Read three consecutive `f64` values starting at `pos`.
+#[inline]
+fn rd_xyz(b: &[u8], pos: usize) -> (f64, f64, f64) {
+    (rd_f64(b, pos), rd_f64(b, pos + 8), rd_f64(b, pos + 16))
+}
+
+/// Write three consecutive `f64` values starting at `pos`.
+#[inline]
+fn wr_xyz(b: &mut [u8], pos: usize, x: f64, y: f64, z: f64) -> Result<(), CdrError> {
+    wr_f64(b, pos, x)?;
+    wr_f64(b, pos + 8, y)?;
+    wr_f64(b, pos + 16, z)
+}
+
+/// Read a `Twist` (six consecutive `f64` values) starting at `pos`.
+#[inline]
+fn rd_twist(b: &[u8], pos: usize) -> Twist {
+    let (lx, ly, lz) = rd_xyz(b, pos);
+    let (ax, ay, az) = rd_xyz(b, pos + 24);
+    Twist {
+        linear: Vector3 {
+            x: lx,
+            y: ly,
+            z: lz,
+        },
+        angular: Vector3 {
+            x: ax,
+            y: ay,
+            z: az,
+        },
+    }
+}
+
+/// Write a `Twist` (six consecutive `f64` values) starting at `pos`.
+#[inline]
+fn wr_twist(b: &mut [u8], pos: usize, t: Twist) -> Result<(), CdrError> {
+    wr_xyz(b, pos, t.linear.x, t.linear.y, t.linear.z)?;
+    wr_xyz(b, pos + 24, t.angular.x, t.angular.y, t.angular.z)
+}
+
+/// Write a `Time` (i32 + u32) at `pos`.
+#[inline]
+fn wr_time(b: &mut [u8], pos: usize, t: Time) -> Result<(), CdrError> {
+    wr_i32(b, pos, t.sec)?;
+    wr_u32(b, pos + 4, t.nanosec)
+}
+
+/// Read four consecutive `f32` values starting at `pos`.
+#[inline]
+fn rd_f32x4(b: &[u8], pos: usize) -> [f32; 4] {
+    [
+        rd_f32(b, pos),
+        rd_f32(b, pos + 4),
+        rd_f32(b, pos + 8),
+        rd_f32(b, pos + 12),
+    ]
+}
+
+/// Write four consecutive `f32` values starting at `pos`.
+#[inline]
+fn wr_f32x4(b: &mut [u8], pos: usize, v: [f32; 4]) -> Result<(), CdrError> {
+    for (i, x) in v.into_iter().enumerate() {
+        wr_f32(b, pos + i * 4, x)?;
+    }
+    Ok(())
+}
+
+// ── PointSeq<'a> ────────────────────────────────────────────────────
+
+/// A sequence of `geometry_msgs/Point` values.
+///
+/// Holds either a caller-owned slice or the elements of a CDR sequence read
+/// in place. Decoded messages return the in-place form; builders accept
+/// either. Convert a slice with `PointSeq::from(&points[..])`.
+#[derive(Copy, Clone, Debug)]
+pub struct PointSeq<'a>(PointSeqRepr<'a>);
+
+#[derive(Copy, Clone, Debug)]
+enum PointSeqRepr<'a> {
+    Points(&'a [Point]),
+    /// Little-endian `f64` triples, 24 bytes per point.
+    Cdr(&'a [u8]),
+}
+
+impl<'a> PointSeq<'a> {
+    /// An empty sequence.
+    pub const EMPTY: PointSeq<'static> = PointSeq(PointSeqRepr::Points(&[]));
+
+    /// Wrap a caller-owned slice of points.
+    #[inline]
+    pub const fn new(points: &'a [Point]) -> Self {
+        PointSeq(PointSeqRepr::Points(points))
+    }
+
+    /// Number of points.
+    #[inline]
+    pub fn len(&self) -> usize {
+        match self.0 {
+            PointSeqRepr::Points(p) => p.len(),
+            PointSeqRepr::Cdr(b) => b.len() / Point::CDR_SIZE,
+        }
+    }
+
+    /// Returns true if the sequence holds no points.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The point at `index`, or `None` when `index` is out of range.
+    #[inline]
+    pub fn get(&self, index: usize) -> Option<Point> {
+        match self.0 {
+            PointSeqRepr::Points(p) => p.get(index).copied(),
+            PointSeqRepr::Cdr(b) => (index < b.len() / Point::CDR_SIZE).then(|| {
+                let (x, y, z) = rd_xyz(b, index * Point::CDR_SIZE);
+                Point { x, y, z }
+            }),
+        }
+    }
+
+    /// Iterate over the points without allocating.
+    #[inline]
+    pub fn iter(&self) -> PointSeqIter<'a> {
+        PointSeqIter {
+            seq: *self,
+            next: 0,
+        }
+    }
+
+    /// Collect the points into a `Vec`.
+    pub fn to_vec(&self) -> Vec<Point> {
+        self.iter().collect()
+    }
+}
+
+impl Default for PointSeq<'_> {
+    fn default() -> Self {
+        PointSeq::EMPTY
+    }
+}
+
+impl<'a> From<&'a [Point]> for PointSeq<'a> {
+    fn from(points: &'a [Point]) -> Self {
+        PointSeq::new(points)
+    }
+}
+
+impl<'a, const N: usize> From<&'a [Point; N]> for PointSeq<'a> {
+    fn from(points: &'a [Point; N]) -> Self {
+        PointSeq::new(points)
+    }
+}
+
+impl<'a> From<&'a Vec<Point>> for PointSeq<'a> {
+    fn from(points: &'a Vec<Point>) -> Self {
+        PointSeq::new(points)
+    }
+}
+
+impl<'a> IntoIterator for PointSeq<'a> {
+    type Item = Point;
+    type IntoIter = PointSeqIter<'a>;
+
+    fn into_iter(self) -> PointSeqIter<'a> {
+        self.iter()
+    }
+}
+
+impl<'a> IntoIterator for &PointSeq<'a> {
+    type Item = Point;
+    type IntoIter = PointSeqIter<'a>;
+
+    fn into_iter(self) -> PointSeqIter<'a> {
+        self.iter()
+    }
+}
+
+/// Allocation-free iterator over a [`PointSeq`].
+#[derive(Clone, Debug)]
+pub struct PointSeqIter<'a> {
+    seq: PointSeq<'a>,
+    next: usize,
+}
+
+impl Iterator for PointSeqIter<'_> {
+    type Item = Point;
+
+    fn next(&mut self) -> Option<Point> {
+        let p = self.seq.get(self.next)?;
+        self.next += 1;
+        Some(p)
+    }
+
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        let n = self.seq.len() - self.next;
+        (n, Some(n))
+    }
+}
+
+impl ExactSizeIterator for PointSeqIter<'_> {}
+
+/// Read a `Point[]` sequence (u32 count, then 24-byte elements) as a
+/// [`PointSeq`] over the buffer.
+fn scan_point_seq<'a>(c: &mut CdrCursor<'a>) -> Result<PointSeq<'a>, CdrError> {
+    let raw = c.read_u32()?;
+    let count = c.check_seq_count(raw, Point::CDR_SIZE)?;
+    if count > 0 {
+        c.align(8);
+    }
+    Ok(PointSeq(PointSeqRepr::Cdr(
+        c.read_raw(count * Point::CDR_SIZE)?,
+    )))
+}
+
+fn write_point_seq(w: &mut CdrWriter<'_>, points: &PointSeq<'_>) {
+    w.write_u32(points.len() as u32);
+    for p in points {
+        p.write_cdr(w);
+    }
+}
+
+fn size_point_seq(s: &mut CdrSizer, count: usize) {
+    s.size_u32();
+    s.size_seq_8(count * 3);
+}
+
+/// Read a `float32[]` sequence (u32 count, then elements) as a slice over
+/// the buffer.
+fn scan_f32_seq<'a>(c: &mut CdrCursor<'a>) -> Result<&'a [f32], CdrError> {
+    let raw = c.read_u32()?;
+    let count = c.check_seq_count(raw, 4)?;
+    Ok(rd_slice_f32(c.read_raw(count * 4)?, 0, count))
+}
+
+fn write_f32_seq(w: &mut CdrWriter<'_>, values: &[f32]) {
+    w.write_u32(values.len() as u32);
+    w.write_slice_f32(values);
+}
+
+fn size_f32_seq(s: &mut CdrSizer, count: usize) {
+    s.size_u32();
+    s.size_seq_4(count);
+}
+
+/// Read a `string[]` sequence, checking every element.
+fn scan_string_seq(c: &mut CdrCursor<'_>) -> Result<(), CdrError> {
+    let raw = c.read_u32()?;
+    let count = c.check_seq_count(raw, 5)?;
+    for _ in 0..count {
+        c.read_string()?;
+    }
+    Ok(())
+}
+
+/// Collect a validated `string[]` sequence whose count is at `pos`.
+fn rd_string_seq(b: &[u8], pos: usize) -> Vec<&str> {
+    let mut c = CdrCursor::resume(b, pos);
+    let count = c
+        .read_u32()
+        .expect("string sequence validated during from_cdr") as usize;
+    (0..count)
+        .map(|_| {
+            c.read_string()
+                .expect("string sequence validated during from_cdr")
+        })
+        .collect()
+}
+
+fn write_string_seq(w: &mut CdrWriter<'_>, values: &[&str]) {
+    w.write_u32(values.len() as u32);
+    for v in values {
+        w.write_string(v);
+    }
+}
+
+fn size_string_seq(s: &mut CdrSizer, values: &[&str]) {
+    s.size_u32();
+    for v in values {
+        s.size_string(v);
+    }
+}
+
+// ── Reason<B> — edgefirst_msgs/msg/Reason ───────────────────────────
+//
+// CDR layout, standalone:
+//
+//   code      CDR_HEADER_SIZE + 0  (u16)
+//   subject   CDR_HEADER_SIZE + 2  (u8)
+//   motion    CDR_HEADER_SIZE + 3  (u8)
+//   side      CDR_HEADER_SIZE + 4  (u8)
+//   label     CDR_HEADER_SIZE + 8  (string)
+//   → pad to 4 → offsets[0]:
+//   track_id  offsets[0]           (u32)
+//   → pad to 8 → offsets[1]:
+//   position  offsets[1] + 0       (Point, 24 B)
+//   distance  offsets[1] + 24      (f32)
+//   along     offsets[1] + 28      (f32)
+//   time_in   offsets[1] + 32      (f32)
+//   time_out  offsets[1] + 36      (f32)
+//   eta       offsets[1] + 40      (f32)
+//   value     offsets[1] + 44      (f32)
+//   limit     offsets[1] + 48      (f32)
+//
+// Nested in another message the same fields follow one another from the
+// position the parent gives, with the same padding rules. A Reason ends on
+// a 4-byte boundary.
+
+/// Constants for [`Reason`] fields.
+///
+/// **Experimental:** values may change until the schema is finalized. The
+/// number of a `CODE_*` value never changes.
+pub mod reason {
+    /// No reason; every other field is unset.
+    pub const CODE_NONE: u16 = 0;
+
+    /// Planner: the goal is not a position on the floor; refused.
+    pub const CODE_GOAL_NOT_FINITE: u16 = 1;
+    /// Planner, fixed mount: the goal is outside the grid; refused.
+    pub const CODE_GOAL_OUTSIDE_GRID: u16 = 2;
+    /// Planner, fixed mount: the goal is outside the floor the sensors see;
+    /// refused.
+    pub const CODE_GOAL_OUTSIDE_VIEW: u16 = 3;
+    /// Planner: the footprint does not fit at the goal. `value` is the
+    /// distance in metres to the suggested goal.
+    pub const CODE_GOAL_BLOCKED: u16 = 4;
+    /// Planner: the last goal sent was in a frame the planner cannot place.
+    pub const CODE_GOAL_FRAME_UNKNOWN: u16 = 5;
+    /// Planner, moving base: the goal is off the grid. `value` is the
+    /// distance in metres from the path's end to the goal.
+    pub const CODE_GOAL_BEYOND_GRID: u16 = 6;
+
+    /// Planner: the kept path failed its check; the subject is what blocks
+    /// it.
+    pub const CODE_PATH_BLOCKED: u16 = 20;
+    /// Planner: no way as wide as the footprint reaches the goal. `value` is
+    /// the widest gap and `limit` the width needed, in metres.
+    pub const CODE_NO_OPENING: u16 = 21;
+    /// Planner: the footprint is not clear at the start.
+    pub const CODE_START_BLOCKED: u16 = 22;
+    /// Planner: the costmap reports its view obstructed.
+    pub const CODE_VIEW_OBSTRUCTED: u16 = 23;
+    /// Planner: the path stops short of the goal at floor not seen. `value`
+    /// is the distance short in metres.
+    pub const CODE_UNSEEN_FLOOR: u16 = 24;
+    /// Planner: no grid, or the last is past its deadline. `value` is its
+    /// age in seconds.
+    pub const CODE_NO_GRID: u16 = 25;
+    /// Planner: the grid cannot be planned on. `value` is its cells and
+    /// `limit` the cells allowed.
+    pub const CODE_GRID_REFUSED: u16 = 26;
+    /// Planner: a tracked obstacle is predicted in the corridor when the
+    /// base reaches it. `value` is the overlap and `limit` the margin, in
+    /// seconds.
+    pub const CODE_COLLISION_PREDICTED: u16 = 27;
+
+    /// Planner: the goal was set or moved.
+    pub const CODE_NEW_GOAL: u16 = 40;
+    /// Planner: another way was adopted; the subject is what it goes round.
+    /// `value` is the extra distance in metres.
+    pub const CODE_REROUTED: u16 = 41;
+    /// Planner: a cheaper path replaced the kept one. `value` is the cost
+    /// saved and `limit` the hold margin, in percent.
+    pub const CODE_SHORTER_FOUND: u16 = 42;
+    /// Planner: a path exists where none did.
+    pub const CODE_OPENED: u16 = 43;
+    /// Planner: the path was cut back to the part still clear. `value` is
+    /// the distance removed in metres.
+    pub const CODE_CUT_BACK: u16 = 44;
+    /// Planner: the goal was cleared.
+    pub const CODE_GOAL_CLEARED: u16 = 45;
+    /// Planner: the grid's frame changed or its map began again, and the
+    /// goal was placed afresh.
+    pub const CODE_FRAME_CHANGED: u16 = 46;
+    /// Planner: the base left the path and a path was planned from where it
+    /// is. `value` is the distance and `limit` the hold distance, in metres.
+    pub const CODE_OFF_PATH: u16 = 47;
+    /// Planner: with no goal, the path was renewed as the base neared its
+    /// end.
+    pub const CODE_EXTENDED: u16 = 48;
+
+    /// Planner: a tracked obstacle is predicted to reach the corridor.
+    pub const CODE_WILL_ENTER: u16 = 60;
+    /// Planner: a tracked obstacle is in the corridor now.
+    pub const CODE_IN_CORRIDOR: u16 = 61;
+    /// Planner: a tracked obstacle will have left before the base arrives.
+    /// `value` is the time to spare and `limit` the margin, in seconds.
+    pub const CODE_WILL_CLEAR: u16 = 62;
+    /// Planner: a different path was found and not taken. `value` is the
+    /// cost saved and `limit` the hold margin, in percent.
+    pub const CODE_HELD: u16 = 63;
+    /// Planner: the path avoids or pays for a class of surface. `value` is
+    /// its cost and `limit` the cost of free floor.
+    pub const CODE_SURFACE_COST: u16 = 64;
+    /// Planner: arriving later lets a tracked obstacle pass, so the path is
+    /// kept. `value` is the delay needed and `limit` the yield limit, in
+    /// seconds.
+    pub const CODE_YIELD: u16 = 65;
+
+    /// Controller: the swept footprint reaches an obstacle. `value` is the
+    /// free distance and `limit` the stopping distance, in metres.
+    pub const CODE_OBSTACLE_AHEAD: u16 = 80;
+    /// Controller: a turn on the spot would swing the footprint into an
+    /// obstacle.
+    pub const CODE_TURN_BLOCKED: u16 = 81;
+    /// Controller: the sweep comes within the margin of a track's predicted
+    /// position.
+    pub const CODE_DYNAMIC_MARGIN: u16 = 82;
+    /// Controller: the command moves into floor the sensors cannot see.
+    pub const CODE_UNSEEN_DIRECTION: u16 = 83;
+    /// Controller: obstacle data missing or past its deadline. `value` is
+    /// its age in seconds.
+    pub const CODE_DATA_STALE: u16 = 84;
+    /// Controller: no pose to drive by.
+    pub const CODE_NO_POSE: u16 = 85;
+    /// Controller: a source sent a command that is not finite.
+    pub const CODE_BAD_COMMAND: u16 = 86;
+    /// Controller: an operator's stop is held.
+    pub const CODE_OPERATOR_STOP: u16 = 87;
+    /// Controller: stopped short of where a tracked obstacle crosses the
+    /// path.
+    pub const CODE_WAITING: u16 = 88;
+    /// Controller: too little progress towards the goal in the progress
+    /// window.
+    pub const CODE_NO_PROGRESS: u16 = 89;
+    /// Controller: at the goal.
+    pub const CODE_ARRIVED: u16 = 90;
+    /// Controller: the motion controller is not in its automatic mode.
+    pub const CODE_NOT_IN_AUTO: u16 = 91;
+    /// Controller: the follower is below its top speed. `value` is the cap
+    /// in m/s.
+    pub const CODE_SPEED_CAPPED: u16 = 92;
+    /// Controller: slowing so a tracked obstacle has left the path first.
+    /// `value` is the delay and `limit` the yield limit, in seconds.
+    pub const CODE_YIELDING: u16 = 93;
+
+    /// Costmap: the service started or was reset.
+    pub const CODE_MAP_STARTED: u16 = 100;
+    /// Costmap: poses arrived and the map began in their fixed frame.
+    pub const CODE_POSES_STARTED: u16 = 101;
+    /// Costmap: scans arrived with no pose. `value` is the time without a
+    /// pose and `limit` the limit, in seconds.
+    pub const CODE_POSES_LOST: u16 = 102;
+    /// Costmap: the source of poses began again with another origin in the
+    /// same frame.
+    pub const CODE_POSES_RESTARTED: u16 = 103;
+
+    pub const SUBJECT_NONE: u8 = 0;
+    /// An object standing on the floor.
+    pub const SUBJECT_OBSTACLE: u8 = 1;
+    /// A class of floor surface.
+    pub const SUBJECT_SURFACE: u8 = 2;
+    /// Floor missing: a drop or a hole.
+    pub const SUBJECT_VOID: u8 = 3;
+    /// Floor never observed.
+    pub const SUBJECT_UNSEEN: u8 = 4;
+    /// Floor hidden behind an obstacle.
+    pub const SUBJECT_HIDDEN: u8 = 5;
+    /// The edge of the grid.
+    pub const SUBJECT_GRID_EDGE: u8 = 6;
+    /// An input: missing, late or obstructed.
+    pub const SUBJECT_SENSOR: u8 = 7;
+
+    pub const MOTION_UNKNOWN: u8 = 0;
+    pub const MOTION_STATIONARY: u8 = 1;
+    /// Closing on the path.
+    pub const MOTION_TOWARDS: u8 = 2;
+    pub const MOTION_AWAY: u8 = 3;
+    /// Will enter the path and leave it.
+    pub const MOTION_CROSSING: u8 = 4;
+    /// Moving the way the path leads.
+    pub const MOTION_ALONG: u8 = 5;
+    /// Moving against the way the path leads.
+    pub const MOTION_AGAINST: u8 = 6;
+
+    pub const SIDE_UNKNOWN: u8 = 0;
+    pub const SIDE_LEFT: u8 = 1;
+    pub const SIDE_RIGHT: u8 = 2;
+    /// On the path.
+    pub const SIDE_AHEAD: u8 = 3;
+}
+
+/// Smallest encoded size of a Reason, used to bound sequence counts.
+const REASON_MIN_LEN: usize = 68;
+
+/// Bytes from the start of `position` to the end of a Reason.
+const REASON_TAIL_LEN: usize = 52;
+
+/// `edgefirst_msgs/msg/Reason`: why a navigation service is in a state or
+/// changed its output.
+///
+/// **Experimental:** a draft schema for testing the navigation prototype.
+/// Fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// A `code()` of [`reason::CODE_NONE`] is no reason. Unset text is `""`,
+/// unset scalars are NaN, unset enums and `track_id()` are 0. `position()`
+/// is in the frame of the header of the message that carries the reason.
+pub struct Reason<B> {
+    buf: B,
+    offsets: [usize; 2],
+}
+
+impl<B> Reason<B> {
+    /// Convert the buffer type without re-parsing the offset table.
+    #[inline]
+    pub fn map_buffer<C>(self, f: impl FnOnce(B) -> C) -> Reason<C> {
+        Reason {
+            buf: f(self.buf),
+            offsets: self.offsets,
+        }
+    }
+}
+
+/// Zero-copy view of a Reason nested in another message.
+///
+/// Also the input the builders of those messages take. `Default` is the
+/// unset reason: [`reason::CODE_NONE`], empty label, zero enums and
+/// `track_id`, NaN position and scalars.
+#[derive(Copy, Clone, Debug)]
+pub struct ReasonView<'a> {
+    /// One of the [`reason`] `CODE_*` values.
+    pub code: u16,
+    /// One of the [`reason`] `SUBJECT_*` values.
+    pub subject: u8,
+    /// One of the [`reason`] `MOTION_*` values.
+    pub motion: u8,
+    /// One of the [`reason`] `SIDE_*` values.
+    pub side: u8,
+    /// Label of the subject's class.
+    pub label: &'a str,
+    /// `ObstacleTrack` id of the subject; 0 when unset.
+    pub track_id: u32,
+    /// Position of the subject.
+    pub position: Point,
+    /// Distance in metres from the base to the subject along the floor.
+    pub distance: f32,
+    /// Distance in metres along the published path from its start.
+    pub along: f32,
+    /// Seconds until the subject reaches the path's corridor.
+    pub time_in: f32,
+    /// Seconds until the subject has left the path's corridor.
+    pub time_out: f32,
+    /// Seconds until the base reaches the point `along` the path.
+    pub eta: f32,
+    /// Magnitude of the code, in the unit the code names.
+    pub value: f32,
+    /// Threshold `value` was compared with.
+    pub limit: f32,
+}
+
+impl Default for ReasonView<'_> {
+    fn default() -> Self {
+        ReasonView {
+            code: reason::CODE_NONE,
+            subject: reason::SUBJECT_NONE,
+            motion: reason::MOTION_UNKNOWN,
+            side: reason::SIDE_UNKNOWN,
+            label: "",
+            track_id: 0,
+            position: NAN_POINT,
+            distance: f32::NAN,
+            along: f32::NAN,
+            time_in: f32::NAN,
+            time_out: f32::NAN,
+            eta: f32::NAN,
+            value: f32::NAN,
+            limit: f32::NAN,
+        }
+    }
+}
+
+pub(crate) fn scan_reason_element<'a>(c: &mut CdrCursor<'a>) -> Result<ReasonView<'a>, CdrError> {
+    let code = c.read_u16()?;
+    let subject = c.read_u8()?;
+    let motion = c.read_u8()?;
+    let side = c.read_u8()?;
+    let label = c.read_string()?;
+    let track_id = c.read_u32()?;
+    let position = Point::read_cdr(c)?;
+    let distance = c.read_f32()?;
+    let along = c.read_f32()?;
+    let time_in = c.read_f32()?;
+    let time_out = c.read_f32()?;
+    let eta = c.read_f32()?;
+    let value = c.read_f32()?;
+    let limit = c.read_f32()?;
+    Ok(ReasonView {
+        code,
+        subject,
+        motion,
+        side,
+        label,
+        track_id,
+        position,
+        distance,
+        along,
+        time_in,
+        time_out,
+        eta,
+        value,
+        limit,
+    })
+}
+
+pub(crate) fn write_reason_element(w: &mut CdrWriter<'_>, r: &ReasonView<'_>) {
+    w.write_u16(r.code);
+    w.write_u8(r.subject);
+    w.write_u8(r.motion);
+    w.write_u8(r.side);
+    w.write_string(r.label);
+    w.write_u32(r.track_id);
+    r.position.write_cdr(w);
+    w.write_f32(r.distance);
+    w.write_f32(r.along);
+    w.write_f32(r.time_in);
+    w.write_f32(r.time_out);
+    w.write_f32(r.eta);
+    w.write_f32(r.value);
+    w.write_f32(r.limit);
+}
+
+pub(crate) fn size_reason_element(s: &mut CdrSizer, label: &str) {
+    s.size_u16();
+    s.size_u8();
+    s.size_u8();
+    s.size_u8();
+    s.size_string(label);
+    s.size_u32();
+    Point::size_cdr(s);
+    s.size_raw(REASON_TAIL_LEN - Point::CDR_SIZE);
+}
+
+/// Read a validated Reason that starts at `pos`.
+fn rd_reason(b: &[u8], pos: usize) -> ReasonView<'_> {
+    scan_reason_element(&mut CdrCursor::resume(b, pos)).expect("reason validated during from_cdr")
+}
+
+impl<'a> Reason<&'a [u8]> {
+    /// Parse a standalone Reason CDR buffer into a view that borrows `buf`.
+    ///
+    /// # Errors
+    /// Returns a [`CdrError`] if the buffer is truncated or malformed.
+    pub fn from_cdr_as_view(buf: &'a [u8]) -> Result<ReasonView<'a>, CdrError> {
+        let mut c = CdrCursor::new(buf)?;
+        scan_reason_element(&mut c)
+    }
+}
+
+impl<B: AsRef<[u8]>> Reason<B> {
+    /// Wraps a CDR buffer, validating that every field is present.
+    ///
+    /// # Errors
+    /// Returns a [`CdrError`] if the buffer is truncated or malformed.
+    pub fn from_cdr(buf: B) -> Result<Self, CdrError> {
+        let mut c = CdrCursor::new(buf.as_ref())?;
+        c.read_u16()?;
+        c.read_u8()?;
+        c.read_u8()?;
+        c.read_u8()?;
+        let _ = c.read_string()?;
+        c.align(4);
+        let o0 = c.offset();
+        c.read_u32()?;
+        c.align(8);
+        let o1 = c.offset();
+        c.skip(REASON_TAIL_LEN)?;
+        Ok(Reason {
+            offsets: [o0, o1],
+            buf,
+        })
+    }
+
+    /// One of the [`reason`] `CODE_*` values.
+    #[inline]
+    pub fn code(&self) -> u16 {
+        rd_u16(self.buf.as_ref(), CDR_HEADER_SIZE)
+    }
+    /// One of the [`reason`] `SUBJECT_*` values.
+    #[inline]
+    pub fn subject(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), CDR_HEADER_SIZE + 2)
+    }
+    /// One of the [`reason`] `MOTION_*` values.
+    #[inline]
+    pub fn motion(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), CDR_HEADER_SIZE + 3)
+    }
+    /// One of the [`reason`] `SIDE_*` values.
+    #[inline]
+    pub fn side(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), CDR_HEADER_SIZE + 4)
+    }
+    /// Label of the subject's class; `""` when unset.
+    pub fn label(&self) -> &str {
+        rd_string(self.buf.as_ref(), CDR_HEADER_SIZE + 8).0
+    }
+    /// `ObstacleTrack` id of the subject; 0 when unset.
+    pub fn track_id(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0])
+    }
+    /// Position of the subject; NaN when unset.
+    pub fn position(&self) -> Point {
+        let (x, y, z) = rd_xyz(self.buf.as_ref(), self.offsets[1]);
+        Point { x, y, z }
+    }
+    /// Distance in metres from the base to the subject; NaN when unset.
+    pub fn distance(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 24)
+    }
+    /// Distance in metres along the published path; NaN when unset.
+    pub fn along(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 28)
+    }
+    /// Seconds until the subject reaches the corridor; NaN when unset.
+    pub fn time_in(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 32)
+    }
+    /// Seconds until the subject has left the corridor; NaN when unset.
+    pub fn time_out(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 36)
+    }
+    /// Seconds until the base reaches the point `along` the path; NaN when
+    /// unset.
+    pub fn eta(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 40)
+    }
+    /// Magnitude of the code, in the unit the code names; NaN when unset.
+    pub fn value(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 44)
+    }
+    /// Threshold `value()` was compared with; NaN when unset.
+    pub fn limit(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 48)
+    }
+
+    /// Every field as a [`ReasonView`] borrowing this message.
+    pub fn as_view(&self) -> ReasonView<'_> {
+        rd_reason(self.buf.as_ref(), CDR_HEADER_SIZE)
+    }
+
+    #[inline]
+    pub fn as_cdr(&self) -> &[u8] {
+        self.buf.as_ref()
+    }
+    pub fn to_cdr(&self) -> Vec<u8> {
+        self.buf.as_ref().to_vec()
+    }
+}
+
+impl Reason<Vec<u8>> {
+    pub fn into_cdr(self) -> Vec<u8> {
+        self.buf
+    }
+
+    /// Start a new [`ReasonBuilder`]. Every field defaults to its unset
+    /// value, as [`ReasonView::default`].
+    pub fn builder<'a>() -> ReasonBuilder<'a> {
+        ReasonBuilder::new()
+    }
+}
+
+// ── ReasonBuilder<'a> ───────────────────────────────────────────────
+
+/// Builder for `Reason<Vec<u8>>` with buffer-reuse finalizers.
+pub struct ReasonBuilder<'a> {
+    code: u16,
+    subject: u8,
+    motion: u8,
+    side: u8,
+    label: std::borrow::Cow<'a, str>,
+    track_id: u32,
+    position: Point,
+    distance: f32,
+    along: f32,
+    time_in: f32,
+    time_out: f32,
+    eta: f32,
+    value: f32,
+    limit: f32,
+}
+
+impl<'a> Default for ReasonBuilder<'a> {
+    fn default() -> Self {
+        Self {
+            code: reason::CODE_NONE,
+            subject: reason::SUBJECT_NONE,
+            motion: reason::MOTION_UNKNOWN,
+            side: reason::SIDE_UNKNOWN,
+            label: std::borrow::Cow::Borrowed(""),
+            track_id: 0,
+            position: NAN_POINT,
+            distance: f32::NAN,
+            along: f32::NAN,
+            time_in: f32::NAN,
+            time_out: f32::NAN,
+            eta: f32::NAN,
+            value: f32::NAN,
+            limit: f32::NAN,
+        }
+    }
+}
+
+impl<'a> ReasonBuilder<'a> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn code(&mut self, v: u16) -> &mut Self {
+        self.code = v;
+        self
+    }
+    pub fn subject(&mut self, v: u8) -> &mut Self {
+        self.subject = v;
+        self
+    }
+    pub fn motion(&mut self, v: u8) -> &mut Self {
+        self.motion = v;
+        self
+    }
+    pub fn side(&mut self, v: u8) -> &mut Self {
+        self.side = v;
+        self
+    }
+    pub fn label(&mut self, s: impl Into<std::borrow::Cow<'a, str>>) -> &mut Self {
+        self.label = s.into();
+        self
+    }
+    pub fn track_id(&mut self, v: u32) -> &mut Self {
+        self.track_id = v;
+        self
+    }
+    pub fn position(&mut self, p: Point) -> &mut Self {
+        self.position = p;
+        self
+    }
+    pub fn distance(&mut self, v: f32) -> &mut Self {
+        self.distance = v;
+        self
+    }
+    pub fn along(&mut self, v: f32) -> &mut Self {
+        self.along = v;
+        self
+    }
+    pub fn time_in(&mut self, v: f32) -> &mut Self {
+        self.time_in = v;
+        self
+    }
+    pub fn time_out(&mut self, v: f32) -> &mut Self {
+        self.time_out = v;
+        self
+    }
+    pub fn eta(&mut self, v: f32) -> &mut Self {
+        self.eta = v;
+        self
+    }
+    pub fn value(&mut self, v: f32) -> &mut Self {
+        self.value = v;
+        self
+    }
+    pub fn limit(&mut self, v: f32) -> &mut Self {
+        self.limit = v;
+        self
+    }
+
+    /// The fields set so far as a [`ReasonView`] borrowing this builder.
+    pub fn as_view(&self) -> ReasonView<'_> {
+        ReasonView {
+            code: self.code,
+            subject: self.subject,
+            motion: self.motion,
+            side: self.side,
+            label: &self.label,
+            track_id: self.track_id,
+            position: self.position,
+            distance: self.distance,
+            along: self.along,
+            time_in: self.time_in,
+            time_out: self.time_out,
+            eta: self.eta,
+            value: self.value,
+            limit: self.limit,
+        }
+    }
+
+    fn size(&self) -> usize {
+        let mut s = CdrSizer::new();
+        size_reason_element(&mut s, &self.label);
+        s.size()
+    }
+
+    fn write_into(&self, buf: &mut [u8]) -> Result<(), CdrError> {
+        let mut w = CdrWriter::new(buf)?;
+        write_reason_element(&mut w, &self.as_view());
+        w.finish()
+    }
+
+    pub fn build(&self) -> Result<Reason<Vec<u8>>, CdrError> {
+        let mut buf = vec![0u8; self.size()];
+        self.write_into(&mut buf)?;
+        Reason::from_cdr(buf)
+    }
+
+    pub fn encode_into_vec(&self, buf: &mut Vec<u8>) -> Result<(), CdrError> {
+        buf.resize(self.size(), 0);
+        self.write_into(buf)
+    }
+
+    pub fn encode_into_slice(&self, buf: &mut [u8]) -> Result<usize, CdrError> {
+        let need = self.size();
+        if buf.len() < need {
+            return Err(CdrError::BufferTooShort {
+                need,
+                have: buf.len(),
+            });
+        }
+        self.write_into(&mut buf[..need])?;
+        Ok(need)
+    }
+}
+
+impl<B: AsRef<[u8]> + AsMut<[u8]>> Reason<B> {
+    pub fn set_code(&mut self, v: u16) -> Result<(), CdrError> {
+        wr_u16(self.buf.as_mut(), CDR_HEADER_SIZE, v)
+    }
+    pub fn set_subject(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), CDR_HEADER_SIZE + 2, v)
+    }
+    pub fn set_motion(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), CDR_HEADER_SIZE + 3, v)
+    }
+    pub fn set_side(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), CDR_HEADER_SIZE + 4, v)
+    }
+    pub fn set_track_id(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[0], v)
+    }
+    pub fn set_position(&mut self, p: Point) -> Result<(), CdrError> {
+        wr_xyz(self.buf.as_mut(), self.offsets[1], p.x, p.y, p.z)
+    }
+    pub fn set_distance(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 24, v)
+    }
+    pub fn set_along(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 28, v)
+    }
+    pub fn set_time_in(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 32, v)
+    }
+    pub fn set_time_out(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 36, v)
+    }
+    pub fn set_eta(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 40, v)
+    }
+    pub fn set_value(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 44, v)
+    }
+    pub fn set_limit(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 48, v)
+    }
+}
+
 // ── CostmapStatus<B> — edgefirst_msgs/msg/CostmapStatus ─────────────
 //
-// CDR layout: Header → pad to 4 → offsets[0]. Every later field is 4-byte
-// aligned or a trailing u8, so each sits at a constant delta from
-// offsets[0]:
+// CDR layout: Header → pad to 4 → offsets[0], then at constant deltas:
 //
-//   reset_stamp      +0   (Time, 8 B)
-//   scans_processed  +8   (u32)
-//   scans_skipped    +12  (u32)
-//   scans_dropped    +16  (u32)
-//   class_misses     +20  (u32)
-//   conflicts        +24  (u32)
-//   flags            +28  (u32)
-//   trusted_range    +32  (f32)
-//   pose_source      +36  (u8)
-//   source_mode      +37  (u8)
-//   lidar_health     +38  (u8)
-//   camera_health    +39  (u8)
-//   imu_health       +40  (u8)
+//   reset_stamp        +0   (Time, 8 B)
+//   scans_processed    +8   (u32)
+//   scans_skipped      +12  (u32)
+//   scans_dropped      +16  (u32)
+//   class_misses       +20  (u32)
+//   conflicts          +24  (u32)
+//   flags              +28  (u32)
+//   trusted_range      +32  (f32)
+//   pose_source        +36  (u8)
+//   source_mode        +37  (u8)
+//   lidar_health       +38  (u8)
+//   camera_health      +39  (u8)
+//   imu_health         +40  (u8)
+//   map_stamp          +44  (Time, 8 B)
+//   last_change        +52  (Reason, variable)
+//
+// then offsets[1], at constant deltas:
+//
+//   last_change_stamp  +0   (Time, 8 B)
+//   blind_range        +8   (f32)
+//   tracks             +12  (u32)
 
 /// Constants for [`CostmapStatus`] fields.
 ///
@@ -3399,13 +4393,15 @@ pub mod costmap_status {
 /// breaking changes, until the schema is finalized.
 ///
 /// `stamp()` is the stamp of the source scan. Counters count from
-/// `reset_stamp()`. Unknown scalars are NaN; unknown enums are 0.
+/// `reset_stamp()`. Unknown scalars are NaN; unknown enums are 0. A reason
+/// with code [`reason::CODE_NONE`] is no reason.
 pub struct CostmapStatus<B> {
     buf: B,
-    offsets: [usize; 1],
+    offsets: [usize; 2],
 }
 
-const COSTMAP_STATUS_FIXED_LEN: usize = 41;
+/// Bytes from `reset_stamp` to the start of `last_change`.
+const COSTMAP_STATUS_FIXED_LEN: usize = 52;
 
 impl<B> CostmapStatus<B> {
     /// Convert the buffer type without re-parsing the offset table.
@@ -3429,7 +4425,15 @@ impl<B: AsRef<[u8]>> CostmapStatus<B> {
         c.align(4);
         let o0 = c.offset();
         c.skip(COSTMAP_STATUS_FIXED_LEN)?;
-        Ok(CostmapStatus { offsets: [o0], buf })
+        scan_reason_element(&mut c)?;
+        let o1 = c.offset();
+        Time::read_cdr(&mut c)?;
+        c.read_f32()?;
+        c.read_u32()?;
+        Ok(CostmapStatus {
+            offsets: [o0, o1],
+            buf,
+        })
     }
 
     pub fn header(&self) -> Header<&[u8]> {
@@ -3487,6 +4491,30 @@ impl<B: AsRef<[u8]>> CostmapStatus<B> {
     pub fn imu_health(&self) -> u8 {
         rd_u8(self.buf.as_ref(), self.offsets[0] + 40)
     }
+    /// Time the map the grid is cut from began.
+    pub fn map_stamp(&self) -> Time {
+        rd_time(self.buf.as_ref(), self.offsets[0] + 44)
+    }
+    /// Why the map last began again.
+    pub fn last_change(&self) -> ReasonView<'_> {
+        rd_reason(
+            self.buf.as_ref(),
+            self.offsets[0] + COSTMAP_STATUS_FIXED_LEN,
+        )
+    }
+    /// Stamp of the scan on which the map last began again.
+    pub fn last_change_stamp(&self) -> Time {
+        rd_time(self.buf.as_ref(), self.offsets[1])
+    }
+    /// Distance in metres from the base inside which the floor is below the
+    /// LiDAR's view; NaN when unknown.
+    pub fn blind_range(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 8)
+    }
+    /// Tracks published for this scan.
+    pub fn tracks(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[1] + 12)
+    }
     pub fn as_cdr(&self) -> &[u8] {
         self.buf.as_ref()
     }
@@ -3495,13 +4523,22 @@ impl<B: AsRef<[u8]>> CostmapStatus<B> {
     }
 }
 
+impl<'a> CostmapStatus<&'a [u8]> {
+    /// [`last_change`](Self::last_change) as a view that borrows the backing
+    /// buffer instead of `self`.
+    pub fn last_change_borrowed(&self) -> ReasonView<'a> {
+        rd_reason(self.buf, self.offsets[0] + COSTMAP_STATUS_FIXED_LEN)
+    }
+}
+
 impl CostmapStatus<Vec<u8>> {
     pub fn into_cdr(self) -> Vec<u8> {
         self.buf
     }
 
-    /// Start a new [`CostmapStatusBuilder`]. Counters, flags and enums
-    /// default to zero; `trusted_range` defaults to NaN.
+    /// Start a new [`CostmapStatusBuilder`]. Counters, flags, enums and
+    /// stamps default to zero; `trusted_range` and `blind_range` default to
+    /// NaN; `last_change` defaults to no reason.
     pub fn builder<'a>() -> CostmapStatusBuilder<'a> {
         CostmapStatusBuilder::new()
     }
@@ -3510,6 +4547,10 @@ impl CostmapStatus<Vec<u8>> {
 // ── CostmapStatusBuilder<'a> ────────────────────────────────────────
 
 /// Builder for `CostmapStatus<Vec<u8>>` with buffer-reuse finalizers.
+///
+/// The label of `last_change` is borrowed from caller memory and must remain
+/// valid until `build()`, `encode_into_vec()`, or `encode_into_slice()` is
+/// called.
 pub struct CostmapStatusBuilder<'a> {
     stamp: Time,
     frame_id: std::borrow::Cow<'a, str>,
@@ -3526,14 +4567,19 @@ pub struct CostmapStatusBuilder<'a> {
     lidar_health: u8,
     camera_health: u8,
     imu_health: u8,
+    map_stamp: Time,
+    last_change: ReasonView<'a>,
+    last_change_stamp: Time,
+    blind_range: f32,
+    tracks: u32,
 }
 
 impl<'a> Default for CostmapStatusBuilder<'a> {
     fn default() -> Self {
         Self {
-            stamp: Time { sec: 0, nanosec: 0 },
+            stamp: ZERO_TIME,
             frame_id: std::borrow::Cow::Borrowed(""),
-            reset_stamp: Time { sec: 0, nanosec: 0 },
+            reset_stamp: ZERO_TIME,
             scans_processed: 0,
             scans_skipped: 0,
             scans_dropped: 0,
@@ -3546,6 +4592,11 @@ impl<'a> Default for CostmapStatusBuilder<'a> {
             lidar_health: 0,
             camera_health: 0,
             imu_health: 0,
+            map_stamp: ZERO_TIME,
+            last_change: ReasonView::default(),
+            last_change_stamp: ZERO_TIME,
+            blind_range: f32::NAN,
+            tracks: 0,
         }
     }
 }
@@ -3615,6 +4666,26 @@ impl<'a> CostmapStatusBuilder<'a> {
         self.imu_health = v;
         self
     }
+    pub fn map_stamp(&mut self, t: Time) -> &mut Self {
+        self.map_stamp = t;
+        self
+    }
+    pub fn last_change(&mut self, r: ReasonView<'a>) -> &mut Self {
+        self.last_change = r;
+        self
+    }
+    pub fn last_change_stamp(&mut self, t: Time) -> &mut Self {
+        self.last_change_stamp = t;
+        self
+    }
+    pub fn blind_range(&mut self, v: f32) -> &mut Self {
+        self.blind_range = v;
+        self
+    }
+    pub fn tracks(&mut self, v: u32) -> &mut Self {
+        self.tracks = v;
+        self
+    }
 
     fn size(&self) -> usize {
         let mut s = CdrSizer::new();
@@ -3622,6 +4693,10 @@ impl<'a> CostmapStatusBuilder<'a> {
         s.size_string(&self.frame_id);
         s.align(4);
         s.size_raw(COSTMAP_STATUS_FIXED_LEN);
+        size_reason_element(&mut s, self.last_change.label);
+        Time::size_cdr(&mut s);
+        s.size_f32();
+        s.size_u32();
         s.size()
     }
 
@@ -3642,6 +4717,11 @@ impl<'a> CostmapStatusBuilder<'a> {
         w.write_u8(self.lidar_health);
         w.write_u8(self.camera_health);
         w.write_u8(self.imu_health);
+        self.map_stamp.write_cdr(&mut w);
+        write_reason_element(&mut w, &self.last_change);
+        self.last_change_stamp.write_cdr(&mut w);
+        w.write_f32(self.blind_range);
+        w.write_u32(self.tracks);
         w.finish()
     }
 
@@ -3671,14 +4751,10 @@ impl<'a> CostmapStatusBuilder<'a> {
 
 impl<B: AsRef<[u8]> + AsMut<[u8]>> CostmapStatus<B> {
     pub fn set_stamp(&mut self, t: Time) -> Result<(), CdrError> {
-        let b = self.buf.as_mut();
-        wr_i32(b, CDR_HEADER_SIZE, t.sec)?;
-        wr_u32(b, CDR_HEADER_SIZE + 4, t.nanosec)
+        wr_time(self.buf.as_mut(), CDR_HEADER_SIZE, t)
     }
     pub fn set_reset_stamp(&mut self, t: Time) -> Result<(), CdrError> {
-        let b = self.buf.as_mut();
-        wr_i32(b, self.offsets[0], t.sec)?;
-        wr_u32(b, self.offsets[0] + 4, t.nanosec)
+        wr_time(self.buf.as_mut(), self.offsets[0], t)
     }
     pub fn set_scans_processed(&mut self, v: u32) -> Result<(), CdrError> {
         wr_u32(self.buf.as_mut(), self.offsets[0] + 8, v)
@@ -3716,6 +4792,18 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> CostmapStatus<B> {
     pub fn set_imu_health(&mut self, v: u8) -> Result<(), CdrError> {
         wr_u8(self.buf.as_mut(), self.offsets[0] + 40, v)
     }
+    pub fn set_map_stamp(&mut self, t: Time) -> Result<(), CdrError> {
+        wr_time(self.buf.as_mut(), self.offsets[0] + 44, t)
+    }
+    pub fn set_last_change_stamp(&mut self, t: Time) -> Result<(), CdrError> {
+        wr_time(self.buf.as_mut(), self.offsets[1], t)
+    }
+    pub fn set_blind_range(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 8, v)
+    }
+    pub fn set_tracks(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[1] + 12, v)
+    }
 }
 
 // ── PlannerStatus<B> — edgefirst_msgs/msg/PlannerStatus ─────────────
@@ -3726,11 +4814,26 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> CostmapStatus<B> {
 //   plans              +8   (u32)
 //   failed_checks      +12  (u32)
 //   inputs_skipped     +16  (u32)
-//   known_free_length  +20  (f32)
-//   speed_limit        +24  (f32)
-//   time_to_collision  +28  (f32)
+//   changes            +20  (u32)
+//   reroutes           +24  (u32)
+//   holds              +28  (u32)
 //   state              +32  (u8)
-//   speed_limit_term   +33  (u8)
+//   length             +36  (f32)
+//   cost               +40  (f32)
+//   known_free_length  +44  (f32)
+//   speed_limit        +48  (f32)
+//   speed_limit_term   +52  (u8)
+//   time_to_collision  +56  (f32)
+//   cause              +60  (Reason, variable)
+//
+// then offsets[1]: last_change (Reason, variable)
+//
+// then offsets[2], at constant deltas:
+//
+//   last_change_stamp  +0   (Time, 8 B)
+//   advisories         +8   (u32 count, then Reason elements)
+//
+// then pad to 8 → offsets[3]: suggested_goal (Point, 24 B)
 
 /// Constants for [`PlannerStatus`] fields.
 ///
@@ -3747,14 +4850,18 @@ pub mod planner_status {
     pub const STATE_REPLANNING: u8 = 4;
     /// A completed field found no path.
     pub const STATE_NO_PATH: u8 = 5;
-    /// The goal cell is occupied or hidden.
+    /// The goal cannot be reached now and stays set.
     pub const STATE_GOAL_BLOCKED: u8 = 6;
+    /// The goal was refused; nothing changes until another is set.
+    pub const STATE_GOAL_REFUSED: u8 = 7;
 
     pub const TERM_NONE: u8 = 0;
     pub const TERM_STOPPING_DISTANCE: u8 = 1;
     pub const TERM_TIME_TO_COLLISION: u8 = 2;
     pub const TERM_CLEARANCE: u8 = 3;
     pub const TERM_CURVATURE: u8 = 4;
+    /// Arriving later lets a tracked obstacle pass.
+    pub const TERM_YIELD: u8 = 5;
 }
 
 /// `edgefirst_msgs/msg/PlannerStatus`: counters and state published by the
@@ -3766,13 +4873,15 @@ pub mod planner_status {
 ///
 /// `stamp()` is the stamp of the scan behind the grid the plan was last
 /// checked against. Counters count from `reset_stamp()`. Unknown scalars are
-/// NaN; unknown enums are 0.
+/// NaN; unknown enums are 0. A reason with code [`reason::CODE_NONE`] is no
+/// reason. Positions are in the frame named by `frame_id()`.
 pub struct PlannerStatus<B> {
     buf: B,
-    offsets: [usize; 1],
+    offsets: [usize; 4],
 }
 
-const PLANNER_STATUS_FIXED_LEN: usize = 34;
+/// Bytes from `reset_stamp` to the start of `cause`.
+const PLANNER_STATUS_FIXED_LEN: usize = 60;
 
 impl<B> PlannerStatus<B> {
     /// Convert the buffer type without re-parsing the offset table.
@@ -3783,6 +4892,15 @@ impl<B> PlannerStatus<B> {
             offsets: self.offsets,
         }
     }
+}
+
+/// Collect the validated `advisories` sequence whose count is at `pos`.
+fn rd_advisories(b: &[u8], pos: usize) -> Vec<ReasonView<'_>> {
+    let count = rd_u32(b, pos) as usize;
+    let mut c = CdrCursor::resume(b, pos + 4);
+    (0..count)
+        .map(|_| scan_reason_element(&mut c).expect("advisories validated during from_cdr"))
+        .collect()
 }
 
 impl<B: AsRef<[u8]>> PlannerStatus<B> {
@@ -3796,7 +4914,23 @@ impl<B: AsRef<[u8]>> PlannerStatus<B> {
         c.align(4);
         let o0 = c.offset();
         c.skip(PLANNER_STATUS_FIXED_LEN)?;
-        Ok(PlannerStatus { offsets: [o0], buf })
+        scan_reason_element(&mut c)?;
+        let o1 = c.offset();
+        scan_reason_element(&mut c)?;
+        let o2 = c.offset();
+        Time::read_cdr(&mut c)?;
+        let raw = c.read_u32()?;
+        let count = c.check_seq_count(raw, REASON_MIN_LEN)?;
+        for _ in 0..count {
+            scan_reason_element(&mut c)?;
+        }
+        c.align(8);
+        let o3 = c.offset();
+        Point::read_cdr(&mut c)?;
+        Ok(PlannerStatus {
+            offsets: [o0, o1, o2, o3],
+            buf,
+        })
     }
 
     pub fn header(&self) -> Header<&[u8]> {
@@ -3820,25 +4954,77 @@ impl<B: AsRef<[u8]>> PlannerStatus<B> {
     pub fn inputs_skipped(&self) -> u32 {
         rd_u32(self.buf.as_ref(), self.offsets[0] + 16)
     }
-    /// Known-free length of the plan in metres; NaN when unknown.
-    pub fn known_free_length(&self) -> f32 {
-        rd_f32(self.buf.as_ref(), self.offsets[0] + 20)
+    /// Changes of the published path.
+    pub fn changes(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0] + 20)
     }
-    /// Advisory speed limit in m/s; NaN when none was computed.
-    pub fn speed_limit(&self) -> f32 {
-        rd_f32(self.buf.as_ref(), self.offsets[0] + 24)
+    /// Changes of the published path with the code
+    /// [`reason::CODE_REROUTED`].
+    pub fn reroutes(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0] + 24)
     }
-    /// Time to collision in seconds; NaN when none was computed.
-    pub fn time_to_collision(&self) -> f32 {
-        rd_f32(self.buf.as_ref(), self.offsets[0] + 28)
+    /// Paths found and not taken because the current one was kept.
+    pub fn holds(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0] + 28)
     }
     /// One of the [`planner_status`] `STATE_*` values.
     pub fn state(&self) -> u8 {
         rd_u8(self.buf.as_ref(), self.offsets[0] + 32)
     }
+    /// Length of the published path in metres; NaN when there is no path.
+    pub fn length(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[0] + 36)
+    }
+    /// Cost of the published path in metres of free floor; NaN when there
+    /// is no path.
+    pub fn cost(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[0] + 40)
+    }
+    /// Known-free length of the plan in metres; NaN when unknown.
+    pub fn known_free_length(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[0] + 44)
+    }
+    /// Advisory speed limit in m/s; NaN when none was computed.
+    pub fn speed_limit(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[0] + 48)
+    }
     /// One of the [`planner_status`] `TERM_*` values.
     pub fn speed_limit_term(&self) -> u8 {
-        rd_u8(self.buf.as_ref(), self.offsets[0] + 33)
+        rd_u8(self.buf.as_ref(), self.offsets[0] + 52)
+    }
+    /// Time to collision in seconds; NaN when none was computed.
+    pub fn time_to_collision(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[0] + 56)
+    }
+    /// Why the state is not [`planner_status::STATE_FOLLOWING`].
+    pub fn cause(&self) -> ReasonView<'_> {
+        rd_reason(
+            self.buf.as_ref(),
+            self.offsets[0] + PLANNER_STATUS_FIXED_LEN,
+        )
+    }
+    /// Why the published path last changed.
+    pub fn last_change(&self) -> ReasonView<'_> {
+        rd_reason(self.buf.as_ref(), self.offsets[1])
+    }
+    /// Stamp of the scan behind the grid on which the published path last
+    /// changed.
+    pub fn last_change_stamp(&self) -> Time {
+        rd_time(self.buf.as_ref(), self.offsets[2])
+    }
+    /// Number of entries in `advisories`.
+    pub fn advisories_len(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[2] + 8)
+    }
+    /// What may affect the path and has not changed it, soonest first.
+    pub fn advisories(&self) -> Vec<ReasonView<'_>> {
+        rd_advisories(self.buf.as_ref(), self.offsets[2] + 8)
+    }
+    /// Nearest position a blocked or refused goal could be moved to; NaN
+    /// when there is none.
+    pub fn suggested_goal(&self) -> Point {
+        let (x, y, z) = rd_xyz(self.buf.as_ref(), self.offsets[3]);
+        Point { x, y, z }
     }
     pub fn as_cdr(&self) -> &[u8] {
         self.buf.as_ref()
@@ -3848,13 +5034,35 @@ impl<B: AsRef<[u8]>> PlannerStatus<B> {
     }
 }
 
+impl<'a> PlannerStatus<&'a [u8]> {
+    /// [`cause`](Self::cause) as a view that borrows the backing buffer
+    /// instead of `self`.
+    pub fn cause_borrowed(&self) -> ReasonView<'a> {
+        rd_reason(self.buf, self.offsets[0] + PLANNER_STATUS_FIXED_LEN)
+    }
+
+    /// [`last_change`](Self::last_change) as a view that borrows the backing
+    /// buffer instead of `self`.
+    pub fn last_change_borrowed(&self) -> ReasonView<'a> {
+        rd_reason(self.buf, self.offsets[1])
+    }
+
+    /// [`advisories`](Self::advisories) as views that borrow the backing
+    /// buffer instead of `self`.
+    pub fn advisories_borrowed(&self) -> Vec<ReasonView<'a>> {
+        rd_advisories(self.buf, self.offsets[2] + 8)
+    }
+}
+
 impl PlannerStatus<Vec<u8>> {
     pub fn into_cdr(self) -> Vec<u8> {
         self.buf
     }
 
-    /// Start a new [`PlannerStatusBuilder`]. Counters and enums default to
-    /// zero; lengths, limits and times default to NaN.
+    /// Start a new [`PlannerStatusBuilder`]. Counters, enums and stamps
+    /// default to zero; lengths, costs, limits, times and `suggested_goal`
+    /// default to NaN; `cause` and `last_change` default to no reason;
+    /// `advisories` defaults to empty.
     pub fn builder<'a>() -> PlannerStatusBuilder<'a> {
         PlannerStatusBuilder::new()
     }
@@ -3863,6 +5071,11 @@ impl PlannerStatus<Vec<u8>> {
 // ── PlannerStatusBuilder<'a> ────────────────────────────────────────
 
 /// Builder for `PlannerStatus<Vec<u8>>` with buffer-reuse finalizers.
+///
+/// `advisories` is borrowed from a caller-owned slice, and every
+/// [`ReasonView`] borrows its `label` from caller memory. All borrows must
+/// remain valid until `build()`, `encode_into_vec()`, or
+/// `encode_into_slice()` is called.
 pub struct PlannerStatusBuilder<'a> {
     stamp: Time,
     frame_id: std::borrow::Cow<'a, str>,
@@ -3870,27 +5083,47 @@ pub struct PlannerStatusBuilder<'a> {
     plans: u32,
     failed_checks: u32,
     inputs_skipped: u32,
+    changes: u32,
+    reroutes: u32,
+    holds: u32,
+    state: u8,
+    length: f32,
+    cost: f32,
     known_free_length: f32,
     speed_limit: f32,
-    time_to_collision: f32,
-    state: u8,
     speed_limit_term: u8,
+    time_to_collision: f32,
+    cause: ReasonView<'a>,
+    last_change: ReasonView<'a>,
+    last_change_stamp: Time,
+    advisories: &'a [ReasonView<'a>],
+    suggested_goal: Point,
 }
 
 impl<'a> Default for PlannerStatusBuilder<'a> {
     fn default() -> Self {
         Self {
-            stamp: Time { sec: 0, nanosec: 0 },
+            stamp: ZERO_TIME,
             frame_id: std::borrow::Cow::Borrowed(""),
-            reset_stamp: Time { sec: 0, nanosec: 0 },
+            reset_stamp: ZERO_TIME,
             plans: 0,
             failed_checks: 0,
             inputs_skipped: 0,
+            changes: 0,
+            reroutes: 0,
+            holds: 0,
+            state: 0,
+            length: f32::NAN,
+            cost: f32::NAN,
             known_free_length: f32::NAN,
             speed_limit: f32::NAN,
-            time_to_collision: f32::NAN,
-            state: 0,
             speed_limit_term: 0,
+            time_to_collision: f32::NAN,
+            cause: ReasonView::default(),
+            last_change: ReasonView::default(),
+            last_change_stamp: ZERO_TIME,
+            advisories: &[],
+            suggested_goal: NAN_POINT,
         }
     }
 }
@@ -3924,6 +5157,30 @@ impl<'a> PlannerStatusBuilder<'a> {
         self.inputs_skipped = v;
         self
     }
+    pub fn changes(&mut self, v: u32) -> &mut Self {
+        self.changes = v;
+        self
+    }
+    pub fn reroutes(&mut self, v: u32) -> &mut Self {
+        self.reroutes = v;
+        self
+    }
+    pub fn holds(&mut self, v: u32) -> &mut Self {
+        self.holds = v;
+        self
+    }
+    pub fn state(&mut self, v: u8) -> &mut Self {
+        self.state = v;
+        self
+    }
+    pub fn length(&mut self, v: f32) -> &mut Self {
+        self.length = v;
+        self
+    }
+    pub fn cost(&mut self, v: f32) -> &mut Self {
+        self.cost = v;
+        self
+    }
     pub fn known_free_length(&mut self, v: f32) -> &mut Self {
         self.known_free_length = v;
         self
@@ -3932,16 +5189,33 @@ impl<'a> PlannerStatusBuilder<'a> {
         self.speed_limit = v;
         self
     }
+    pub fn speed_limit_term(&mut self, v: u8) -> &mut Self {
+        self.speed_limit_term = v;
+        self
+    }
     pub fn time_to_collision(&mut self, v: f32) -> &mut Self {
         self.time_to_collision = v;
         self
     }
-    pub fn state(&mut self, v: u8) -> &mut Self {
-        self.state = v;
+    pub fn cause(&mut self, r: ReasonView<'a>) -> &mut Self {
+        self.cause = r;
         self
     }
-    pub fn speed_limit_term(&mut self, v: u8) -> &mut Self {
-        self.speed_limit_term = v;
+    pub fn last_change(&mut self, r: ReasonView<'a>) -> &mut Self {
+        self.last_change = r;
+        self
+    }
+    pub fn last_change_stamp(&mut self, t: Time) -> &mut Self {
+        self.last_change_stamp = t;
+        self
+    }
+    /// Set `advisories`, soonest first. The schema allows at most 8.
+    pub fn advisories(&mut self, r: &'a [ReasonView<'a>]) -> &mut Self {
+        self.advisories = r;
+        self
+    }
+    pub fn suggested_goal(&mut self, p: Point) -> &mut Self {
+        self.suggested_goal = p;
         self
     }
 
@@ -3951,6 +5225,14 @@ impl<'a> PlannerStatusBuilder<'a> {
         s.size_string(&self.frame_id);
         s.align(4);
         s.size_raw(PLANNER_STATUS_FIXED_LEN);
+        size_reason_element(&mut s, self.cause.label);
+        size_reason_element(&mut s, self.last_change.label);
+        Time::size_cdr(&mut s);
+        s.size_u32();
+        for r in self.advisories {
+            size_reason_element(&mut s, r.label);
+        }
+        Point::size_cdr(&mut s);
         s.size()
     }
 
@@ -3962,11 +5244,24 @@ impl<'a> PlannerStatusBuilder<'a> {
         w.write_u32(self.plans);
         w.write_u32(self.failed_checks);
         w.write_u32(self.inputs_skipped);
+        w.write_u32(self.changes);
+        w.write_u32(self.reroutes);
+        w.write_u32(self.holds);
+        w.write_u8(self.state);
+        w.write_f32(self.length);
+        w.write_f32(self.cost);
         w.write_f32(self.known_free_length);
         w.write_f32(self.speed_limit);
-        w.write_f32(self.time_to_collision);
-        w.write_u8(self.state);
         w.write_u8(self.speed_limit_term);
+        w.write_f32(self.time_to_collision);
+        write_reason_element(&mut w, &self.cause);
+        write_reason_element(&mut w, &self.last_change);
+        self.last_change_stamp.write_cdr(&mut w);
+        w.write_u32(self.advisories.len() as u32);
+        for r in self.advisories {
+            write_reason_element(&mut w, r);
+        }
+        self.suggested_goal.write_cdr(&mut w);
         w.finish()
     }
 
@@ -3996,14 +5291,10 @@ impl<'a> PlannerStatusBuilder<'a> {
 
 impl<B: AsRef<[u8]> + AsMut<[u8]>> PlannerStatus<B> {
     pub fn set_stamp(&mut self, t: Time) -> Result<(), CdrError> {
-        let b = self.buf.as_mut();
-        wr_i32(b, CDR_HEADER_SIZE, t.sec)?;
-        wr_u32(b, CDR_HEADER_SIZE + 4, t.nanosec)
+        wr_time(self.buf.as_mut(), CDR_HEADER_SIZE, t)
     }
     pub fn set_reset_stamp(&mut self, t: Time) -> Result<(), CdrError> {
-        let b = self.buf.as_mut();
-        wr_i32(b, self.offsets[0], t.sec)?;
-        wr_u32(b, self.offsets[0] + 4, t.nanosec)
+        wr_time(self.buf.as_mut(), self.offsets[0], t)
     }
     pub fn set_plans(&mut self, v: u32) -> Result<(), CdrError> {
         wr_u32(self.buf.as_mut(), self.offsets[0] + 8, v)
@@ -4014,20 +5305,2272 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> PlannerStatus<B> {
     pub fn set_inputs_skipped(&mut self, v: u32) -> Result<(), CdrError> {
         wr_u32(self.buf.as_mut(), self.offsets[0] + 16, v)
     }
-    pub fn set_known_free_length(&mut self, v: f32) -> Result<(), CdrError> {
-        wr_f32(self.buf.as_mut(), self.offsets[0] + 20, v)
+    pub fn set_changes(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[0] + 20, v)
     }
-    pub fn set_speed_limit(&mut self, v: f32) -> Result<(), CdrError> {
-        wr_f32(self.buf.as_mut(), self.offsets[0] + 24, v)
+    pub fn set_reroutes(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[0] + 24, v)
     }
-    pub fn set_time_to_collision(&mut self, v: f32) -> Result<(), CdrError> {
-        wr_f32(self.buf.as_mut(), self.offsets[0] + 28, v)
+    pub fn set_holds(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[0] + 28, v)
     }
     pub fn set_state(&mut self, v: u8) -> Result<(), CdrError> {
         wr_u8(self.buf.as_mut(), self.offsets[0] + 32, v)
     }
+    pub fn set_length(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[0] + 36, v)
+    }
+    pub fn set_cost(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[0] + 40, v)
+    }
+    pub fn set_known_free_length(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[0] + 44, v)
+    }
+    pub fn set_speed_limit(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[0] + 48, v)
+    }
     pub fn set_speed_limit_term(&mut self, v: u8) -> Result<(), CdrError> {
-        wr_u8(self.buf.as_mut(), self.offsets[0] + 33, v)
+        wr_u8(self.buf.as_mut(), self.offsets[0] + 52, v)
+    }
+    pub fn set_time_to_collision(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[0] + 56, v)
+    }
+    pub fn set_last_change_stamp(&mut self, t: Time) -> Result<(), CdrError> {
+        wr_time(self.buf.as_mut(), self.offsets[2], t)
+    }
+    pub fn set_suggested_goal(&mut self, p: Point) -> Result<(), CdrError> {
+        wr_xyz(self.buf.as_mut(), self.offsets[3], p.x, p.y, p.z)
+    }
+}
+
+// ── ControllerStatus<B> — edgefirst_msgs/msg/ControllerStatus ───────
+//
+// CDR layout: Header → pad to 4 → offsets[0], then at constant deltas:
+//
+//   reset_stamp        +0   (Time, 8 B)
+//   stops              +8   (u32)
+//   slowdowns          +12  (u32)
+//   waits              +16  (u32)
+//   blocks             +20  (u32)
+//   mode               +24  (u8)
+//   state              +25  (u8)
+//   owner              +26  (u8)
+//   robot_mode         +27  (u8)
+//   verdict            +28  (u8)
+//   speed_cap_term     +29  (u8)
+//   speed_cap          +32  (f32)
+//   free_distance      +36  (f32)
+//   cross_track_error  +40  (f32)
+//   goal_distance      +44  (f32)
+//
+// then pad to 8 → offsets[1], at constant deltas:
+//
+//   requested          +0    (Twist, 48 B)
+//   sent               +48   (Twist, 48 B)
+//   measured           +96   (Twist, 48 B)
+//   reason             +144  (Reason, variable)
+
+/// Constants for [`ControllerStatus`] fields.
+///
+/// **Experimental:** values may change until the schema is finalized.
+pub mod controller_status {
+    pub const MODE_UNKNOWN: u8 = 0;
+    /// Watches the command the robot executes and can only stop it.
+    pub const MODE_WATCH: u8 = 1;
+    /// Publishes the robot's commands.
+    pub const MODE_DRIVE: u8 = 2;
+
+    pub const STATE_UNKNOWN: u8 = 0;
+    /// No goal, or not told to go.
+    pub const STATE_IDLE: u8 = 1;
+    /// Driving along the published path.
+    pub const STATE_FOLLOWING: u8 = 2;
+    /// Slowing or stopped short so a tracked obstacle passes.
+    pub const STATE_YIELDING: u8 = 3;
+    /// Stopped: held by the guard, no progress, or no path.
+    pub const STATE_BLOCKED: u8 = 4;
+    /// Within the tolerance of the goal.
+    pub const STATE_ARRIVED: u8 = 5;
+    /// Another source owns the robot, or the robot is not in its automatic
+    /// mode.
+    pub const STATE_PAUSED: u8 = 6;
+
+    pub const OWNER_NONE: u8 = 0;
+    /// The path follower.
+    pub const OWNER_NAVIGATION: u8 = 1;
+    /// Person following.
+    pub const OWNER_FOLLOW: u8 = 2;
+    /// Remote driving.
+    pub const OWNER_TELEOP: u8 = 3;
+    /// An operator's stop is held.
+    pub const OWNER_OPERATOR_STOP: u8 = 4;
+
+    pub const ROBOT_MODE_UNKNOWN: u8 = 0;
+    /// Driven by its transmitter.
+    pub const ROBOT_MODE_MANUAL: u8 = 1;
+    /// Takes commands from the host.
+    pub const ROBOT_MODE_AUTO: u8 = 2;
+    /// Decelerated to zero and held.
+    pub const ROBOT_MODE_HOLD: u8 = 3;
+    /// Emergency stop latched.
+    pub const ROBOT_MODE_ESTOP: u8 = 4;
+
+    pub const VERDICT_UNKNOWN: u8 = 0;
+    /// Passed unchanged.
+    pub const VERDICT_ADMIT: u8 = 1;
+    /// Scaled down.
+    pub const VERDICT_SLOWED: u8 = 2;
+    /// Replaced by a stop.
+    pub const VERDICT_STOPPED: u8 = 3;
+
+    pub const TERM_NONE: u8 = 0;
+    /// The motion controller's own limit.
+    pub const TERM_ROBOT_LIMIT: u8 = 1;
+    /// The planner's `speed_limit`.
+    pub const TERM_PLANNER: u8 = 2;
+    pub const TERM_CURVATURE: u8 = 3;
+    pub const TERM_CLEARANCE: u8 = 4;
+    /// Nearing the end of the path.
+    pub const TERM_APPROACH: u8 = 5;
+    /// The guard's free distance.
+    pub const TERM_GUARD: u8 = 6;
+}
+
+/// `edgefirst_msgs/msg/ControllerStatus`: counters and state published by
+/// the controller service each control cycle.
+///
+/// **Experimental:** a draft schema for testing the navigation prototype.
+/// Fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `stamp()` is the time of the control cycle. `frame_id()` names the frame
+/// of the robot's base, in which the twists are expressed. Counters count
+/// from `reset_stamp()`. Unknown scalars are NaN; unknown enums are 0. A
+/// reason with code [`reason::CODE_NONE`] is no reason.
+pub struct ControllerStatus<B> {
+    buf: B,
+    offsets: [usize; 2],
+}
+
+/// Bytes from `reset_stamp` to the end of `goal_distance`.
+const CONTROLLER_STATUS_FIXED_LEN: usize = 48;
+
+/// Bytes from `requested` to the start of `reason`.
+const CONTROLLER_STATUS_TWISTS_LEN: usize = 144;
+
+impl<B> ControllerStatus<B> {
+    /// Convert the buffer type without re-parsing the offset table.
+    #[inline]
+    pub fn map_buffer<C>(self, f: impl FnOnce(B) -> C) -> ControllerStatus<C> {
+        ControllerStatus {
+            buf: f(self.buf),
+            offsets: self.offsets,
+        }
+    }
+}
+
+impl<B: AsRef<[u8]>> ControllerStatus<B> {
+    /// Wraps a CDR buffer, validating that every field is present.
+    ///
+    /// # Errors
+    /// Returns a [`CdrError`] if the buffer is truncated or malformed.
+    pub fn from_cdr(buf: B) -> Result<Self, CdrError> {
+        let header = Header::<&[u8]>::from_cdr(buf.as_ref())?;
+        let mut c = CdrCursor::resume(buf.as_ref(), header.end_offset());
+        c.align(4);
+        let o0 = c.offset();
+        c.skip(CONTROLLER_STATUS_FIXED_LEN)?;
+        c.align(8);
+        let o1 = c.offset();
+        c.skip(CONTROLLER_STATUS_TWISTS_LEN)?;
+        scan_reason_element(&mut c)?;
+        Ok(ControllerStatus {
+            offsets: [o0, o1],
+            buf,
+        })
+    }
+
+    pub fn header(&self) -> Header<&[u8]> {
+        Header::from_cdr(self.buf.as_ref()).expect("header bytes validated during from_cdr")
+    }
+    pub fn stamp(&self) -> Time {
+        rd_time(self.buf.as_ref(), CDR_HEADER_SIZE)
+    }
+    pub fn frame_id(&self) -> &str {
+        rd_string(self.buf.as_ref(), CDR_HEADER_SIZE + 8).0
+    }
+    pub fn reset_stamp(&self) -> Time {
+        rd_time(self.buf.as_ref(), self.offsets[0])
+    }
+    /// Commands stopped by the guard.
+    pub fn stops(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0] + 8)
+    }
+    /// Commands slowed by the guard.
+    pub fn slowdowns(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0] + 12)
+    }
+    /// Times the robot stopped short to let a tracked obstacle pass.
+    pub fn waits(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0] + 16)
+    }
+    /// Times the supervisor entered [`controller_status::STATE_BLOCKED`].
+    pub fn blocks(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0] + 20)
+    }
+    /// One of the [`controller_status`] `MODE_*` values.
+    pub fn mode(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), self.offsets[0] + 24)
+    }
+    /// One of the [`controller_status`] `STATE_*` values.
+    pub fn state(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), self.offsets[0] + 25)
+    }
+    /// One of the [`controller_status`] `OWNER_*` values.
+    pub fn owner(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), self.offsets[0] + 26)
+    }
+    /// One of the [`controller_status`] `ROBOT_MODE_*` values.
+    pub fn robot_mode(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), self.offsets[0] + 27)
+    }
+    /// One of the [`controller_status`] `VERDICT_*` values.
+    pub fn verdict(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), self.offsets[0] + 28)
+    }
+    /// One of the [`controller_status`] `TERM_*` values.
+    pub fn speed_cap_term(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), self.offsets[0] + 29)
+    }
+    /// Speed in m/s the follower is held to; NaN when there is none.
+    pub fn speed_cap(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[0] + 32)
+    }
+    /// Distance in metres the swept footprint is clear for; NaN when
+    /// unknown.
+    pub fn free_distance(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[0] + 36)
+    }
+    /// Distance in metres of the base from the path; NaN when there is no
+    /// path.
+    pub fn cross_track_error(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[0] + 40)
+    }
+    /// Distance in metres from the base to the goal; NaN when there is no
+    /// goal.
+    pub fn goal_distance(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[0] + 44)
+    }
+    /// Command asked for by the owner; NaN when there is none.
+    pub fn requested(&self) -> Twist {
+        rd_twist(self.buf.as_ref(), self.offsets[1])
+    }
+    /// Command sent to the robot; NaN when there is none.
+    pub fn sent(&self) -> Twist {
+        rd_twist(self.buf.as_ref(), self.offsets[1] + 48)
+    }
+    /// Motion the robot reports; NaN when unknown.
+    pub fn measured(&self) -> Twist {
+        rd_twist(self.buf.as_ref(), self.offsets[1] + 96)
+    }
+    /// Why the latest command was stopped or slowed, or why the state is
+    /// not [`controller_status::STATE_FOLLOWING`].
+    pub fn reason(&self) -> ReasonView<'_> {
+        rd_reason(
+            self.buf.as_ref(),
+            self.offsets[1] + CONTROLLER_STATUS_TWISTS_LEN,
+        )
+    }
+    pub fn as_cdr(&self) -> &[u8] {
+        self.buf.as_ref()
+    }
+    pub fn to_cdr(&self) -> Vec<u8> {
+        self.buf.as_ref().to_vec()
+    }
+}
+
+impl<'a> ControllerStatus<&'a [u8]> {
+    /// [`reason`](Self::reason) as a view that borrows the backing buffer
+    /// instead of `self`.
+    pub fn reason_borrowed(&self) -> ReasonView<'a> {
+        rd_reason(self.buf, self.offsets[1] + CONTROLLER_STATUS_TWISTS_LEN)
+    }
+}
+
+impl ControllerStatus<Vec<u8>> {
+    pub fn into_cdr(self) -> Vec<u8> {
+        self.buf
+    }
+
+    /// Start a new [`ControllerStatusBuilder`]. Counters, enums and stamps
+    /// default to zero; speeds, distances and every component of the three
+    /// twists default to NaN; `reason` defaults to no reason.
+    pub fn builder<'a>() -> ControllerStatusBuilder<'a> {
+        ControllerStatusBuilder::new()
+    }
+}
+
+// ── ControllerStatusBuilder<'a> ─────────────────────────────────────
+
+/// Builder for `ControllerStatus<Vec<u8>>` with buffer-reuse finalizers.
+///
+/// The label of `reason` is borrowed from caller memory and must remain
+/// valid until `build()`, `encode_into_vec()`, or `encode_into_slice()` is
+/// called.
+pub struct ControllerStatusBuilder<'a> {
+    stamp: Time,
+    frame_id: std::borrow::Cow<'a, str>,
+    reset_stamp: Time,
+    stops: u32,
+    slowdowns: u32,
+    waits: u32,
+    blocks: u32,
+    mode: u8,
+    state: u8,
+    owner: u8,
+    robot_mode: u8,
+    verdict: u8,
+    speed_cap_term: u8,
+    speed_cap: f32,
+    free_distance: f32,
+    cross_track_error: f32,
+    goal_distance: f32,
+    requested: Twist,
+    sent: Twist,
+    measured: Twist,
+    reason: ReasonView<'a>,
+}
+
+impl<'a> Default for ControllerStatusBuilder<'a> {
+    fn default() -> Self {
+        Self {
+            stamp: ZERO_TIME,
+            frame_id: std::borrow::Cow::Borrowed(""),
+            reset_stamp: ZERO_TIME,
+            stops: 0,
+            slowdowns: 0,
+            waits: 0,
+            blocks: 0,
+            mode: 0,
+            state: 0,
+            owner: 0,
+            robot_mode: 0,
+            verdict: 0,
+            speed_cap_term: 0,
+            speed_cap: f32::NAN,
+            free_distance: f32::NAN,
+            cross_track_error: f32::NAN,
+            goal_distance: f32::NAN,
+            requested: NAN_TWIST,
+            sent: NAN_TWIST,
+            measured: NAN_TWIST,
+            reason: ReasonView::default(),
+        }
+    }
+}
+
+impl<'a> ControllerStatusBuilder<'a> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn stamp(&mut self, t: Time) -> &mut Self {
+        self.stamp = t;
+        self
+    }
+    pub fn frame_id(&mut self, s: impl Into<std::borrow::Cow<'a, str>>) -> &mut Self {
+        self.frame_id = s.into();
+        self
+    }
+    pub fn reset_stamp(&mut self, t: Time) -> &mut Self {
+        self.reset_stamp = t;
+        self
+    }
+    pub fn stops(&mut self, v: u32) -> &mut Self {
+        self.stops = v;
+        self
+    }
+    pub fn slowdowns(&mut self, v: u32) -> &mut Self {
+        self.slowdowns = v;
+        self
+    }
+    pub fn waits(&mut self, v: u32) -> &mut Self {
+        self.waits = v;
+        self
+    }
+    pub fn blocks(&mut self, v: u32) -> &mut Self {
+        self.blocks = v;
+        self
+    }
+    pub fn mode(&mut self, v: u8) -> &mut Self {
+        self.mode = v;
+        self
+    }
+    pub fn state(&mut self, v: u8) -> &mut Self {
+        self.state = v;
+        self
+    }
+    pub fn owner(&mut self, v: u8) -> &mut Self {
+        self.owner = v;
+        self
+    }
+    pub fn robot_mode(&mut self, v: u8) -> &mut Self {
+        self.robot_mode = v;
+        self
+    }
+    pub fn verdict(&mut self, v: u8) -> &mut Self {
+        self.verdict = v;
+        self
+    }
+    pub fn speed_cap_term(&mut self, v: u8) -> &mut Self {
+        self.speed_cap_term = v;
+        self
+    }
+    pub fn speed_cap(&mut self, v: f32) -> &mut Self {
+        self.speed_cap = v;
+        self
+    }
+    pub fn free_distance(&mut self, v: f32) -> &mut Self {
+        self.free_distance = v;
+        self
+    }
+    pub fn cross_track_error(&mut self, v: f32) -> &mut Self {
+        self.cross_track_error = v;
+        self
+    }
+    pub fn goal_distance(&mut self, v: f32) -> &mut Self {
+        self.goal_distance = v;
+        self
+    }
+    pub fn requested(&mut self, t: Twist) -> &mut Self {
+        self.requested = t;
+        self
+    }
+    pub fn sent(&mut self, t: Twist) -> &mut Self {
+        self.sent = t;
+        self
+    }
+    pub fn measured(&mut self, t: Twist) -> &mut Self {
+        self.measured = t;
+        self
+    }
+    pub fn reason(&mut self, r: ReasonView<'a>) -> &mut Self {
+        self.reason = r;
+        self
+    }
+
+    fn size(&self) -> usize {
+        let mut s = CdrSizer::new();
+        Time::size_cdr(&mut s);
+        s.size_string(&self.frame_id);
+        s.align(4);
+        s.size_raw(CONTROLLER_STATUS_FIXED_LEN);
+        Twist::size_cdr(&mut s);
+        Twist::size_cdr(&mut s);
+        Twist::size_cdr(&mut s);
+        size_reason_element(&mut s, self.reason.label);
+        s.size()
+    }
+
+    fn write_into(&self, buf: &mut [u8]) -> Result<(), CdrError> {
+        let mut w = CdrWriter::new(buf)?;
+        self.stamp.write_cdr(&mut w);
+        w.write_string(&self.frame_id);
+        self.reset_stamp.write_cdr(&mut w);
+        w.write_u32(self.stops);
+        w.write_u32(self.slowdowns);
+        w.write_u32(self.waits);
+        w.write_u32(self.blocks);
+        w.write_u8(self.mode);
+        w.write_u8(self.state);
+        w.write_u8(self.owner);
+        w.write_u8(self.robot_mode);
+        w.write_u8(self.verdict);
+        w.write_u8(self.speed_cap_term);
+        w.write_f32(self.speed_cap);
+        w.write_f32(self.free_distance);
+        w.write_f32(self.cross_track_error);
+        w.write_f32(self.goal_distance);
+        self.requested.write_cdr(&mut w);
+        self.sent.write_cdr(&mut w);
+        self.measured.write_cdr(&mut w);
+        write_reason_element(&mut w, &self.reason);
+        w.finish()
+    }
+
+    pub fn build(&self) -> Result<ControllerStatus<Vec<u8>>, CdrError> {
+        let mut buf = vec![0u8; self.size()];
+        self.write_into(&mut buf)?;
+        ControllerStatus::from_cdr(buf)
+    }
+
+    pub fn encode_into_vec(&self, buf: &mut Vec<u8>) -> Result<(), CdrError> {
+        buf.resize(self.size(), 0);
+        self.write_into(buf)
+    }
+
+    pub fn encode_into_slice(&self, buf: &mut [u8]) -> Result<usize, CdrError> {
+        let need = self.size();
+        if buf.len() < need {
+            return Err(CdrError::BufferTooShort {
+                need,
+                have: buf.len(),
+            });
+        }
+        self.write_into(&mut buf[..need])?;
+        Ok(need)
+    }
+}
+
+impl<B: AsRef<[u8]> + AsMut<[u8]>> ControllerStatus<B> {
+    pub fn set_stamp(&mut self, t: Time) -> Result<(), CdrError> {
+        wr_time(self.buf.as_mut(), CDR_HEADER_SIZE, t)
+    }
+    pub fn set_reset_stamp(&mut self, t: Time) -> Result<(), CdrError> {
+        wr_time(self.buf.as_mut(), self.offsets[0], t)
+    }
+    pub fn set_stops(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[0] + 8, v)
+    }
+    pub fn set_slowdowns(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[0] + 12, v)
+    }
+    pub fn set_waits(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[0] + 16, v)
+    }
+    pub fn set_blocks(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[0] + 20, v)
+    }
+    pub fn set_mode(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), self.offsets[0] + 24, v)
+    }
+    pub fn set_state(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), self.offsets[0] + 25, v)
+    }
+    pub fn set_owner(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), self.offsets[0] + 26, v)
+    }
+    pub fn set_robot_mode(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), self.offsets[0] + 27, v)
+    }
+    pub fn set_verdict(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), self.offsets[0] + 28, v)
+    }
+    pub fn set_speed_cap_term(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), self.offsets[0] + 29, v)
+    }
+    pub fn set_speed_cap(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[0] + 32, v)
+    }
+    pub fn set_free_distance(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[0] + 36, v)
+    }
+    pub fn set_cross_track_error(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[0] + 40, v)
+    }
+    pub fn set_goal_distance(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[0] + 44, v)
+    }
+    pub fn set_requested(&mut self, t: Twist) -> Result<(), CdrError> {
+        wr_twist(self.buf.as_mut(), self.offsets[1], t)
+    }
+    pub fn set_sent(&mut self, t: Twist) -> Result<(), CdrError> {
+        wr_twist(self.buf.as_mut(), self.offsets[1] + 48, t)
+    }
+    pub fn set_measured(&mut self, t: Twist) -> Result<(), CdrError> {
+        wr_twist(self.buf.as_mut(), self.offsets[1] + 96, t)
+    }
+}
+
+// ── ObstacleTrack<B> — edgefirst_msgs/msg/ObstacleTrack ─────────────
+//
+// CDR layout, standalone:
+//
+//   id                   CDR_HEADER_SIZE + 0   (u32)
+//   camera_track_id      CDR_HEADER_SIZE + 4   (u32)
+//   state                CDR_HEADER_SIZE + 8   (u8)
+//   sources              CDR_HEADER_SIZE + 9   (u8)
+//   dynamic              CDR_HEADER_SIZE + 10  (bool)
+//   label                CDR_HEADER_SIZE + 12  (string)
+//   → pad to 4 → offsets[0]:
+//   confidence           offsets[0]            (f32)
+//   → pad to 8 → offsets[1]:
+//   position             offsets[1] + 0        (Point, 24 B)
+//   velocity             offsets[1] + 24       (Vector3, 24 B)
+//   position_covariance  offsets[1] + 48       (f32[4])
+//   velocity_covariance  offsets[1] + 64       (f32[4])
+//   radius               offsets[1] + 80       (f32)
+//   expected_radius      offsets[1] + 84       (f32)
+//   height               offsets[1] + 88       (f32)
+//   points               offsets[1] + 92       (u32)
+//   age                  offsets[1] + 96       (f32)
+//   unseen               offsets[1] + 100      (f32)
+//   prediction_step      offsets[1] + 104      (f32)
+//   prediction           offsets[1] + 108      (u32 count, then Point elements at +112)
+//   → offsets[2]:
+//   prediction_sigma     offsets[2]            (u32 count, then f32 elements)
+//
+// Nested in a sequence the same fields follow one another from a 4-byte
+// boundary, with the same padding rules.
+
+/// Constants for [`ObstacleTrack`] fields.
+///
+/// **Experimental:** values may change until the schema is finalized.
+pub mod obstacle_track {
+    pub const STATE_UNKNOWN: u8 = 0;
+    /// Seen too few times to be relied on.
+    pub const STATE_TENTATIVE: u8 = 1;
+    pub const STATE_CONFIRMED: u8 = 2;
+    /// Not matched in the latest scans; position predicted.
+    pub const STATE_COASTING: u8 = 3;
+
+    /// `sources` bit: LiDAR.
+    pub const SOURCE_LIDAR: u8 = 1;
+    /// `sources` bit: camera.
+    pub const SOURCE_CAMERA: u8 = 2;
+    /// `sources` bit: radar.
+    pub const SOURCE_RADAR: u8 = 4;
+}
+
+/// Smallest encoded size of an ObstacleTrack, used to bound sequence counts.
+const OBSTACLE_TRACK_MIN_LEN: usize = 136;
+
+/// Bytes from the start of `position` to the count of `prediction`.
+const OBSTACLE_TRACK_FIXED_LEN: usize = 108;
+
+/// `edgefirst_msgs/msg/ObstacleTrack`: one object on the floor followed from
+/// scan to scan.
+///
+/// **Experimental:** a draft schema for testing the navigation prototype.
+/// Fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// Positions and velocities are on the floor, in the frame of the header of
+/// the [`ObstacleTrackArray`] that carries the track. Unknown scalars are
+/// NaN; unknown enums are 0; an unknown label is `""`.
+pub struct ObstacleTrack<B> {
+    buf: B,
+    offsets: [usize; 3],
+}
+
+impl<B> ObstacleTrack<B> {
+    /// Convert the buffer type without re-parsing the offset table.
+    #[inline]
+    pub fn map_buffer<C>(self, f: impl FnOnce(B) -> C) -> ObstacleTrack<C> {
+        ObstacleTrack {
+            buf: f(self.buf),
+            offsets: self.offsets,
+        }
+    }
+}
+
+/// Zero-copy view of an ObstacleTrack element within a CDR sequence.
+///
+/// Also the input [`ObstacleTrackArrayBuilder`] takes. `Default` is the
+/// unknown track: zero ids, enums, `points` and `prediction_step`, `dynamic`
+/// false, empty label and sequences, NaN for every other scalar.
+#[derive(Copy, Clone, Debug)]
+pub struct ObstacleTrackView<'a> {
+    /// Identity of the track.
+    pub id: u32,
+    /// The vision model's track of the same object; 0 when there is none.
+    pub camera_track_id: u32,
+    /// One of the [`obstacle_track`] `STATE_*` values.
+    pub state: u8,
+    /// Bitmask of [`obstacle_track`] `SOURCE_*` values.
+    pub sources: u8,
+    /// True when the object is expected to move.
+    pub dynamic: bool,
+    /// Label of the object's class.
+    pub label: &'a str,
+    /// Share of the track's points that carried the label, 0 to 1.
+    pub confidence: f32,
+    /// Position of the centre of the track.
+    pub position: Point,
+    /// Velocity in m/s.
+    pub velocity: Vector3,
+    /// Covariance of position in x and y, 2 by 2, row-major, in m².
+    pub position_covariance: [f32; 4],
+    /// Covariance of velocity in x and y, 2 by 2, row-major, in (m/s)².
+    pub velocity_covariance: [f32; 4],
+    /// Radius in metres on the floor.
+    pub radius: f32,
+    /// Radius in metres the object's class is expected to have.
+    pub expected_radius: f32,
+    /// Height in metres of the top of the object above the floor.
+    pub height: f32,
+    /// Obstacle points of this scan within the radius.
+    pub points: u32,
+    /// Seconds since the track began.
+    pub age: f32,
+    /// Seconds since the track was last matched to a measurement.
+    pub unseen: f32,
+    /// Seconds between the entries of `prediction`; 0 when there is none.
+    pub prediction_step: f32,
+    /// Predicted positions after 1, 2, 3 … steps. The schema allows at
+    /// most 16.
+    pub prediction: PointSeq<'a>,
+    /// Standard deviation in metres of each predicted position.
+    pub prediction_sigma: &'a [f32],
+}
+
+impl Default for ObstacleTrackView<'_> {
+    fn default() -> Self {
+        ObstacleTrackView {
+            id: 0,
+            camera_track_id: 0,
+            state: obstacle_track::STATE_UNKNOWN,
+            sources: 0,
+            dynamic: false,
+            label: "",
+            confidence: f32::NAN,
+            position: NAN_POINT,
+            velocity: NAN_VECTOR3,
+            position_covariance: [f32::NAN; 4],
+            velocity_covariance: [f32::NAN; 4],
+            radius: f32::NAN,
+            expected_radius: f32::NAN,
+            height: f32::NAN,
+            points: 0,
+            age: f32::NAN,
+            unseen: f32::NAN,
+            prediction_step: 0.0,
+            prediction: PointSeq::EMPTY,
+            prediction_sigma: &[],
+        }
+    }
+}
+
+fn scan_f32x4(c: &mut CdrCursor<'_>) -> Result<[f32; 4], CdrError> {
+    Ok([c.read_f32()?, c.read_f32()?, c.read_f32()?, c.read_f32()?])
+}
+
+pub(crate) fn scan_obstacle_track_element<'a>(
+    c: &mut CdrCursor<'a>,
+) -> Result<ObstacleTrackView<'a>, CdrError> {
+    let id = c.read_u32()?;
+    let camera_track_id = c.read_u32()?;
+    let state = c.read_u8()?;
+    let sources = c.read_u8()?;
+    let dynamic = c.read_bool()?;
+    let label = c.read_string()?;
+    let confidence = c.read_f32()?;
+    let position = Point::read_cdr(c)?;
+    let velocity = Vector3::read_cdr(c)?;
+    let position_covariance = scan_f32x4(c)?;
+    let velocity_covariance = scan_f32x4(c)?;
+    let radius = c.read_f32()?;
+    let expected_radius = c.read_f32()?;
+    let height = c.read_f32()?;
+    let points = c.read_u32()?;
+    let age = c.read_f32()?;
+    let unseen = c.read_f32()?;
+    let prediction_step = c.read_f32()?;
+    let prediction = scan_point_seq(c)?;
+    let prediction_sigma = scan_f32_seq(c)?;
+    Ok(ObstacleTrackView {
+        id,
+        camera_track_id,
+        state,
+        sources,
+        dynamic,
+        label,
+        confidence,
+        position,
+        velocity,
+        position_covariance,
+        velocity_covariance,
+        radius,
+        expected_radius,
+        height,
+        points,
+        age,
+        unseen,
+        prediction_step,
+        prediction,
+        prediction_sigma,
+    })
+}
+
+pub(crate) fn write_obstacle_track_element(w: &mut CdrWriter<'_>, t: &ObstacleTrackView<'_>) {
+    w.write_u32(t.id);
+    w.write_u32(t.camera_track_id);
+    w.write_u8(t.state);
+    w.write_u8(t.sources);
+    w.write_bool(t.dynamic);
+    w.write_string(t.label);
+    w.write_f32(t.confidence);
+    t.position.write_cdr(w);
+    t.velocity.write_cdr(w);
+    for v in t.position_covariance {
+        w.write_f32(v);
+    }
+    for v in t.velocity_covariance {
+        w.write_f32(v);
+    }
+    w.write_f32(t.radius);
+    w.write_f32(t.expected_radius);
+    w.write_f32(t.height);
+    w.write_u32(t.points);
+    w.write_f32(t.age);
+    w.write_f32(t.unseen);
+    w.write_f32(t.prediction_step);
+    write_point_seq(w, &t.prediction);
+    write_f32_seq(w, t.prediction_sigma);
+}
+
+pub(crate) fn size_obstacle_track_element(
+    s: &mut CdrSizer,
+    label: &str,
+    prediction_len: usize,
+    prediction_sigma_len: usize,
+) {
+    s.size_u32();
+    s.size_u32();
+    s.size_u8();
+    s.size_u8();
+    s.size_bool();
+    s.size_string(label);
+    s.size_f32();
+    Point::size_cdr(s);
+    s.size_raw(OBSTACLE_TRACK_FIXED_LEN - Point::CDR_SIZE);
+    size_point_seq(s, prediction_len);
+    size_f32_seq(s, prediction_sigma_len);
+}
+
+impl<'a> ObstacleTrack<&'a [u8]> {
+    /// Parse a standalone ObstacleTrack CDR buffer into a view that borrows
+    /// `buf`.
+    ///
+    /// # Errors
+    /// Returns a [`CdrError`] if the buffer is truncated or malformed.
+    pub fn from_cdr_as_view(buf: &'a [u8]) -> Result<ObstacleTrackView<'a>, CdrError> {
+        let mut c = CdrCursor::new(buf)?;
+        scan_obstacle_track_element(&mut c)
+    }
+}
+
+impl<B: AsRef<[u8]>> ObstacleTrack<B> {
+    /// Wraps a CDR buffer, validating that every field is present.
+    ///
+    /// # Errors
+    /// Returns a [`CdrError`] if the buffer is truncated or malformed.
+    pub fn from_cdr(buf: B) -> Result<Self, CdrError> {
+        let mut c = CdrCursor::new(buf.as_ref())?;
+        c.read_u32()?;
+        c.read_u32()?;
+        c.read_u8()?;
+        c.read_u8()?;
+        c.read_bool()?;
+        let _ = c.read_string()?;
+        c.align(4);
+        let o0 = c.offset();
+        c.read_f32()?;
+        c.align(8);
+        let o1 = c.offset();
+        c.skip(OBSTACLE_TRACK_FIXED_LEN)?;
+        scan_point_seq(&mut c)?;
+        let o2 = c.offset();
+        let raw = c.read_u32()?;
+        let count = c.check_seq_count(raw, 4)?;
+        c.skip_seq_4(count)?;
+        Ok(ObstacleTrack {
+            offsets: [o0, o1, o2],
+            buf,
+        })
+    }
+
+    /// Identity of the track.
+    #[inline]
+    pub fn id(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), CDR_HEADER_SIZE)
+    }
+    /// The vision model's track of the same object; 0 when there is none.
+    #[inline]
+    pub fn camera_track_id(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), CDR_HEADER_SIZE + 4)
+    }
+    /// One of the [`obstacle_track`] `STATE_*` values.
+    #[inline]
+    pub fn state(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), CDR_HEADER_SIZE + 8)
+    }
+    /// Bitmask of [`obstacle_track`] `SOURCE_*` values.
+    #[inline]
+    pub fn sources(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), CDR_HEADER_SIZE + 9)
+    }
+    /// True when the object is expected to move.
+    #[inline]
+    pub fn dynamic(&self) -> bool {
+        rd_bool(self.buf.as_ref(), CDR_HEADER_SIZE + 10)
+    }
+    /// Label of the object's class; `""` when unknown.
+    pub fn label(&self) -> &str {
+        rd_string(self.buf.as_ref(), CDR_HEADER_SIZE + 12).0
+    }
+    /// Share of the track's points that carried the label, 0 to 1.
+    pub fn confidence(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[0])
+    }
+    /// Position of the centre of the track.
+    pub fn position(&self) -> Point {
+        let (x, y, z) = rd_xyz(self.buf.as_ref(), self.offsets[1]);
+        Point { x, y, z }
+    }
+    /// Velocity in m/s; NaN until known.
+    pub fn velocity(&self) -> Vector3 {
+        let (x, y, z) = rd_xyz(self.buf.as_ref(), self.offsets[1] + 24);
+        Vector3 { x, y, z }
+    }
+    /// Covariance of position in x and y, 2 by 2, row-major, in m².
+    pub fn position_covariance(&self) -> [f32; 4] {
+        rd_f32x4(self.buf.as_ref(), self.offsets[1] + 48)
+    }
+    /// Covariance of velocity in x and y, 2 by 2, row-major, in (m/s)².
+    pub fn velocity_covariance(&self) -> [f32; 4] {
+        rd_f32x4(self.buf.as_ref(), self.offsets[1] + 64)
+    }
+    /// Radius in metres on the floor.
+    pub fn radius(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 80)
+    }
+    /// Radius in metres the object's class is expected to have.
+    pub fn expected_radius(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 84)
+    }
+    /// Height in metres of the top of the object above the floor.
+    pub fn height(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 88)
+    }
+    /// Obstacle points of this scan within the radius.
+    pub fn points(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[1] + 92)
+    }
+    /// Seconds since the track began.
+    pub fn age(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 96)
+    }
+    /// Seconds since the track was last matched to a measurement.
+    pub fn unseen(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 100)
+    }
+    /// Seconds between the entries of `prediction()`; 0 when there is none.
+    pub fn prediction_step(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 104)
+    }
+    /// Number of entries in `prediction()`.
+    pub fn prediction_len(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[1] + 108)
+    }
+    /// Predicted positions after 1, 2, 3 … steps.
+    pub fn prediction(&self) -> PointSeq<'_> {
+        let b = self.buf.as_ref();
+        let start = self.offsets[1] + 112;
+        let count = rd_u32(b, self.offsets[1] + 108) as usize;
+        PointSeq(PointSeqRepr::Cdr(
+            &b[start..start + count * Point::CDR_SIZE],
+        ))
+    }
+    /// Standard deviation in metres of each predicted position.
+    pub fn prediction_sigma(&self) -> &[f32] {
+        let b = self.buf.as_ref();
+        let count = rd_u32(b, self.offsets[2]) as usize;
+        rd_slice_f32(b, self.offsets[2] + 4, count)
+    }
+
+    /// Every field as an [`ObstacleTrackView`] borrowing this message.
+    pub fn as_view(&self) -> ObstacleTrackView<'_> {
+        scan_obstacle_track_element(&mut CdrCursor::resume(self.buf.as_ref(), CDR_HEADER_SIZE))
+            .expect("track validated during from_cdr")
+    }
+
+    #[inline]
+    pub fn as_cdr(&self) -> &[u8] {
+        self.buf.as_ref()
+    }
+    pub fn to_cdr(&self) -> Vec<u8> {
+        self.buf.as_ref().to_vec()
+    }
+}
+
+impl ObstacleTrack<Vec<u8>> {
+    pub fn into_cdr(self) -> Vec<u8> {
+        self.buf
+    }
+
+    /// Start a new [`ObstacleTrackBuilder`]. Every field defaults to its
+    /// unknown value, as [`ObstacleTrackView::default`].
+    pub fn builder<'a>() -> ObstacleTrackBuilder<'a> {
+        ObstacleTrackBuilder::new()
+    }
+}
+
+// ── ObstacleTrackBuilder<'a> ────────────────────────────────────────
+
+/// Builder for `ObstacleTrack<Vec<u8>>` with buffer-reuse finalizers.
+///
+/// `prediction` and `prediction_sigma` are borrowed from caller-owned
+/// slices, which must remain valid until `build()`, `encode_into_vec()`, or
+/// `encode_into_slice()` is called.
+pub struct ObstacleTrackBuilder<'a> {
+    id: u32,
+    camera_track_id: u32,
+    state: u8,
+    sources: u8,
+    dynamic: bool,
+    label: std::borrow::Cow<'a, str>,
+    confidence: f32,
+    position: Point,
+    velocity: Vector3,
+    position_covariance: [f32; 4],
+    velocity_covariance: [f32; 4],
+    radius: f32,
+    expected_radius: f32,
+    height: f32,
+    points: u32,
+    age: f32,
+    unseen: f32,
+    prediction_step: f32,
+    prediction: PointSeq<'a>,
+    prediction_sigma: &'a [f32],
+}
+
+impl<'a> Default for ObstacleTrackBuilder<'a> {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            camera_track_id: 0,
+            state: obstacle_track::STATE_UNKNOWN,
+            sources: 0,
+            dynamic: false,
+            label: std::borrow::Cow::Borrowed(""),
+            confidence: f32::NAN,
+            position: NAN_POINT,
+            velocity: NAN_VECTOR3,
+            position_covariance: [f32::NAN; 4],
+            velocity_covariance: [f32::NAN; 4],
+            radius: f32::NAN,
+            expected_radius: f32::NAN,
+            height: f32::NAN,
+            points: 0,
+            age: f32::NAN,
+            unseen: f32::NAN,
+            prediction_step: 0.0,
+            prediction: PointSeq::EMPTY,
+            prediction_sigma: &[],
+        }
+    }
+}
+
+impl<'a> ObstacleTrackBuilder<'a> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn id(&mut self, v: u32) -> &mut Self {
+        self.id = v;
+        self
+    }
+    pub fn camera_track_id(&mut self, v: u32) -> &mut Self {
+        self.camera_track_id = v;
+        self
+    }
+    pub fn state(&mut self, v: u8) -> &mut Self {
+        self.state = v;
+        self
+    }
+    pub fn sources(&mut self, v: u8) -> &mut Self {
+        self.sources = v;
+        self
+    }
+    pub fn dynamic(&mut self, v: bool) -> &mut Self {
+        self.dynamic = v;
+        self
+    }
+    pub fn label(&mut self, s: impl Into<std::borrow::Cow<'a, str>>) -> &mut Self {
+        self.label = s.into();
+        self
+    }
+    pub fn confidence(&mut self, v: f32) -> &mut Self {
+        self.confidence = v;
+        self
+    }
+    pub fn position(&mut self, p: Point) -> &mut Self {
+        self.position = p;
+        self
+    }
+    pub fn velocity(&mut self, v: Vector3) -> &mut Self {
+        self.velocity = v;
+        self
+    }
+    pub fn position_covariance(&mut self, v: [f32; 4]) -> &mut Self {
+        self.position_covariance = v;
+        self
+    }
+    pub fn velocity_covariance(&mut self, v: [f32; 4]) -> &mut Self {
+        self.velocity_covariance = v;
+        self
+    }
+    pub fn radius(&mut self, v: f32) -> &mut Self {
+        self.radius = v;
+        self
+    }
+    pub fn expected_radius(&mut self, v: f32) -> &mut Self {
+        self.expected_radius = v;
+        self
+    }
+    pub fn height(&mut self, v: f32) -> &mut Self {
+        self.height = v;
+        self
+    }
+    pub fn points(&mut self, v: u32) -> &mut Self {
+        self.points = v;
+        self
+    }
+    pub fn age(&mut self, v: f32) -> &mut Self {
+        self.age = v;
+        self
+    }
+    pub fn unseen(&mut self, v: f32) -> &mut Self {
+        self.unseen = v;
+        self
+    }
+    pub fn prediction_step(&mut self, v: f32) -> &mut Self {
+        self.prediction_step = v;
+        self
+    }
+    /// Set `prediction` from a slice of points or a [`PointSeq`]. The
+    /// schema allows at most 16.
+    pub fn prediction(&mut self, v: impl Into<PointSeq<'a>>) -> &mut Self {
+        self.prediction = v.into();
+        self
+    }
+    pub fn prediction_sigma(&mut self, v: &'a [f32]) -> &mut Self {
+        self.prediction_sigma = v;
+        self
+    }
+
+    /// The fields set so far as an [`ObstacleTrackView`] borrowing this
+    /// builder.
+    pub fn as_view(&self) -> ObstacleTrackView<'_> {
+        ObstacleTrackView {
+            id: self.id,
+            camera_track_id: self.camera_track_id,
+            state: self.state,
+            sources: self.sources,
+            dynamic: self.dynamic,
+            label: &self.label,
+            confidence: self.confidence,
+            position: self.position,
+            velocity: self.velocity,
+            position_covariance: self.position_covariance,
+            velocity_covariance: self.velocity_covariance,
+            radius: self.radius,
+            expected_radius: self.expected_radius,
+            height: self.height,
+            points: self.points,
+            age: self.age,
+            unseen: self.unseen,
+            prediction_step: self.prediction_step,
+            prediction: self.prediction,
+            prediction_sigma: self.prediction_sigma,
+        }
+    }
+
+    fn size(&self) -> usize {
+        let mut s = CdrSizer::new();
+        size_obstacle_track_element(
+            &mut s,
+            &self.label,
+            self.prediction.len(),
+            self.prediction_sigma.len(),
+        );
+        s.size()
+    }
+
+    fn write_into(&self, buf: &mut [u8]) -> Result<(), CdrError> {
+        let mut w = CdrWriter::new(buf)?;
+        write_obstacle_track_element(&mut w, &self.as_view());
+        w.finish()
+    }
+
+    pub fn build(&self) -> Result<ObstacleTrack<Vec<u8>>, CdrError> {
+        let mut buf = vec![0u8; self.size()];
+        self.write_into(&mut buf)?;
+        ObstacleTrack::from_cdr(buf)
+    }
+
+    pub fn encode_into_vec(&self, buf: &mut Vec<u8>) -> Result<(), CdrError> {
+        buf.resize(self.size(), 0);
+        self.write_into(buf)
+    }
+
+    pub fn encode_into_slice(&self, buf: &mut [u8]) -> Result<usize, CdrError> {
+        let need = self.size();
+        if buf.len() < need {
+            return Err(CdrError::BufferTooShort {
+                need,
+                have: buf.len(),
+            });
+        }
+        self.write_into(&mut buf[..need])?;
+        Ok(need)
+    }
+}
+
+impl<B: AsRef<[u8]> + AsMut<[u8]>> ObstacleTrack<B> {
+    pub fn set_id(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), CDR_HEADER_SIZE, v)
+    }
+    pub fn set_camera_track_id(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), CDR_HEADER_SIZE + 4, v)
+    }
+    pub fn set_state(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), CDR_HEADER_SIZE + 8, v)
+    }
+    pub fn set_sources(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), CDR_HEADER_SIZE + 9, v)
+    }
+    pub fn set_dynamic(&mut self, v: bool) -> Result<(), CdrError> {
+        wr_bool(self.buf.as_mut(), CDR_HEADER_SIZE + 10, v)
+    }
+    pub fn set_confidence(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[0], v)
+    }
+    pub fn set_position(&mut self, p: Point) -> Result<(), CdrError> {
+        wr_xyz(self.buf.as_mut(), self.offsets[1], p.x, p.y, p.z)
+    }
+    pub fn set_velocity(&mut self, v: Vector3) -> Result<(), CdrError> {
+        wr_xyz(self.buf.as_mut(), self.offsets[1] + 24, v.x, v.y, v.z)
+    }
+    pub fn set_position_covariance(&mut self, v: [f32; 4]) -> Result<(), CdrError> {
+        wr_f32x4(self.buf.as_mut(), self.offsets[1] + 48, v)
+    }
+    pub fn set_velocity_covariance(&mut self, v: [f32; 4]) -> Result<(), CdrError> {
+        wr_f32x4(self.buf.as_mut(), self.offsets[1] + 64, v)
+    }
+    pub fn set_radius(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 80, v)
+    }
+    pub fn set_expected_radius(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 84, v)
+    }
+    pub fn set_height(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 88, v)
+    }
+    pub fn set_points(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[1] + 92, v)
+    }
+    pub fn set_age(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 96, v)
+    }
+    pub fn set_unseen(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 100, v)
+    }
+    pub fn set_prediction_step(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 104, v)
+    }
+}
+
+// ── ObstacleTrackArray<B> — edgefirst_msgs/msg/ObstacleTrackArray ───
+//
+// CDR layout: Header → pad to 4 → offsets[0]:
+//   tracks (u32 count, then ObstacleTrack elements)
+
+/// `edgefirst_msgs/msg/ObstacleTrackArray`: the tracks of one scan.
+///
+/// **Experimental:** a draft schema for testing the navigation prototype.
+/// Fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `stamp()` is the stamp of the source scan. `frame_id()` is the frame the
+/// tracks are expressed in.
+pub struct ObstacleTrackArray<B> {
+    buf: B,
+    offsets: [usize; 1],
+}
+
+impl<B> ObstacleTrackArray<B> {
+    /// Convert the buffer type without re-parsing the offset table.
+    #[inline]
+    pub fn map_buffer<C>(self, f: impl FnOnce(B) -> C) -> ObstacleTrackArray<C> {
+        ObstacleTrackArray {
+            buf: f(self.buf),
+            offsets: self.offsets,
+        }
+    }
+}
+
+/// Collect the validated `tracks` sequence whose count is at `pos`.
+fn rd_tracks(b: &[u8], pos: usize) -> Vec<ObstacleTrackView<'_>> {
+    let count = rd_u32(b, pos) as usize;
+    let mut c = CdrCursor::resume(b, pos + 4);
+    (0..count)
+        .map(|_| scan_obstacle_track_element(&mut c).expect("tracks validated during from_cdr"))
+        .collect()
+}
+
+impl<B: AsRef<[u8]>> ObstacleTrackArray<B> {
+    /// Wraps a CDR buffer, validating that every field is present.
+    ///
+    /// # Errors
+    /// Returns a [`CdrError`] if the buffer is truncated or malformed.
+    pub fn from_cdr(buf: B) -> Result<Self, CdrError> {
+        let header = Header::<&[u8]>::from_cdr(buf.as_ref())?;
+        let mut c = CdrCursor::resume(buf.as_ref(), header.end_offset());
+        c.align(4);
+        let o0 = c.offset();
+        let raw = c.read_u32()?;
+        let count = c.check_seq_count(raw, OBSTACLE_TRACK_MIN_LEN)?;
+        for _ in 0..count {
+            scan_obstacle_track_element(&mut c)?;
+        }
+        Ok(ObstacleTrackArray { offsets: [o0], buf })
+    }
+
+    /// Returns a `Header` view by re-parsing the CDR buffer prefix.
+    pub fn header(&self) -> Header<&[u8]> {
+        Header::from_cdr(self.buf.as_ref()).expect("header bytes validated during from_cdr")
+    }
+    pub fn stamp(&self) -> Time {
+        rd_time(self.buf.as_ref(), CDR_HEADER_SIZE)
+    }
+    pub fn frame_id(&self) -> &str {
+        rd_string(self.buf.as_ref(), CDR_HEADER_SIZE + 8).0
+    }
+    /// Number of entries in `tracks()`.
+    pub fn tracks_len(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[0])
+    }
+    /// Tracks of this scan.
+    pub fn tracks(&self) -> Vec<ObstacleTrackView<'_>> {
+        rd_tracks(self.buf.as_ref(), self.offsets[0])
+    }
+
+    #[inline]
+    pub fn as_cdr(&self) -> &[u8] {
+        self.buf.as_ref()
+    }
+    pub fn to_cdr(&self) -> Vec<u8> {
+        self.buf.as_ref().to_vec()
+    }
+}
+
+impl<'a> ObstacleTrackArray<&'a [u8]> {
+    /// [`tracks`](Self::tracks) as views that borrow the backing buffer
+    /// instead of `self`.
+    pub fn tracks_borrowed(&self) -> Vec<ObstacleTrackView<'a>> {
+        rd_tracks(self.buf, self.offsets[0])
+    }
+}
+
+impl ObstacleTrackArray<Vec<u8>> {
+    pub fn into_cdr(self) -> Vec<u8> {
+        self.buf
+    }
+
+    /// Start a new [`ObstacleTrackArrayBuilder`] with a zero stamp, an empty
+    /// `frame_id` and no tracks.
+    pub fn builder<'a>() -> ObstacleTrackArrayBuilder<'a> {
+        ObstacleTrackArrayBuilder::new()
+    }
+}
+
+// ── ObstacleTrackArrayBuilder<'a> ───────────────────────────────────
+
+/// Builder for `ObstacleTrackArray<Vec<u8>>` with buffer-reuse finalizers.
+///
+/// `tracks` is borrowed from a caller-owned slice, and every
+/// [`ObstacleTrackView`] borrows its `label`, `prediction` and
+/// `prediction_sigma` from caller memory. All borrows must remain valid
+/// until `build()`, `encode_into_vec()`, or `encode_into_slice()` is called.
+pub struct ObstacleTrackArrayBuilder<'a> {
+    stamp: Time,
+    frame_id: std::borrow::Cow<'a, str>,
+    tracks: &'a [ObstacleTrackView<'a>],
+}
+
+impl<'a> Default for ObstacleTrackArrayBuilder<'a> {
+    fn default() -> Self {
+        Self {
+            stamp: ZERO_TIME,
+            frame_id: std::borrow::Cow::Borrowed(""),
+            tracks: &[],
+        }
+    }
+}
+
+impl<'a> ObstacleTrackArrayBuilder<'a> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn stamp(&mut self, t: Time) -> &mut Self {
+        self.stamp = t;
+        self
+    }
+    pub fn frame_id(&mut self, s: impl Into<std::borrow::Cow<'a, str>>) -> &mut Self {
+        self.frame_id = s.into();
+        self
+    }
+    /// Set `tracks`. The schema allows at most 64.
+    pub fn tracks(&mut self, t: &'a [ObstacleTrackView<'a>]) -> &mut Self {
+        self.tracks = t;
+        self
+    }
+
+    fn size(&self) -> usize {
+        let mut s = CdrSizer::new();
+        Time::size_cdr(&mut s);
+        s.size_string(&self.frame_id);
+        s.size_u32();
+        for t in self.tracks {
+            size_obstacle_track_element(
+                &mut s,
+                t.label,
+                t.prediction.len(),
+                t.prediction_sigma.len(),
+            );
+        }
+        s.size()
+    }
+
+    fn write_into(&self, buf: &mut [u8]) -> Result<(), CdrError> {
+        let mut w = CdrWriter::new(buf)?;
+        self.stamp.write_cdr(&mut w);
+        w.write_string(&self.frame_id);
+        w.write_u32(self.tracks.len() as u32);
+        for t in self.tracks {
+            write_obstacle_track_element(&mut w, t);
+        }
+        w.finish()
+    }
+
+    pub fn build(&self) -> Result<ObstacleTrackArray<Vec<u8>>, CdrError> {
+        let mut buf = vec![0u8; self.size()];
+        self.write_into(&mut buf)?;
+        ObstacleTrackArray::from_cdr(buf)
+    }
+
+    pub fn encode_into_vec(&self, buf: &mut Vec<u8>) -> Result<(), CdrError> {
+        buf.resize(self.size(), 0);
+        self.write_into(buf)
+    }
+
+    pub fn encode_into_slice(&self, buf: &mut [u8]) -> Result<usize, CdrError> {
+        let need = self.size();
+        if buf.len() < need {
+            return Err(CdrError::BufferTooShort {
+                need,
+                have: buf.len(),
+            });
+        }
+        self.write_into(&mut buf[..need])?;
+        Ok(need)
+    }
+}
+
+impl<B: AsRef<[u8]> + AsMut<[u8]>> ObstacleTrackArray<B> {
+    pub fn set_stamp(&mut self, t: Time) -> Result<(), CdrError> {
+        wr_time(self.buf.as_mut(), CDR_HEADER_SIZE, t)
+    }
+}
+
+// ── SurfaceGrid<B> — edgefirst_msgs/msg/SurfaceGrid ─────────────────
+//
+// CDR layout: Header → offsets[0]:
+//   info    (MapMetaData, 76 or 80 B by its start position)
+//   → offsets[1]: labels (u32 count, then strings)
+//   → pad to 4 → offsets[2]: cost (u32 count, then bytes)
+//   → pad to 4 → offsets[3]: data (u32 count, then bytes)
+
+/// Constants for [`SurfaceGrid`] fields.
+///
+/// **Experimental:** values may change until the schema is finalized.
+pub mod surface_grid {
+    /// `cost` value: as free floor.
+    pub const COST_FREE: u8 = 0;
+    /// `cost` value: not to be crossed.
+    pub const COST_IMPASSABLE: u8 = 100;
+
+    /// `data` value: the cell's class is unknown.
+    pub const CLASS_UNKNOWN: u8 = 255;
+}
+
+/// `edgefirst_msgs/msg/SurfaceGrid`: the class of floor surface in each cell
+/// of a costmap grid.
+///
+/// **Experimental:** a draft schema for testing the navigation prototype.
+/// Fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `stamp()` is the stamp of the source scan. `frame_id()` is the frame the
+/// grid is expressed in. `labels()` and `cost()` have the same length, and
+/// each `data()` byte indexes them or is [`surface_grid::CLASS_UNKNOWN`].
+pub struct SurfaceGrid<B> {
+    buf: B,
+    offsets: [usize; 4],
+}
+
+impl<B> SurfaceGrid<B> {
+    /// Convert the buffer type without re-parsing the offset table.
+    #[inline]
+    pub fn map_buffer<C>(self, f: impl FnOnce(B) -> C) -> SurfaceGrid<C> {
+        SurfaceGrid {
+            buf: f(self.buf),
+            offsets: self.offsets,
+        }
+    }
+}
+
+impl<B: AsRef<[u8]>> SurfaceGrid<B> {
+    /// Wraps a CDR buffer, validating that every field is present.
+    ///
+    /// # Errors
+    /// Returns a [`CdrError`] if the buffer is truncated or malformed.
+    pub fn from_cdr(buf: B) -> Result<Self, CdrError> {
+        let header = Header::<&[u8]>::from_cdr(buf.as_ref())?;
+        let o0 = header.end_offset();
+        let mut c = CdrCursor::resume(buf.as_ref(), o0);
+        MapMetaData::read_cdr(&mut c)?;
+        let o1 = c.offset();
+        scan_string_seq(&mut c)?;
+        c.align(4);
+        let o2 = c.offset();
+        c.read_bytes()?;
+        c.align(4);
+        let o3 = c.offset();
+        c.read_bytes()?;
+        Ok(SurfaceGrid {
+            offsets: [o0, o1, o2, o3],
+            buf,
+        })
+    }
+
+    /// Returns a `Header` view by re-parsing the CDR buffer prefix.
+    pub fn header(&self) -> Header<&[u8]> {
+        Header::from_cdr(self.buf.as_ref()).expect("header bytes validated during from_cdr")
+    }
+    pub fn stamp(&self) -> Time {
+        rd_time(self.buf.as_ref(), CDR_HEADER_SIZE)
+    }
+    pub fn frame_id(&self) -> &str {
+        rd_string(self.buf.as_ref(), CDR_HEADER_SIZE + 8).0
+    }
+    /// Cells of the grid.
+    pub fn info(&self) -> MapMetaData {
+        let mut c = CdrCursor::resume(self.buf.as_ref(), self.offsets[0]);
+        MapMetaData::read_cdr(&mut c).expect("info validated during from_cdr")
+    }
+    /// Number of entries in `labels()`.
+    pub fn labels_len(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[1])
+    }
+    /// Labels of the surface classes.
+    pub fn labels(&self) -> Vec<&str> {
+        rd_string_seq(self.buf.as_ref(), self.offsets[1])
+    }
+    /// Cost of crossing each class, indexed as `labels()`.
+    pub fn cost(&self) -> &[u8] {
+        rd_bytes(self.buf.as_ref(), self.offsets[2]).0
+    }
+    /// Index into `labels()` of each cell's class, row-major from the grid's
+    /// origin.
+    pub fn data(&self) -> &[u8] {
+        rd_bytes(self.buf.as_ref(), self.offsets[3]).0
+    }
+
+    #[inline]
+    pub fn as_cdr(&self) -> &[u8] {
+        self.buf.as_ref()
+    }
+    pub fn to_cdr(&self) -> Vec<u8> {
+        self.buf.as_ref().to_vec()
+    }
+}
+
+impl SurfaceGrid<Vec<u8>> {
+    pub fn into_cdr(self) -> Vec<u8> {
+        self.buf
+    }
+
+    /// Start a new [`SurfaceGridBuilder`] with a zero stamp, an empty
+    /// `frame_id`, a zero `info` and empty sequences.
+    pub fn builder<'a>() -> SurfaceGridBuilder<'a> {
+        SurfaceGridBuilder::new()
+    }
+}
+
+// ── SurfaceGridBuilder<'a> ──────────────────────────────────────────
+
+/// Builder for `SurfaceGrid<Vec<u8>>` with buffer-reuse finalizers.
+///
+/// `labels`, `cost` and `data` are borrowed from caller-owned slices, which
+/// must remain valid until `build()`, `encode_into_vec()`, or
+/// `encode_into_slice()` is called.
+pub struct SurfaceGridBuilder<'a> {
+    stamp: Time,
+    frame_id: std::borrow::Cow<'a, str>,
+    info: MapMetaData,
+    labels: &'a [&'a str],
+    cost: &'a [u8],
+    data: &'a [u8],
+}
+
+impl<'a> Default for SurfaceGridBuilder<'a> {
+    fn default() -> Self {
+        Self {
+            stamp: ZERO_TIME,
+            frame_id: std::borrow::Cow::Borrowed(""),
+            info: MapMetaData {
+                map_load_time: ZERO_TIME,
+                resolution: 0.0,
+                width: 0,
+                height: 0,
+                origin: Pose {
+                    position: Point {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                    },
+                    orientation: Quaternion {
+                        x: 0.0,
+                        y: 0.0,
+                        z: 0.0,
+                        w: 0.0,
+                    },
+                },
+            },
+            labels: &[],
+            cost: &[],
+            data: &[],
+        }
+    }
+}
+
+impl<'a> SurfaceGridBuilder<'a> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn stamp(&mut self, t: Time) -> &mut Self {
+        self.stamp = t;
+        self
+    }
+    pub fn frame_id(&mut self, s: impl Into<std::borrow::Cow<'a, str>>) -> &mut Self {
+        self.frame_id = s.into();
+        self
+    }
+    pub fn info(&mut self, info: MapMetaData) -> &mut Self {
+        self.info = info;
+        self
+    }
+    /// Set `labels`. The schema allows at most 255.
+    pub fn labels(&mut self, v: &'a [&'a str]) -> &mut Self {
+        self.labels = v;
+        self
+    }
+    /// Set `cost`, one entry for each label.
+    pub fn cost(&mut self, v: &'a [u8]) -> &mut Self {
+        self.cost = v;
+        self
+    }
+    pub fn data(&mut self, v: &'a [u8]) -> &mut Self {
+        self.data = v;
+        self
+    }
+
+    fn size(&self) -> usize {
+        let mut s = CdrSizer::new();
+        Time::size_cdr(&mut s);
+        s.size_string(&self.frame_id);
+        MapMetaData::size_cdr(&mut s);
+        size_string_seq(&mut s, self.labels);
+        s.size_bytes(self.cost.len());
+        s.size_bytes(self.data.len());
+        s.size()
+    }
+
+    fn write_into(&self, buf: &mut [u8]) -> Result<(), CdrError> {
+        let mut w = CdrWriter::new(buf)?;
+        self.stamp.write_cdr(&mut w);
+        w.write_string(&self.frame_id);
+        self.info.write_cdr(&mut w);
+        write_string_seq(&mut w, self.labels);
+        w.write_bytes(self.cost);
+        w.write_bytes(self.data);
+        w.finish()
+    }
+
+    pub fn build(&self) -> Result<SurfaceGrid<Vec<u8>>, CdrError> {
+        let mut buf = vec![0u8; self.size()];
+        self.write_into(&mut buf)?;
+        SurfaceGrid::from_cdr(buf)
+    }
+
+    pub fn encode_into_vec(&self, buf: &mut Vec<u8>) -> Result<(), CdrError> {
+        buf.resize(self.size(), 0);
+        self.write_into(buf)
+    }
+
+    pub fn encode_into_slice(&self, buf: &mut [u8]) -> Result<usize, CdrError> {
+        let need = self.size();
+        if buf.len() < need {
+            return Err(CdrError::BufferTooShort {
+                need,
+                have: buf.len(),
+            });
+        }
+        self.write_into(&mut buf[..need])?;
+        Ok(need)
+    }
+}
+
+impl<B: AsRef<[u8]> + AsMut<[u8]>> SurfaceGrid<B> {
+    pub fn set_stamp(&mut self, t: Time) -> Result<(), CdrError> {
+        wr_time(self.buf.as_mut(), CDR_HEADER_SIZE, t)
+    }
+}
+
+// ── LidarInfo<B> — edgefirst_msgs/msg/LidarInfo ─────────────────────
+//
+// CDR layout: Header → offsets[0]:
+//   family            offsets[0]  (string)
+//   model             offsets[1]  (string)
+//   serial            offsets[2]  (string)
+//   firmware          offsets[3]  (string)
+//   parameter_names   offsets[4]  (u32 count, then strings)
+//   parameter_values  offsets[5]  (u32 count, then strings)
+//   time_sync         offsets[6]  (u8)
+//
+// then pad to 4 → offsets[7], at constant deltas:
+//
+//   scan_rate         +0   (f32)
+//   scan_duration     +4   (f32)
+//   points            +8   (u32)
+//   columns           +12  (u32)
+//   rows              +16  (u32)
+//   returns           +20  (u8)
+//   range_min         +24  (f32)
+//   range_max         +28  (f32)
+//   azimuth_min       +32  (f32)
+//   azimuth_max       +36  (f32)
+//   elevation_min     +40  (f32)
+//   elevation_max     +44  (f32)
+//   azimuth_step      +48  (f32)
+//   elevation_low     +52  (u32 count, then f32 elements)
+//
+// then offsets[8]: elevation_high (u32 count, then f32 elements)
+//
+// offsets[0] to offsets[5] are positions before padding to 4.
+
+/// Constants for [`LidarInfo`] fields.
+///
+/// **Experimental:** values may change until the schema is finalized.
+pub mod lidar_info {
+    pub const TIME_SYNC_UNKNOWN: u8 = 0;
+    /// The host's clock at arrival.
+    pub const TIME_SYNC_NONE: u8 = 1;
+    pub const TIME_SYNC_PTP: u8 = 2;
+    pub const TIME_SYNC_GPTP: u8 = 3;
+}
+
+/// Bytes from `scan_rate` to the count of `elevation_low`.
+const LIDAR_INFO_FIXED_LEN: usize = 52;
+
+/// `edgefirst_msgs/msg/LidarInfo`: what a LiDAR is, how it is configured and
+/// what it is known to do.
+///
+/// **Experimental:** a draft schema for testing the navigation prototype.
+/// Fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `frame_id()` is the frame of the sensor's points. Angles are in radians
+/// in that frame: azimuth about z from x towards y, elevation up from the
+/// x-y plane. Unknown text is `""`, unknown scalars are NaN, unknown counts
+/// and enums are 0.
+pub struct LidarInfo<B> {
+    buf: B,
+    offsets: [usize; 9],
+}
+
+impl<B> LidarInfo<B> {
+    /// Convert the buffer type without re-parsing the offset table.
+    #[inline]
+    pub fn map_buffer<C>(self, f: impl FnOnce(B) -> C) -> LidarInfo<C> {
+        LidarInfo {
+            buf: f(self.buf),
+            offsets: self.offsets,
+        }
+    }
+}
+
+impl<B: AsRef<[u8]>> LidarInfo<B> {
+    /// Wraps a CDR buffer, validating that every field is present.
+    ///
+    /// # Errors
+    /// Returns a [`CdrError`] if the buffer is truncated or malformed.
+    pub fn from_cdr(buf: B) -> Result<Self, CdrError> {
+        let header = Header::<&[u8]>::from_cdr(buf.as_ref())?;
+        let o0 = header.end_offset();
+        let mut c = CdrCursor::resume(buf.as_ref(), o0);
+        let _ = c.read_string()?;
+        let o1 = c.offset();
+        let _ = c.read_string()?;
+        let o2 = c.offset();
+        let _ = c.read_string()?;
+        let o3 = c.offset();
+        let _ = c.read_string()?;
+        let o4 = c.offset();
+        scan_string_seq(&mut c)?;
+        let o5 = c.offset();
+        scan_string_seq(&mut c)?;
+        let o6 = c.offset();
+        c.read_u8()?;
+        c.align(4);
+        let o7 = c.offset();
+        c.skip(LIDAR_INFO_FIXED_LEN)?;
+        let raw = c.read_u32()?;
+        let count = c.check_seq_count(raw, 4)?;
+        c.skip_seq_4(count)?;
+        let o8 = c.offset();
+        let raw = c.read_u32()?;
+        let count = c.check_seq_count(raw, 4)?;
+        c.skip_seq_4(count)?;
+        Ok(LidarInfo {
+            offsets: [o0, o1, o2, o3, o4, o5, o6, o7, o8],
+            buf,
+        })
+    }
+
+    /// Returns a `Header` view by re-parsing the CDR buffer prefix.
+    pub fn header(&self) -> Header<&[u8]> {
+        Header::from_cdr(self.buf.as_ref()).expect("header bytes validated during from_cdr")
+    }
+    pub fn stamp(&self) -> Time {
+        rd_time(self.buf.as_ref(), CDR_HEADER_SIZE)
+    }
+    pub fn frame_id(&self) -> &str {
+        rd_string(self.buf.as_ref(), CDR_HEADER_SIZE + 8).0
+    }
+    /// Family of the device; `""` when unknown.
+    pub fn family(&self) -> &str {
+        rd_string(self.buf.as_ref(), self.offsets[0]).0
+    }
+    /// Model of the device; `""` when unknown.
+    pub fn model(&self) -> &str {
+        rd_string(self.buf.as_ref(), self.offsets[1]).0
+    }
+    /// Serial number of the device; `""` when unknown.
+    pub fn serial(&self) -> &str {
+        rd_string(self.buf.as_ref(), self.offsets[2]).0
+    }
+    /// Firmware version of the device; `""` when unknown.
+    pub fn firmware(&self) -> &str {
+        rd_string(self.buf.as_ref(), self.offsets[3]).0
+    }
+    /// Number of entries in `parameter_names()`.
+    pub fn parameter_names_len(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), align(self.offsets[4], 4))
+    }
+    /// Names of the parameters set on the device or read from it.
+    pub fn parameter_names(&self) -> Vec<&str> {
+        rd_string_seq(self.buf.as_ref(), self.offsets[4])
+    }
+    /// Number of entries in `parameter_values()`.
+    pub fn parameter_values_len(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), align(self.offsets[5], 4))
+    }
+    /// Value of each parameter as text, in the order of
+    /// `parameter_names()`.
+    pub fn parameter_values(&self) -> Vec<&str> {
+        rd_string_seq(self.buf.as_ref(), self.offsets[5])
+    }
+    /// One of the [`lidar_info`] `TIME_SYNC_*` values.
+    pub fn time_sync(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), self.offsets[6])
+    }
+    /// Scans per second; NaN when unknown.
+    pub fn scan_rate(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[7])
+    }
+    /// Seconds from the first point of a scan to its last; NaN when unknown.
+    pub fn scan_duration(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[7] + 4)
+    }
+    /// Most points a scan holds; 0 when unknown.
+    pub fn points(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[7] + 8)
+    }
+    /// Points in a row of an organized scan; 0 when the scan is not
+    /// organized.
+    pub fn columns(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[7] + 12)
+    }
+    /// Rows of an organized scan; 0 when the scan is not organized.
+    pub fn rows(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[7] + 16)
+    }
+    /// Returns kept for each ray; 0 when unknown.
+    pub fn returns(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), self.offsets[7] + 20)
+    }
+    /// Nearest range measured, in metres; NaN when unknown.
+    pub fn range_min(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[7] + 24)
+    }
+    /// Farthest range measured, in metres; NaN when unknown.
+    pub fn range_max(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[7] + 28)
+    }
+    /// Lower bound of the horizontal field of view; NaN when unknown.
+    pub fn azimuth_min(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[7] + 32)
+    }
+    /// Upper bound of the horizontal field of view; NaN when unknown.
+    pub fn azimuth_max(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[7] + 36)
+    }
+    /// Lower bound of the vertical field of view where it is widest; NaN
+    /// when unknown.
+    pub fn elevation_min(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[7] + 40)
+    }
+    /// Upper bound of the vertical field of view where it is widest; NaN
+    /// when unknown.
+    pub fn elevation_max(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[7] + 44)
+    }
+    /// Angle between the entries of `elevation_low()` and
+    /// `elevation_high()`; 0 when the field of view is a rectangle and both
+    /// are empty; NaN when unknown.
+    pub fn azimuth_step(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[7] + 48)
+    }
+    /// Lowest ray at `azimuth_min()`, `azimuth_min() + azimuth_step()`, and
+    /// so on.
+    pub fn elevation_low(&self) -> &[f32] {
+        let b = self.buf.as_ref();
+        let p = self.offsets[7] + LIDAR_INFO_FIXED_LEN;
+        rd_slice_f32(b, p + 4, rd_u32(b, p) as usize)
+    }
+    /// Highest ray at the azimuths of `elevation_low()`.
+    pub fn elevation_high(&self) -> &[f32] {
+        let b = self.buf.as_ref();
+        let p = self.offsets[8];
+        rd_slice_f32(b, p + 4, rd_u32(b, p) as usize)
+    }
+
+    #[inline]
+    pub fn as_cdr(&self) -> &[u8] {
+        self.buf.as_ref()
+    }
+    pub fn to_cdr(&self) -> Vec<u8> {
+        self.buf.as_ref().to_vec()
+    }
+}
+
+impl LidarInfo<Vec<u8>> {
+    pub fn into_cdr(self) -> Vec<u8> {
+        self.buf
+    }
+
+    /// Start a new [`LidarInfoBuilder`]. Text and sequences default to
+    /// empty; counts, enums and the stamp default to zero; every other
+    /// scalar defaults to NaN.
+    pub fn builder<'a>() -> LidarInfoBuilder<'a> {
+        LidarInfoBuilder::new()
+    }
+}
+
+// ── LidarInfoBuilder<'a> ────────────────────────────────────────────
+
+/// Builder for `LidarInfo<Vec<u8>>` with buffer-reuse finalizers.
+///
+/// `parameter_names`, `parameter_values`, `elevation_low` and
+/// `elevation_high` are borrowed from caller-owned slices, which must remain
+/// valid until `build()`, `encode_into_vec()`, or `encode_into_slice()` is
+/// called.
+pub struct LidarInfoBuilder<'a> {
+    stamp: Time,
+    frame_id: std::borrow::Cow<'a, str>,
+    family: std::borrow::Cow<'a, str>,
+    model: std::borrow::Cow<'a, str>,
+    serial: std::borrow::Cow<'a, str>,
+    firmware: std::borrow::Cow<'a, str>,
+    parameter_names: &'a [&'a str],
+    parameter_values: &'a [&'a str],
+    time_sync: u8,
+    scan_rate: f32,
+    scan_duration: f32,
+    points: u32,
+    columns: u32,
+    rows: u32,
+    returns: u8,
+    range_min: f32,
+    range_max: f32,
+    azimuth_min: f32,
+    azimuth_max: f32,
+    elevation_min: f32,
+    elevation_max: f32,
+    azimuth_step: f32,
+    elevation_low: &'a [f32],
+    elevation_high: &'a [f32],
+}
+
+impl<'a> Default for LidarInfoBuilder<'a> {
+    fn default() -> Self {
+        Self {
+            stamp: ZERO_TIME,
+            frame_id: std::borrow::Cow::Borrowed(""),
+            family: std::borrow::Cow::Borrowed(""),
+            model: std::borrow::Cow::Borrowed(""),
+            serial: std::borrow::Cow::Borrowed(""),
+            firmware: std::borrow::Cow::Borrowed(""),
+            parameter_names: &[],
+            parameter_values: &[],
+            time_sync: lidar_info::TIME_SYNC_UNKNOWN,
+            scan_rate: f32::NAN,
+            scan_duration: f32::NAN,
+            points: 0,
+            columns: 0,
+            rows: 0,
+            returns: 0,
+            range_min: f32::NAN,
+            range_max: f32::NAN,
+            azimuth_min: f32::NAN,
+            azimuth_max: f32::NAN,
+            elevation_min: f32::NAN,
+            elevation_max: f32::NAN,
+            azimuth_step: f32::NAN,
+            elevation_low: &[],
+            elevation_high: &[],
+        }
+    }
+}
+
+impl<'a> LidarInfoBuilder<'a> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn stamp(&mut self, t: Time) -> &mut Self {
+        self.stamp = t;
+        self
+    }
+    pub fn frame_id(&mut self, s: impl Into<std::borrow::Cow<'a, str>>) -> &mut Self {
+        self.frame_id = s.into();
+        self
+    }
+    pub fn family(&mut self, s: impl Into<std::borrow::Cow<'a, str>>) -> &mut Self {
+        self.family = s.into();
+        self
+    }
+    pub fn model(&mut self, s: impl Into<std::borrow::Cow<'a, str>>) -> &mut Self {
+        self.model = s.into();
+        self
+    }
+    pub fn serial(&mut self, s: impl Into<std::borrow::Cow<'a, str>>) -> &mut Self {
+        self.serial = s.into();
+        self
+    }
+    pub fn firmware(&mut self, s: impl Into<std::borrow::Cow<'a, str>>) -> &mut Self {
+        self.firmware = s.into();
+        self
+    }
+    pub fn parameter_names(&mut self, v: &'a [&'a str]) -> &mut Self {
+        self.parameter_names = v;
+        self
+    }
+    /// Set `parameter_values`, one entry for each name, in the same order.
+    pub fn parameter_values(&mut self, v: &'a [&'a str]) -> &mut Self {
+        self.parameter_values = v;
+        self
+    }
+    pub fn time_sync(&mut self, v: u8) -> &mut Self {
+        self.time_sync = v;
+        self
+    }
+    pub fn scan_rate(&mut self, v: f32) -> &mut Self {
+        self.scan_rate = v;
+        self
+    }
+    pub fn scan_duration(&mut self, v: f32) -> &mut Self {
+        self.scan_duration = v;
+        self
+    }
+    pub fn points(&mut self, v: u32) -> &mut Self {
+        self.points = v;
+        self
+    }
+    pub fn columns(&mut self, v: u32) -> &mut Self {
+        self.columns = v;
+        self
+    }
+    pub fn rows(&mut self, v: u32) -> &mut Self {
+        self.rows = v;
+        self
+    }
+    pub fn returns(&mut self, v: u8) -> &mut Self {
+        self.returns = v;
+        self
+    }
+    pub fn range_min(&mut self, v: f32) -> &mut Self {
+        self.range_min = v;
+        self
+    }
+    pub fn range_max(&mut self, v: f32) -> &mut Self {
+        self.range_max = v;
+        self
+    }
+    pub fn azimuth_min(&mut self, v: f32) -> &mut Self {
+        self.azimuth_min = v;
+        self
+    }
+    pub fn azimuth_max(&mut self, v: f32) -> &mut Self {
+        self.azimuth_max = v;
+        self
+    }
+    pub fn elevation_min(&mut self, v: f32) -> &mut Self {
+        self.elevation_min = v;
+        self
+    }
+    pub fn elevation_max(&mut self, v: f32) -> &mut Self {
+        self.elevation_max = v;
+        self
+    }
+    pub fn azimuth_step(&mut self, v: f32) -> &mut Self {
+        self.azimuth_step = v;
+        self
+    }
+    /// Set `elevation_low`. The schema allows at most 360.
+    pub fn elevation_low(&mut self, v: &'a [f32]) -> &mut Self {
+        self.elevation_low = v;
+        self
+    }
+    /// Set `elevation_high`, one entry for each of `elevation_low`.
+    pub fn elevation_high(&mut self, v: &'a [f32]) -> &mut Self {
+        self.elevation_high = v;
+        self
+    }
+
+    fn size(&self) -> usize {
+        let mut s = CdrSizer::new();
+        Time::size_cdr(&mut s);
+        s.size_string(&self.frame_id);
+        s.size_string(&self.family);
+        s.size_string(&self.model);
+        s.size_string(&self.serial);
+        s.size_string(&self.firmware);
+        size_string_seq(&mut s, self.parameter_names);
+        size_string_seq(&mut s, self.parameter_values);
+        s.size_u8();
+        s.align(4);
+        s.size_raw(LIDAR_INFO_FIXED_LEN);
+        size_f32_seq(&mut s, self.elevation_low.len());
+        size_f32_seq(&mut s, self.elevation_high.len());
+        s.size()
+    }
+
+    fn write_into(&self, buf: &mut [u8]) -> Result<(), CdrError> {
+        let mut w = CdrWriter::new(buf)?;
+        self.stamp.write_cdr(&mut w);
+        w.write_string(&self.frame_id);
+        w.write_string(&self.family);
+        w.write_string(&self.model);
+        w.write_string(&self.serial);
+        w.write_string(&self.firmware);
+        write_string_seq(&mut w, self.parameter_names);
+        write_string_seq(&mut w, self.parameter_values);
+        w.write_u8(self.time_sync);
+        w.write_f32(self.scan_rate);
+        w.write_f32(self.scan_duration);
+        w.write_u32(self.points);
+        w.write_u32(self.columns);
+        w.write_u32(self.rows);
+        w.write_u8(self.returns);
+        w.write_f32(self.range_min);
+        w.write_f32(self.range_max);
+        w.write_f32(self.azimuth_min);
+        w.write_f32(self.azimuth_max);
+        w.write_f32(self.elevation_min);
+        w.write_f32(self.elevation_max);
+        w.write_f32(self.azimuth_step);
+        write_f32_seq(&mut w, self.elevation_low);
+        write_f32_seq(&mut w, self.elevation_high);
+        w.finish()
+    }
+
+    pub fn build(&self) -> Result<LidarInfo<Vec<u8>>, CdrError> {
+        let mut buf = vec![0u8; self.size()];
+        self.write_into(&mut buf)?;
+        LidarInfo::from_cdr(buf)
+    }
+
+    pub fn encode_into_vec(&self, buf: &mut Vec<u8>) -> Result<(), CdrError> {
+        buf.resize(self.size(), 0);
+        self.write_into(buf)
+    }
+
+    pub fn encode_into_slice(&self, buf: &mut [u8]) -> Result<usize, CdrError> {
+        let need = self.size();
+        if buf.len() < need {
+            return Err(CdrError::BufferTooShort {
+                need,
+                have: buf.len(),
+            });
+        }
+        self.write_into(&mut buf[..need])?;
+        Ok(need)
+    }
+}
+
+impl<B: AsRef<[u8]> + AsMut<[u8]>> LidarInfo<B> {
+    pub fn set_stamp(&mut self, t: Time) -> Result<(), CdrError> {
+        wr_time(self.buf.as_mut(), CDR_HEADER_SIZE, t)
+    }
+    pub fn set_time_sync(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), self.offsets[6], v)
+    }
+    pub fn set_scan_rate(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[7], v)
+    }
+    pub fn set_scan_duration(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[7] + 4, v)
+    }
+    pub fn set_points(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[7] + 8, v)
+    }
+    pub fn set_columns(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[7] + 12, v)
+    }
+    pub fn set_rows(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[7] + 16, v)
+    }
+    pub fn set_returns(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), self.offsets[7] + 20, v)
+    }
+    pub fn set_range_min(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[7] + 24, v)
+    }
+    pub fn set_range_max(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[7] + 28, v)
+    }
+    pub fn set_azimuth_min(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[7] + 32, v)
+    }
+    pub fn set_azimuth_max(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[7] + 36, v)
+    }
+    pub fn set_elevation_min(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[7] + 40, v)
+    }
+    pub fn set_elevation_max(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[7] + 44, v)
+    }
+    pub fn set_azimuth_step(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[7] + 48, v)
     }
 }
 
@@ -4039,16 +7582,22 @@ pub fn is_type_supported(type_name: &str) -> bool {
         type_name,
         "Box"
             | "CameraFrame"
+            | "ControllerStatus"
             | "CostmapStatus"
             | "Date"
             | "Detect"
+            | "LidarInfo"
             | "LocalTime"
             | "Mask"
             | "Model"
             | "ModelInfo"
+            | "ObstacleTrack"
+            | "ObstacleTrackArray"
             | "PlannerStatus"
             | "RadarCube"
             | "RadarInfo"
+            | "Reason"
+            | "SurfaceGrid"
             | "Tensor"
             | "TensorPlane"
             | "TensorStamped"
@@ -4062,16 +7611,22 @@ pub fn list_types() -> &'static [&'static str] {
     &[
         "edgefirst_msgs/msg/Box",
         "edgefirst_msgs/msg/CameraFrame",
+        "edgefirst_msgs/msg/ControllerStatus",
         "edgefirst_msgs/msg/CostmapStatus",
         "edgefirst_msgs/msg/Date",
         "edgefirst_msgs/msg/Detect",
+        "edgefirst_msgs/msg/LidarInfo",
         "edgefirst_msgs/msg/LocalTime",
         "edgefirst_msgs/msg/Mask",
         "edgefirst_msgs/msg/Model",
         "edgefirst_msgs/msg/ModelInfo",
+        "edgefirst_msgs/msg/ObstacleTrack",
+        "edgefirst_msgs/msg/ObstacleTrackArray",
         "edgefirst_msgs/msg/PlannerStatus",
         "edgefirst_msgs/msg/RadarCube",
         "edgefirst_msgs/msg/RadarInfo",
+        "edgefirst_msgs/msg/Reason",
+        "edgefirst_msgs/msg/SurfaceGrid",
         "edgefirst_msgs/msg/Tensor",
         "edgefirst_msgs/msg/TensorPlane",
         "edgefirst_msgs/msg/TensorStamped",
@@ -4093,6 +7648,30 @@ impl SchemaType for CostmapStatus<Vec<u8>> {
 
 impl SchemaType for PlannerStatus<Vec<u8>> {
     const SCHEMA_NAME: &str = "edgefirst_msgs/msg/PlannerStatus";
+}
+
+impl SchemaType for ControllerStatus<Vec<u8>> {
+    const SCHEMA_NAME: &str = "edgefirst_msgs/msg/ControllerStatus";
+}
+
+impl SchemaType for Reason<Vec<u8>> {
+    const SCHEMA_NAME: &str = "edgefirst_msgs/msg/Reason";
+}
+
+impl SchemaType for ObstacleTrack<Vec<u8>> {
+    const SCHEMA_NAME: &str = "edgefirst_msgs/msg/ObstacleTrack";
+}
+
+impl SchemaType for ObstacleTrackArray<Vec<u8>> {
+    const SCHEMA_NAME: &str = "edgefirst_msgs/msg/ObstacleTrackArray";
+}
+
+impl SchemaType for SurfaceGrid<Vec<u8>> {
+    const SCHEMA_NAME: &str = "edgefirst_msgs/msg/SurfaceGrid";
+}
+
+impl SchemaType for LidarInfo<Vec<u8>> {
+    const SCHEMA_NAME: &str = "edgefirst_msgs/msg/LidarInfo";
 }
 
 #[cfg(test)]
@@ -5012,6 +8591,180 @@ mod tests {
         assert_eq!(v.tensor().shape().collect::<Vec<_>>(), vec![4u64]);
     }
 
+    fn sample_reason(label: &str) -> ReasonView<'_> {
+        ReasonView {
+            code: reason::CODE_WILL_ENTER,
+            subject: reason::SUBJECT_OBSTACLE,
+            motion: reason::MOTION_TOWARDS,
+            side: reason::SIDE_RIGHT,
+            label,
+            track_id: 9,
+            position: Point {
+                x: 1.0,
+                y: 2.0,
+                z: 0.0,
+            },
+            distance: 1.5,
+            along: 2.5,
+            time_in: 3.5,
+            time_out: 4.5,
+            eta: 5.5,
+            value: 6.5,
+            limit: 7.5,
+        }
+    }
+
+    fn assert_reason_is_sample(r: &ReasonView<'_>, label: &str) {
+        assert_eq!(r.code, reason::CODE_WILL_ENTER);
+        assert_eq!(r.subject, reason::SUBJECT_OBSTACLE);
+        assert_eq!(r.motion, reason::MOTION_TOWARDS);
+        assert_eq!(r.side, reason::SIDE_RIGHT);
+        assert_eq!(r.label, label);
+        assert_eq!(r.track_id, 9);
+        assert_eq!(
+            r.position,
+            Point {
+                x: 1.0,
+                y: 2.0,
+                z: 0.0
+            }
+        );
+        assert_eq!(r.distance, 1.5);
+        assert_eq!(r.along, 2.5);
+        assert_eq!(r.time_in, 3.5);
+        assert_eq!(r.time_out, 4.5);
+        assert_eq!(r.eta, 5.5);
+        assert_eq!(r.value, 6.5);
+        assert_eq!(r.limit, 7.5);
+    }
+
+    fn assert_reason_is_unset(r: &ReasonView<'_>) {
+        assert_eq!(r.code, reason::CODE_NONE);
+        assert_eq!(r.subject, reason::SUBJECT_NONE);
+        assert_eq!(r.motion, reason::MOTION_UNKNOWN);
+        assert_eq!(r.side, reason::SIDE_UNKNOWN);
+        assert_eq!(r.label, "");
+        assert_eq!(r.track_id, 0);
+        assert!(r.position.x.is_nan() && r.position.y.is_nan() && r.position.z.is_nan());
+        for v in [
+            r.distance, r.along, r.time_in, r.time_out, r.eta, r.value, r.limit,
+        ] {
+            assert!(v.is_nan());
+        }
+    }
+
+    #[test]
+    fn point_seq_reads_slices_and_cdr_bytes_alike() {
+        let points = [
+            Point {
+                x: 1.0,
+                y: 2.0,
+                z: 3.0,
+            },
+            Point {
+                x: -4.0,
+                y: 5.5,
+                z: f64::NAN,
+            },
+        ];
+        let from_slice = PointSeq::from(&points);
+        let built = ObstacleTrack::builder()
+            .prediction(from_slice)
+            .build()
+            .unwrap();
+        let from_cdr = built.prediction();
+        for seq in [from_slice, from_cdr] {
+            assert_eq!(seq.len(), 2);
+            assert!(!seq.is_empty());
+            assert_eq!(seq.get(0), Some(points[0]));
+            assert_eq!(seq.get(1).unwrap().y, 5.5);
+            assert!(seq.get(1).unwrap().z.is_nan());
+            assert_eq!(seq.get(2), None);
+            let mut it = seq.iter();
+            assert_eq!(it.len(), 2);
+            assert_eq!(it.next(), Some(points[0]));
+            assert_eq!(it.len(), 1);
+            assert!(it.next().is_some());
+            assert_eq!(it.next(), None);
+            assert_eq!(seq.into_iter().count(), 2);
+            assert_eq!(seq.to_vec()[0], points[0]);
+        }
+
+        let rebuilt = ObstacleTrack::builder()
+            .prediction(from_cdr)
+            .build()
+            .unwrap();
+        assert_eq!(rebuilt.as_cdr(), built.as_cdr());
+
+        let owned = points.to_vec();
+        assert_eq!(PointSeq::from(&owned).len(), 2);
+        assert_eq!(PointSeq::from(&points[..1]).len(), 1);
+        assert!(PointSeq::default().is_empty());
+        assert_eq!(PointSeq::EMPTY.get(0), None);
+    }
+
+    #[test]
+    fn reason_builder_defaults_to_the_unset_reason() {
+        let m = Reason::builder().build().unwrap();
+        assert_reason_is_unset(&m.as_view());
+        assert_reason_is_unset(&Reason::builder().as_view());
+        assert_reason_is_unset(&ReasonView::default());
+    }
+
+    #[test]
+    fn reason_in_place_setters() {
+        for label in ["", "a", "ab", "abc", "abcd", "abcde"] {
+            let mut m = Reason::builder().label(label).build().unwrap();
+            m.set_code(reason::CODE_WILL_ENTER).unwrap();
+            m.set_subject(reason::SUBJECT_OBSTACLE).unwrap();
+            m.set_motion(reason::MOTION_TOWARDS).unwrap();
+            m.set_side(reason::SIDE_RIGHT).unwrap();
+            m.set_track_id(9).unwrap();
+            m.set_position(Point {
+                x: 1.0,
+                y: 2.0,
+                z: 0.0,
+            })
+            .unwrap();
+            m.set_distance(1.5).unwrap();
+            m.set_along(2.5).unwrap();
+            m.set_time_in(3.5).unwrap();
+            m.set_time_out(4.5).unwrap();
+            m.set_eta(5.5).unwrap();
+            m.set_value(6.5).unwrap();
+            m.set_limit(7.5).unwrap();
+            let v = Reason::from_cdr(m.to_cdr()).unwrap();
+            assert_reason_is_sample(&v.as_view(), label);
+            assert_eq!(v.code(), reason::CODE_WILL_ENTER);
+            assert_eq!(v.label(), label);
+            assert_eq!(v.track_id(), 9);
+            assert_eq!(v.position().y, 2.0);
+            assert_eq!(v.limit(), 7.5);
+
+            let mut b = Reason::builder();
+            b.code(reason::CODE_WILL_ENTER)
+                .subject(reason::SUBJECT_OBSTACLE)
+                .motion(reason::MOTION_TOWARDS)
+                .side(reason::SIDE_RIGHT)
+                .label(label)
+                .track_id(9)
+                .position(Point {
+                    x: 1.0,
+                    y: 2.0,
+                    z: 0.0,
+                })
+                .distance(1.5)
+                .along(2.5)
+                .time_in(3.5)
+                .time_out(4.5)
+                .eta(5.5)
+                .value(6.5)
+                .limit(7.5);
+            assert_reason_is_sample(&b.as_view(), label);
+            assert_eq!(b.build().unwrap().as_cdr(), m.as_cdr());
+        }
+    }
+
     #[test]
     fn costmap_status_builder_defaults_unknown_scalars_to_nan() {
         let m = CostmapStatus::builder().build().unwrap();
@@ -5019,45 +8772,62 @@ mod tests {
         assert_eq!(m.flags(), 0);
         assert_eq!(m.pose_source(), costmap_status::POSE_SOURCE_UNKNOWN);
         assert_eq!(m.lidar_health(), costmap_status::HEALTH_UNKNOWN);
+        assert_eq!(m.map_stamp(), Time::new(0, 0));
+        assert_reason_is_unset(&m.last_change());
+        assert_eq!(m.last_change_stamp(), Time::new(0, 0));
+        assert!(m.blind_range().is_nan());
+        assert_eq!(m.tracks(), 0);
     }
 
     #[test]
     fn costmap_status_in_place_setters() {
-        let mut m = CostmapStatus::builder()
-            .frame_id("base_footprint")
-            .build()
-            .unwrap();
-        m.set_stamp(Time::new(10, 20)).unwrap();
-        m.set_reset_stamp(Time::new(1, 2)).unwrap();
-        m.set_scans_processed(100).unwrap();
-        m.set_scans_skipped(2).unwrap();
-        m.set_scans_dropped(3).unwrap();
-        m.set_class_misses(4).unwrap();
-        m.set_conflicts(5).unwrap();
-        m.set_flags(costmap_status::FLAG_SINGLE_SCAN).unwrap();
-        m.set_trusted_range(6.5).unwrap();
-        m.set_pose_source(costmap_status::POSE_SOURCE_EXTERNAL)
-            .unwrap();
-        m.set_source_mode(costmap_status::SOURCE_LIDAR).unwrap();
-        m.set_lidar_health(costmap_status::HEALTH_OK).unwrap();
-        m.set_camera_health(costmap_status::HEALTH_MISSING).unwrap();
-        m.set_imu_health(costmap_status::HEALTH_STALE).unwrap();
-        let v = CostmapStatus::from_cdr(m.to_cdr()).unwrap();
-        assert_eq!(v.stamp(), Time::new(10, 20));
-        assert_eq!(v.frame_id(), "base_footprint");
-        assert_eq!(v.reset_stamp(), Time::new(1, 2));
-        assert_eq!(v.scans_processed(), 100);
-        assert_eq!(v.scans_skipped(), 2);
-        assert_eq!(v.scans_dropped(), 3);
-        assert_eq!(v.class_misses(), 4);
-        assert_eq!(v.conflicts(), 5);
-        assert_eq!(v.flags(), costmap_status::FLAG_SINGLE_SCAN);
-        assert_eq!(v.trusted_range(), 6.5);
-        assert_eq!(v.pose_source(), costmap_status::POSE_SOURCE_EXTERNAL);
-        assert_eq!(v.source_mode(), costmap_status::SOURCE_LIDAR);
-        assert_eq!(v.lidar_health(), costmap_status::HEALTH_OK);
-        assert_eq!(v.camera_health(), costmap_status::HEALTH_MISSING);
-        assert_eq!(v.imu_health(), costmap_status::HEALTH_STALE);
+        for label in ["", "a", "ab", "abc", "abcd"] {
+            let mut m = CostmapStatus::builder()
+                .frame_id("base_footprint")
+                .last_change(sample_reason(label))
+                .build()
+                .unwrap();
+            m.set_stamp(Time::new(10, 20)).unwrap();
+            m.set_reset_stamp(Time::new(1, 2)).unwrap();
+            m.set_scans_processed(100).unwrap();
+            m.set_scans_skipped(2).unwrap();
+            m.set_scans_dropped(3).unwrap();
+            m.set_class_misses(4).unwrap();
+            m.set_conflicts(5).unwrap();
+            m.set_flags(costmap_status::FLAG_SINGLE_SCAN).unwrap();
+            m.set_trusted_range(6.5).unwrap();
+            m.set_pose_source(costmap_status::POSE_SOURCE_EXTERNAL)
+                .unwrap();
+            m.set_source_mode(costmap_status::SOURCE_LIDAR).unwrap();
+            m.set_lidar_health(costmap_status::HEALTH_OK).unwrap();
+            m.set_camera_health(costmap_status::HEALTH_MISSING).unwrap();
+            m.set_imu_health(costmap_status::HEALTH_STALE).unwrap();
+            m.set_map_stamp(Time::new(3, 4)).unwrap();
+            m.set_last_change_stamp(Time::new(5, 6)).unwrap();
+            m.set_blind_range(0.75).unwrap();
+            m.set_tracks(11).unwrap();
+            let v = CostmapStatus::from_cdr(m.to_cdr()).unwrap();
+            assert_eq!(v.stamp(), Time::new(10, 20));
+            assert_eq!(v.frame_id(), "base_footprint");
+            assert_eq!(v.reset_stamp(), Time::new(1, 2));
+            assert_eq!(v.scans_processed(), 100);
+            assert_eq!(v.scans_skipped(), 2);
+            assert_eq!(v.scans_dropped(), 3);
+            assert_eq!(v.class_misses(), 4);
+            assert_eq!(v.conflicts(), 5);
+            assert_eq!(v.flags(), costmap_status::FLAG_SINGLE_SCAN);
+            assert_eq!(v.trusted_range(), 6.5);
+            assert_eq!(v.pose_source(), costmap_status::POSE_SOURCE_EXTERNAL);
+            assert_eq!(v.source_mode(), costmap_status::SOURCE_LIDAR);
+            assert_eq!(v.lidar_health(), costmap_status::HEALTH_OK);
+            assert_eq!(v.camera_health(), costmap_status::HEALTH_MISSING);
+            assert_eq!(v.imu_health(), costmap_status::HEALTH_STALE);
+            assert_eq!(v.map_stamp(), Time::new(3, 4));
+            assert_reason_is_sample(&v.last_change(), label);
+            assert_eq!(v.last_change_stamp(), Time::new(5, 6));
+            assert_eq!(v.blind_range(), 0.75);
+            assert_eq!(v.tracks(), 11);
+        }
     }
 
     #[test]
@@ -5068,34 +8838,529 @@ mod tests {
         assert!(m.time_to_collision().is_nan());
         assert_eq!(m.state(), planner_status::STATE_UNKNOWN);
         assert_eq!(m.speed_limit_term(), planner_status::TERM_NONE);
+        assert_eq!(m.changes(), 0);
+        assert_eq!(m.reroutes(), 0);
+        assert_eq!(m.holds(), 0);
+        assert!(m.length().is_nan());
+        assert!(m.cost().is_nan());
+        assert_reason_is_unset(&m.cause());
+        assert_reason_is_unset(&m.last_change());
+        assert_eq!(m.last_change_stamp(), Time::new(0, 0));
+        assert_eq!(m.advisories_len(), 0);
+        assert!(m.advisories().is_empty());
+        let goal = m.suggested_goal();
+        assert!(goal.x.is_nan() && goal.y.is_nan() && goal.z.is_nan());
     }
 
     #[test]
     fn planner_status_in_place_setters() {
-        let mut m = PlannerStatus::builder().frame_id("odom").build().unwrap();
-        m.set_stamp(Time::new(10, 20)).unwrap();
-        m.set_reset_stamp(Time::new(1, 2)).unwrap();
-        m.set_plans(7).unwrap();
-        m.set_failed_checks(8).unwrap();
-        m.set_inputs_skipped(9).unwrap();
-        m.set_known_free_length(2.5).unwrap();
-        m.set_speed_limit(0.5).unwrap();
-        m.set_time_to_collision(1.25).unwrap();
-        m.set_state(planner_status::STATE_GOAL_BLOCKED).unwrap();
-        m.set_speed_limit_term(planner_status::TERM_CLEARANCE)
+        for label in ["", "a", "ab", "abc", "abcd"] {
+            let advisories = [sample_reason(label), ReasonView::default()];
+            let mut m = PlannerStatus::builder()
+                .frame_id("odom")
+                .cause(sample_reason(label))
+                .last_change(sample_reason("x"))
+                .advisories(&advisories)
+                .build()
+                .unwrap();
+            m.set_stamp(Time::new(10, 20)).unwrap();
+            m.set_reset_stamp(Time::new(1, 2)).unwrap();
+            m.set_plans(7).unwrap();
+            m.set_failed_checks(8).unwrap();
+            m.set_inputs_skipped(9).unwrap();
+            m.set_changes(10).unwrap();
+            m.set_reroutes(11).unwrap();
+            m.set_holds(12).unwrap();
+            m.set_state(planner_status::STATE_GOAL_REFUSED).unwrap();
+            m.set_length(4.5).unwrap();
+            m.set_cost(5.5).unwrap();
+            m.set_known_free_length(2.5).unwrap();
+            m.set_speed_limit(0.5).unwrap();
+            m.set_speed_limit_term(planner_status::TERM_YIELD).unwrap();
+            m.set_time_to_collision(1.25).unwrap();
+            m.set_last_change_stamp(Time::new(3, 4)).unwrap();
+            m.set_suggested_goal(Point {
+                x: 7.0,
+                y: -8.0,
+                z: 0.5,
+            })
             .unwrap();
-        let v = PlannerStatus::from_cdr(m.to_cdr()).unwrap();
+            let v = PlannerStatus::from_cdr(m.to_cdr()).unwrap();
+            assert_eq!(v.stamp(), Time::new(10, 20));
+            assert_eq!(v.frame_id(), "odom");
+            assert_eq!(v.reset_stamp(), Time::new(1, 2));
+            assert_eq!(v.plans(), 7);
+            assert_eq!(v.failed_checks(), 8);
+            assert_eq!(v.inputs_skipped(), 9);
+            assert_eq!(v.changes(), 10);
+            assert_eq!(v.reroutes(), 11);
+            assert_eq!(v.holds(), 12);
+            assert_eq!(v.state(), planner_status::STATE_GOAL_REFUSED);
+            assert_eq!(v.length(), 4.5);
+            assert_eq!(v.cost(), 5.5);
+            assert_eq!(v.known_free_length(), 2.5);
+            assert_eq!(v.speed_limit(), 0.5);
+            assert_eq!(v.speed_limit_term(), planner_status::TERM_YIELD);
+            assert_eq!(v.time_to_collision(), 1.25);
+            assert_reason_is_sample(&v.cause(), label);
+            assert_reason_is_sample(&v.last_change(), "x");
+            assert_eq!(v.last_change_stamp(), Time::new(3, 4));
+            assert_eq!(v.advisories_len(), 2);
+            let got = v.advisories();
+            assert_reason_is_sample(&got[0], label);
+            assert_reason_is_unset(&got[1]);
+            assert_eq!(
+                v.suggested_goal(),
+                Point {
+                    x: 7.0,
+                    y: -8.0,
+                    z: 0.5
+                }
+            );
+        }
+    }
+
+    fn sample_twist(base: f64) -> Twist {
+        Twist {
+            linear: Vector3 {
+                x: base,
+                y: base + 1.0,
+                z: base + 2.0,
+            },
+            angular: Vector3 {
+                x: base + 3.0,
+                y: base + 4.0,
+                z: base + 5.0,
+            },
+        }
+    }
+
+    fn assert_twist_is_nan(t: Twist) {
+        for v in [
+            t.linear.x,
+            t.linear.y,
+            t.linear.z,
+            t.angular.x,
+            t.angular.y,
+            t.angular.z,
+        ] {
+            assert!(v.is_nan());
+        }
+    }
+
+    #[test]
+    fn controller_status_builder_defaults_unknown_scalars_to_nan() {
+        let m = ControllerStatus::builder().build().unwrap();
+        assert_eq!(m.stamp(), Time::new(0, 0));
+        assert_eq!(m.frame_id(), "");
+        assert_eq!(m.reset_stamp(), Time::new(0, 0));
+        assert_eq!(m.stops(), 0);
+        assert_eq!(m.slowdowns(), 0);
+        assert_eq!(m.waits(), 0);
+        assert_eq!(m.blocks(), 0);
+        assert_eq!(m.mode(), controller_status::MODE_UNKNOWN);
+        assert_eq!(m.state(), controller_status::STATE_UNKNOWN);
+        assert_eq!(m.owner(), controller_status::OWNER_NONE);
+        assert_eq!(m.robot_mode(), controller_status::ROBOT_MODE_UNKNOWN);
+        assert_eq!(m.verdict(), controller_status::VERDICT_UNKNOWN);
+        assert_eq!(m.speed_cap_term(), controller_status::TERM_NONE);
+        assert!(m.speed_cap().is_nan());
+        assert!(m.free_distance().is_nan());
+        assert!(m.cross_track_error().is_nan());
+        assert!(m.goal_distance().is_nan());
+        assert_twist_is_nan(m.requested());
+        assert_twist_is_nan(m.sent());
+        assert_twist_is_nan(m.measured());
+        assert_reason_is_unset(&m.reason());
+    }
+
+    #[test]
+    fn controller_status_in_place_setters() {
+        for frame_id in ["", "a", "base", "base_link"] {
+            for label in ["", "a", "ab", "abc", "abcd"] {
+                let mut m = ControllerStatus::builder()
+                    .frame_id(frame_id)
+                    .reason(sample_reason(label))
+                    .build()
+                    .unwrap();
+                m.set_stamp(Time::new(10, 20)).unwrap();
+                m.set_reset_stamp(Time::new(1, 2)).unwrap();
+                m.set_stops(3).unwrap();
+                m.set_slowdowns(4).unwrap();
+                m.set_waits(5).unwrap();
+                m.set_blocks(6).unwrap();
+                m.set_mode(controller_status::MODE_DRIVE).unwrap();
+                m.set_state(controller_status::STATE_PAUSED).unwrap();
+                m.set_owner(controller_status::OWNER_TELEOP).unwrap();
+                m.set_robot_mode(controller_status::ROBOT_MODE_ESTOP)
+                    .unwrap();
+                m.set_verdict(controller_status::VERDICT_ADMIT).unwrap();
+                m.set_speed_cap_term(controller_status::TERM_APPROACH)
+                    .unwrap();
+                m.set_speed_cap(0.5).unwrap();
+                m.set_free_distance(1.5).unwrap();
+                m.set_cross_track_error(-0.25).unwrap();
+                m.set_goal_distance(7.5).unwrap();
+                m.set_requested(sample_twist(10.0)).unwrap();
+                m.set_sent(sample_twist(20.0)).unwrap();
+                m.set_measured(sample_twist(30.0)).unwrap();
+                let v = ControllerStatus::from_cdr(m.to_cdr()).unwrap();
+                assert_eq!(v.stamp(), Time::new(10, 20));
+                assert_eq!(v.frame_id(), frame_id);
+                assert_eq!(v.reset_stamp(), Time::new(1, 2));
+                assert_eq!(v.stops(), 3);
+                assert_eq!(v.slowdowns(), 4);
+                assert_eq!(v.waits(), 5);
+                assert_eq!(v.blocks(), 6);
+                assert_eq!(v.mode(), controller_status::MODE_DRIVE);
+                assert_eq!(v.state(), controller_status::STATE_PAUSED);
+                assert_eq!(v.owner(), controller_status::OWNER_TELEOP);
+                assert_eq!(v.robot_mode(), controller_status::ROBOT_MODE_ESTOP);
+                assert_eq!(v.verdict(), controller_status::VERDICT_ADMIT);
+                assert_eq!(v.speed_cap_term(), controller_status::TERM_APPROACH);
+                assert_eq!(v.speed_cap(), 0.5);
+                assert_eq!(v.free_distance(), 1.5);
+                assert_eq!(v.cross_track_error(), -0.25);
+                assert_eq!(v.goal_distance(), 7.5);
+                assert_eq!(v.requested(), sample_twist(10.0));
+                assert_eq!(v.sent(), sample_twist(20.0));
+                assert_eq!(v.measured(), sample_twist(30.0));
+                assert_reason_is_sample(&v.reason(), label);
+
+                let built = ControllerStatus::builder()
+                    .stamp(Time::new(10, 20))
+                    .frame_id(frame_id)
+                    .reset_stamp(Time::new(1, 2))
+                    .stops(3)
+                    .slowdowns(4)
+                    .waits(5)
+                    .blocks(6)
+                    .mode(controller_status::MODE_DRIVE)
+                    .state(controller_status::STATE_PAUSED)
+                    .owner(controller_status::OWNER_TELEOP)
+                    .robot_mode(controller_status::ROBOT_MODE_ESTOP)
+                    .verdict(controller_status::VERDICT_ADMIT)
+                    .speed_cap_term(controller_status::TERM_APPROACH)
+                    .speed_cap(0.5)
+                    .free_distance(1.5)
+                    .cross_track_error(-0.25)
+                    .goal_distance(7.5)
+                    .requested(sample_twist(10.0))
+                    .sent(sample_twist(20.0))
+                    .measured(sample_twist(30.0))
+                    .reason(sample_reason(label))
+                    .build()
+                    .unwrap();
+                assert_eq!(built.as_cdr(), m.as_cdr());
+            }
+        }
+    }
+
+    #[test]
+    fn controller_status_builder_encodes_into_reused_buffers() {
+        let mut b = ControllerStatus::builder();
+        b.frame_id("base")
+            .stops(3)
+            .requested(sample_twist(1.0))
+            .reason(sample_reason("abc"));
+        let want = b.build().unwrap().into_cdr();
+        let mut dirty = [0xAAu8; 512];
+        let n = b.encode_into_slice(&mut dirty).unwrap();
+        assert_eq!(&dirty[..n], &want[..]);
+        let mut vec = vec![0xAAu8; 512];
+        b.encode_into_vec(&mut vec).unwrap();
+        assert_eq!(vec, want);
+        assert!(b.encode_into_slice(&mut [0u8; 8]).is_err());
+    }
+
+    #[test]
+    fn obstacle_track_in_place_setters() {
+        let prediction = [Point {
+            x: 9.0,
+            y: 8.0,
+            z: 0.0,
+        }];
+        for label in ["", "a", "ab", "abc", "abcd"] {
+            let mut m = ObstacleTrack::builder()
+                .label(label)
+                .prediction(&prediction)
+                .prediction_sigma(&[0.5, 0.25])
+                .build()
+                .unwrap();
+            m.set_id(1).unwrap();
+            m.set_camera_track_id(2).unwrap();
+            m.set_state(obstacle_track::STATE_COASTING).unwrap();
+            m.set_sources(obstacle_track::SOURCE_RADAR).unwrap();
+            m.set_dynamic(true).unwrap();
+            m.set_confidence(0.5).unwrap();
+            m.set_position(Point {
+                x: 1.0,
+                y: 2.0,
+                z: 0.0,
+            })
+            .unwrap();
+            m.set_velocity(Vector3 {
+                x: 3.0,
+                y: 4.0,
+                z: 0.0,
+            })
+            .unwrap();
+            m.set_position_covariance([1.0, 2.0, 3.0, 4.0]).unwrap();
+            m.set_velocity_covariance([5.0, 6.0, 7.0, 8.0]).unwrap();
+            m.set_radius(0.25).unwrap();
+            m.set_expected_radius(0.75).unwrap();
+            m.set_height(1.5).unwrap();
+            m.set_points(40).unwrap();
+            m.set_age(2.5).unwrap();
+            m.set_unseen(0.125).unwrap();
+            m.set_prediction_step(0.5).unwrap();
+            let v = ObstacleTrack::from_cdr(m.to_cdr()).unwrap();
+            assert_eq!(v.id(), 1);
+            assert_eq!(v.camera_track_id(), 2);
+            assert_eq!(v.state(), obstacle_track::STATE_COASTING);
+            assert_eq!(v.sources(), obstacle_track::SOURCE_RADAR);
+            assert!(v.dynamic());
+            assert_eq!(v.label(), label);
+            assert_eq!(v.confidence(), 0.5);
+            assert_eq!(
+                v.position(),
+                Point {
+                    x: 1.0,
+                    y: 2.0,
+                    z: 0.0
+                }
+            );
+            assert_eq!(
+                v.velocity(),
+                Vector3 {
+                    x: 3.0,
+                    y: 4.0,
+                    z: 0.0
+                }
+            );
+            assert_eq!(v.position_covariance(), [1.0, 2.0, 3.0, 4.0]);
+            assert_eq!(v.velocity_covariance(), [5.0, 6.0, 7.0, 8.0]);
+            assert_eq!(v.radius(), 0.25);
+            assert_eq!(v.expected_radius(), 0.75);
+            assert_eq!(v.height(), 1.5);
+            assert_eq!(v.points(), 40);
+            assert_eq!(v.age(), 2.5);
+            assert_eq!(v.unseen(), 0.125);
+            assert_eq!(v.prediction_step(), 0.5);
+            assert_eq!(v.prediction().to_vec(), prediction);
+            assert_eq!(v.prediction_sigma(), [0.5, 0.25]);
+        }
+    }
+
+    #[test]
+    fn obstacle_track_rejects_a_dynamic_byte_that_is_not_a_bool() {
+        let mut bytes = ObstacleTrack::builder().build().unwrap().into_cdr();
+        bytes[CDR_HEADER_SIZE + 10] = 2;
+        assert!(matches!(
+            ObstacleTrack::from_cdr(&bytes[..]),
+            Err(CdrError::InvalidBool(2))
+        ));
+    }
+
+    #[test]
+    fn lidar_info_in_place_setters() {
+        for text in ["", "a", "ab", "abc", "abcd"] {
+            let mut m = LidarInfo::builder()
+                .frame_id("lidar")
+                .family(text)
+                .firmware(text)
+                .parameter_names(&["mode"])
+                .parameter_values(&[text])
+                .elevation_low(&[-0.5, -0.25])
+                .elevation_high(&[0.5, 0.25])
+                .build()
+                .unwrap();
+            m.set_stamp(Time::new(10, 20)).unwrap();
+            m.set_time_sync(lidar_info::TIME_SYNC_PTP).unwrap();
+            m.set_scan_rate(10.0).unwrap();
+            m.set_scan_duration(0.125).unwrap();
+            m.set_points(1000).unwrap();
+            m.set_columns(100).unwrap();
+            m.set_rows(10).unwrap();
+            m.set_returns(2).unwrap();
+            m.set_range_min(0.5).unwrap();
+            m.set_range_max(50.0).unwrap();
+            m.set_azimuth_min(-1.5).unwrap();
+            m.set_azimuth_max(1.5).unwrap();
+            m.set_elevation_min(-0.5).unwrap();
+            m.set_elevation_max(0.5).unwrap();
+            m.set_azimuth_step(3.0).unwrap();
+            let v = LidarInfo::from_cdr(m.to_cdr()).unwrap();
+            assert_eq!(v.stamp(), Time::new(10, 20));
+            assert_eq!(v.frame_id(), "lidar");
+            assert_eq!(v.family(), text);
+            assert_eq!(v.model(), "");
+            assert_eq!(v.serial(), "");
+            assert_eq!(v.firmware(), text);
+            assert_eq!(v.parameter_names(), ["mode"]);
+            assert_eq!(v.parameter_values(), [text]);
+            assert_eq!(v.time_sync(), lidar_info::TIME_SYNC_PTP);
+            assert_eq!(v.scan_rate(), 10.0);
+            assert_eq!(v.scan_duration(), 0.125);
+            assert_eq!(v.points(), 1000);
+            assert_eq!(v.columns(), 100);
+            assert_eq!(v.rows(), 10);
+            assert_eq!(v.returns(), 2);
+            assert_eq!(v.range_min(), 0.5);
+            assert_eq!(v.range_max(), 50.0);
+            assert_eq!(v.azimuth_min(), -1.5);
+            assert_eq!(v.azimuth_max(), 1.5);
+            assert_eq!(v.elevation_min(), -0.5);
+            assert_eq!(v.elevation_max(), 0.5);
+            assert_eq!(v.azimuth_step(), 3.0);
+            assert_eq!(v.elevation_low(), [-0.5, -0.25]);
+            assert_eq!(v.elevation_high(), [0.5, 0.25]);
+        }
+    }
+
+    #[test]
+    fn sequence_messages_set_stamp_in_place() {
+        let mut tracks = ObstacleTrackArray::builder()
+            .frame_id("odom")
+            .tracks(&[ObstacleTrackView::default()])
+            .build()
+            .unwrap();
+        tracks.set_stamp(Time::new(10, 20)).unwrap();
+        let v = ObstacleTrackArray::from_cdr(tracks.to_cdr()).unwrap();
         assert_eq!(v.stamp(), Time::new(10, 20));
         assert_eq!(v.frame_id(), "odom");
-        assert_eq!(v.reset_stamp(), Time::new(1, 2));
-        assert_eq!(v.plans(), 7);
-        assert_eq!(v.failed_checks(), 8);
-        assert_eq!(v.inputs_skipped(), 9);
-        assert_eq!(v.known_free_length(), 2.5);
-        assert_eq!(v.speed_limit(), 0.5);
-        assert_eq!(v.time_to_collision(), 1.25);
-        assert_eq!(v.state(), planner_status::STATE_GOAL_BLOCKED);
-        assert_eq!(v.speed_limit_term(), planner_status::TERM_CLEARANCE);
+        assert_eq!(v.tracks_len(), 1);
+
+        let mut grid = SurfaceGrid::builder()
+            .frame_id("odom")
+            .labels(&["floor"])
+            .cost(&[surface_grid::COST_FREE])
+            .data(&[0, surface_grid::CLASS_UNKNOWN])
+            .build()
+            .unwrap();
+        grid.set_stamp(Time::new(30, 40)).unwrap();
+        let v = SurfaceGrid::from_cdr(grid.to_cdr()).unwrap();
+        assert_eq!(v.stamp(), Time::new(30, 40));
+        assert_eq!(v.labels(), ["floor"]);
+        assert_eq!(v.cost(), [surface_grid::COST_FREE]);
+        assert_eq!(v.data(), [0, surface_grid::CLASS_UNKNOWN]);
+    }
+
+    #[test]
+    fn sequence_counts_beyond_the_buffer_are_rejected() {
+        let mut planner = PlannerStatus::builder().build().unwrap().into_cdr();
+        let v = PlannerStatus::from_cdr(&planner[..]).unwrap();
+        let count_at = v.offsets[2] + 8;
+        planner[count_at..count_at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(PlannerStatus::from_cdr(&planner[..]).is_err());
+
+        let mut tracks = ObstacleTrackArray::builder().build().unwrap().into_cdr();
+        let v = ObstacleTrackArray::from_cdr(&tracks[..]).unwrap();
+        let count_at = v.offsets[0];
+        tracks[count_at..count_at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(ObstacleTrackArray::from_cdr(&tracks[..]).is_err());
+
+        let mut track = ObstacleTrack::builder().build().unwrap().into_cdr();
+        let v = ObstacleTrack::from_cdr(&track[..]).unwrap();
+        let count_at = v.offsets[1] + 108;
+        track[count_at..count_at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(ObstacleTrack::from_cdr(&track[..]).is_err());
+        assert!(ObstacleTrack::from_cdr_as_view(&track[..]).is_err());
+
+        let mut info = LidarInfo::builder().build().unwrap().into_cdr();
+        let v = LidarInfo::from_cdr(&info[..]).unwrap();
+        let count_at = v.offsets[8];
+        info[count_at..count_at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(LidarInfo::from_cdr(&info[..]).is_err());
+
+        let mut grid = SurfaceGrid::builder().build().unwrap().into_cdr();
+        let v = SurfaceGrid::from_cdr(&grid[..]).unwrap();
+        let count_at = v.offsets[1];
+        grid[count_at..count_at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(SurfaceGrid::from_cdr(&grid[..]).is_err());
+    }
+
+    #[test]
+    fn sequences_longer_than_the_schema_limits_round_trip() {
+        let advisories = [sample_reason("x"); 9];
+        let m = PlannerStatus::builder()
+            .advisories(&advisories)
+            .build()
+            .unwrap();
+        assert_eq!(m.advisories_len(), 9);
+        assert_reason_is_sample(&m.advisories()[8], "x");
+
+        let tracks = [ObstacleTrackView::default(); 65];
+        let m = ObstacleTrackArray::builder()
+            .tracks(&tracks)
+            .build()
+            .unwrap();
+        assert_eq!(m.tracks_len(), 65);
+        assert_eq!(m.tracks().len(), 65);
+
+        let prediction = [NAN_POINT; 17];
+        let m = ObstacleTrack::builder()
+            .prediction(&prediction)
+            .build()
+            .unwrap();
+        assert_eq!(m.prediction_len(), 17);
+
+        let elevation = [0.0_f32; 361];
+        let m = LidarInfo::builder()
+            .elevation_low(&elevation)
+            .elevation_high(&elevation)
+            .build()
+            .unwrap();
+        assert_eq!(m.elevation_low().len(), 361);
+        assert_eq!(m.elevation_high().len(), 361);
+    }
+
+    #[test]
+    fn navigation_types_are_registered() {
+        for name in [
+            "ControllerStatus",
+            "CostmapStatus",
+            "LidarInfo",
+            "ObstacleTrack",
+            "ObstacleTrackArray",
+            "PlannerStatus",
+            "Reason",
+            "SurfaceGrid",
+        ] {
+            assert!(is_type_supported(name), "{name}");
+            let schema = format!("edgefirst_msgs/msg/{name}");
+            assert!(list_types().contains(&schema.as_str()), "{schema}");
+            assert!(crate::schema_registry::is_supported(&schema), "{schema}");
+        }
+        assert_eq!(
+            ControllerStatus::<Vec<u8>>::SCHEMA_NAME,
+            "edgefirst_msgs/msg/ControllerStatus"
+        );
+        assert_eq!(
+            CostmapStatus::<Vec<u8>>::SCHEMA_NAME,
+            "edgefirst_msgs/msg/CostmapStatus"
+        );
+        assert_eq!(
+            LidarInfo::<Vec<u8>>::SCHEMA_NAME,
+            "edgefirst_msgs/msg/LidarInfo"
+        );
+        assert_eq!(
+            ObstacleTrack::<Vec<u8>>::SCHEMA_NAME,
+            "edgefirst_msgs/msg/ObstacleTrack"
+        );
+        assert_eq!(
+            ObstacleTrackArray::<Vec<u8>>::SCHEMA_NAME,
+            "edgefirst_msgs/msg/ObstacleTrackArray"
+        );
+        assert_eq!(
+            PlannerStatus::<Vec<u8>>::SCHEMA_NAME,
+            "edgefirst_msgs/msg/PlannerStatus"
+        );
+        assert_eq!(Reason::<Vec<u8>>::SCHEMA_NAME, "edgefirst_msgs/msg/Reason");
+        assert_eq!(
+            SurfaceGrid::<Vec<u8>>::SCHEMA_NAME,
+            "edgefirst_msgs/msg/SurfaceGrid"
+        );
     }
 
     #[test]
@@ -5119,10 +9384,87 @@ mod tests {
         assert!(PlannerStatus::builder()
             .encode_into_slice(&mut small)
             .is_err());
-        let mut big = [0u8; 128];
+        let mut big = [0xAAu8; 256];
         let n = CostmapStatus::builder()
             .encode_into_slice(&mut big)
             .unwrap();
-        assert!(CostmapStatus::from_cdr(&big[..n]).is_ok());
+        assert_eq!(
+            &big[..n],
+            CostmapStatus::builder().build().unwrap().as_cdr()
+        );
+    }
+
+    #[test]
+    fn navigation_builders_encode_into_reused_buffers() {
+        let tracks = [ObstacleTrackView {
+            label: "person",
+            prediction_sigma: &[0.5],
+            ..Default::default()
+        }];
+        let mut dirty = [0xAAu8; 512];
+        let mut vec = vec![0xAAu8; 512];
+
+        let b = Reason::builder();
+        let want = b.build().unwrap().into_cdr();
+        let n = b.encode_into_slice(&mut dirty).unwrap();
+        assert_eq!(&dirty[..n], &want[..]);
+        b.encode_into_vec(&mut vec).unwrap();
+        assert_eq!(vec, want);
+        assert!(b.encode_into_slice(&mut [0u8; 8]).is_err());
+
+        let b = ObstacleTrack::builder();
+        let want = b.build().unwrap().into_cdr();
+        dirty.fill(0xAA);
+        let n = b.encode_into_slice(&mut dirty).unwrap();
+        assert_eq!(&dirty[..n], &want[..]);
+        b.encode_into_vec(&mut vec).unwrap();
+        assert_eq!(vec, want);
+        assert!(b.encode_into_slice(&mut [0u8; 8]).is_err());
+
+        let mut b = ObstacleTrackArray::builder();
+        b.frame_id("a").tracks(&tracks);
+        let want = b.build().unwrap().into_cdr();
+        dirty.fill(0xAA);
+        let n = b.encode_into_slice(&mut dirty).unwrap();
+        assert_eq!(&dirty[..n], &want[..]);
+        b.encode_into_vec(&mut vec).unwrap();
+        assert_eq!(vec, want);
+        assert!(b.encode_into_slice(&mut [0u8; 8]).is_err());
+
+        let mut b = SurfaceGrid::builder();
+        b.frame_id("a").labels(&["x"]).cost(&[1]).data(&[0, 0, 0]);
+        let want = b.build().unwrap().into_cdr();
+        dirty.fill(0xAA);
+        let n = b.encode_into_slice(&mut dirty).unwrap();
+        assert_eq!(&dirty[..n], &want[..]);
+        b.encode_into_vec(&mut vec).unwrap();
+        assert_eq!(vec, want);
+        assert!(b.encode_into_slice(&mut [0u8; 8]).is_err());
+
+        let mut b = LidarInfo::builder();
+        b.frame_id("a")
+            .family("f")
+            .parameter_names(&["n"])
+            .parameter_values(&["v"])
+            .elevation_low(&[0.5]);
+        let want = b.build().unwrap().into_cdr();
+        dirty.fill(0xAA);
+        let n = b.encode_into_slice(&mut dirty).unwrap();
+        assert_eq!(&dirty[..n], &want[..]);
+        b.encode_into_vec(&mut vec).unwrap();
+        assert_eq!(vec, want);
+        assert!(b.encode_into_slice(&mut [0u8; 8]).is_err());
+
+        let advisories = [sample_reason("abc")];
+        let mut b = PlannerStatus::builder();
+        b.frame_id("a")
+            .cause(sample_reason("ab"))
+            .advisories(&advisories);
+        let want = b.build().unwrap().into_cdr();
+        dirty.fill(0xAA);
+        let n = b.encode_into_slice(&mut dirty).unwrap();
+        assert_eq!(&dirty[..n], &want[..]);
+        b.encode_into_vec(&mut vec).unwrap();
+        assert_eq!(vec, want);
     }
 }

@@ -136,6 +136,7 @@ macro_rules! check_null_ret_null {
 mod geometry;
 mod mavros;
 mod nav;
+mod navigation;
 /// Tensor message family (`Tensor`, `TensorPlane`, `TensorStamped`,
 /// `CameraFrame`).
 ///
@@ -291,6 +292,58 @@ pub extern "C" fn builtin_interfaces_duration_decode(
             }
             if !nanosec.is_null() {
                 *nanosec = d.nanosec;
+            }
+            0
+        },
+        Err(()) => -1,
+    }
+}
+
+// =============================================================================
+// std_msgs CdrFixed types
+// =============================================================================
+
+// Bool
+#[no_mangle]
+pub extern "C" fn std_msgs_bool_encode(
+    buf: *mut u8,
+    cap: usize,
+    written: *mut usize,
+    data: bool,
+) -> i32 {
+    encode_fixed_to_buf(&std_msgs::Bool { data }, buf, cap, written)
+}
+
+#[no_mangle]
+pub extern "C" fn std_msgs_bool_decode(data: *const u8, len: usize, value: *mut bool) -> i32 {
+    match decode_fixed_from_buf::<std_msgs::Bool>(data, len) {
+        Ok(v) => unsafe {
+            if !value.is_null() {
+                *value = v.data;
+            }
+            0
+        },
+        Err(()) => -1,
+    }
+}
+
+// UInt8
+#[no_mangle]
+pub extern "C" fn std_msgs_uint8_encode(
+    buf: *mut u8,
+    cap: usize,
+    written: *mut usize,
+    data: u8,
+) -> i32 {
+    encode_fixed_to_buf(&std_msgs::UInt8 { data }, buf, cap, written)
+}
+
+#[no_mangle]
+pub extern "C" fn std_msgs_uint8_decode(data: *const u8, len: usize, value: *mut u8) -> i32 {
+    match decode_fixed_from_buf::<std_msgs::UInt8>(data, len) {
+        Ok(v) => unsafe {
+            if !value.is_null() {
+                *value = v.data;
             }
             0
         },
@@ -5054,14 +5107,6 @@ impl_as_cdr!(nav_msgs_grid_cells_as_cdr, nav_msgs_grid_cells_t);
 impl_as_cdr!(nav_msgs_occupancy_grid_as_cdr, nav_msgs_occupancy_grid_t);
 impl_as_cdr!(nav_msgs_path_as_cdr, nav_msgs_path_t);
 impl_as_cdr!(edgefirst_msgs_vibration_as_cdr, edgefirst_msgs_vibration_t);
-impl_as_cdr!(
-    edgefirst_msgs_costmap_status_as_cdr,
-    edgefirst_msgs_costmap_status_t
-);
-impl_as_cdr!(
-    edgefirst_msgs_planner_status_as_cdr,
-    edgefirst_msgs_planner_status_t
-);
 impl_as_cdr!(mavros_msgs_altitude_as_cdr, mavros_msgs_altitude_t);
 impl_as_cdr!(mavros_msgs_vfrhud_as_cdr, mavros_msgs_vfrhud_t);
 impl_as_cdr!(
@@ -5086,6 +5131,50 @@ impl_as_cdr!(
 #[no_mangle]
 pub extern "C" fn edgefirst_msgs_detect_as_cdr(
     view: *const edgefirst_msgs_detect_t,
+    out_len: *mut usize,
+) -> *const u8 {
+    if view.is_null() {
+        if !out_len.is_null() {
+            unsafe {
+                *out_len = 0;
+            }
+        }
+        return ptr::null();
+    }
+    let cdr = unsafe { (*view).inner.as_cdr() };
+    unsafe {
+        if !out_len.is_null() {
+            *out_len = cdr.len();
+        }
+    }
+    cdr.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_as_cdr(
+    view: *const edgefirst_msgs_costmap_status_t,
+    out_len: *mut usize,
+) -> *const u8 {
+    if view.is_null() {
+        if !out_len.is_null() {
+            unsafe {
+                *out_len = 0;
+            }
+        }
+        return ptr::null();
+    }
+    let cdr = unsafe { (*view).inner.as_cdr() };
+    unsafe {
+        if !out_len.is_null() {
+            *out_len = cdr.len();
+        }
+    }
+    cdr.as_ptr()
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_as_cdr(
+    view: *const edgefirst_msgs_planner_status_t,
     out_len: *mut usize,
 ) -> *const u8 {
     if view.is_null() {
@@ -7286,7 +7375,10 @@ pub extern "C" fn edgefirst_msgs_vibration_get_clipping(
 // CostmapStatus (buffer-backed)
 // =============================================================================
 
-pub struct edgefirst_msgs_costmap_status_t(edgefirst_msgs::CostmapStatus<&'static [u8]>);
+pub struct edgefirst_msgs_costmap_status_t {
+    inner: edgefirst_msgs::CostmapStatus<&'static [u8]>,
+    last_change: navigation::edgefirst_msgs_reason_t,
+}
 
 #[no_mangle]
 pub extern "C" fn edgefirst_msgs_costmap_status_from_cdr(
@@ -7296,7 +7388,16 @@ pub extern "C" fn edgefirst_msgs_costmap_status_from_cdr(
     check_null_ret_null!(data);
     let slice = unsafe { slice::from_raw_parts(data, len) };
     match edgefirst_msgs::CostmapStatus::from_cdr(unsafe { erase_lifetime(slice) }) {
-        Ok(v) => Box::into_raw(Box::new(edgefirst_msgs_costmap_status_t(v))),
+        Ok(inner) => {
+            let last_change = navigation::edgefirst_msgs_reason_t {
+                view: inner.last_change_borrowed(),
+                owned: false,
+            };
+            Box::into_raw(Box::new(edgefirst_msgs_costmap_status_t {
+                inner,
+                last_change,
+            }))
+        }
         Err(_) => {
             set_errno(EBADMSG);
             ptr::null_mut()
@@ -7320,7 +7421,7 @@ pub extern "C" fn edgefirst_msgs_costmap_status_get_stamp_sec(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.stamp().sec }
+    unsafe { (*view).inner.stamp().sec }
 }
 
 #[no_mangle]
@@ -7330,7 +7431,7 @@ pub extern "C" fn edgefirst_msgs_costmap_status_get_stamp_nanosec(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.stamp().nanosec }
+    unsafe { (*view).inner.stamp().nanosec }
 }
 
 #[no_mangle]
@@ -7340,7 +7441,7 @@ pub extern "C" fn edgefirst_msgs_costmap_status_get_frame_id(
     if view.is_null() {
         return ptr::null();
     }
-    str_as_c(unsafe { (*view).0.frame_id() })
+    str_as_c(unsafe { (*view).inner.frame_id() })
 }
 
 #[no_mangle]
@@ -7350,7 +7451,7 @@ pub extern "C" fn edgefirst_msgs_costmap_status_get_reset_stamp_sec(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.reset_stamp().sec }
+    unsafe { (*view).inner.reset_stamp().sec }
 }
 
 #[no_mangle]
@@ -7360,7 +7461,7 @@ pub extern "C" fn edgefirst_msgs_costmap_status_get_reset_stamp_nanosec(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.reset_stamp().nanosec }
+    unsafe { (*view).inner.reset_stamp().nanosec }
 }
 
 #[no_mangle]
@@ -7370,7 +7471,7 @@ pub extern "C" fn edgefirst_msgs_costmap_status_get_scans_processed(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.scans_processed() }
+    unsafe { (*view).inner.scans_processed() }
 }
 
 #[no_mangle]
@@ -7380,7 +7481,7 @@ pub extern "C" fn edgefirst_msgs_costmap_status_get_scans_skipped(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.scans_skipped() }
+    unsafe { (*view).inner.scans_skipped() }
 }
 
 #[no_mangle]
@@ -7390,7 +7491,7 @@ pub extern "C" fn edgefirst_msgs_costmap_status_get_scans_dropped(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.scans_dropped() }
+    unsafe { (*view).inner.scans_dropped() }
 }
 
 #[no_mangle]
@@ -7400,7 +7501,7 @@ pub extern "C" fn edgefirst_msgs_costmap_status_get_class_misses(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.class_misses() }
+    unsafe { (*view).inner.class_misses() }
 }
 
 #[no_mangle]
@@ -7410,7 +7511,7 @@ pub extern "C" fn edgefirst_msgs_costmap_status_get_conflicts(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.conflicts() }
+    unsafe { (*view).inner.conflicts() }
 }
 
 #[no_mangle]
@@ -7420,7 +7521,7 @@ pub extern "C" fn edgefirst_msgs_costmap_status_get_flags(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.flags() }
+    unsafe { (*view).inner.flags() }
 }
 
 #[no_mangle]
@@ -7430,7 +7531,7 @@ pub extern "C" fn edgefirst_msgs_costmap_status_get_trusted_range(
     if view.is_null() {
         return 0.0;
     }
-    unsafe { (*view).0.trusted_range() }
+    unsafe { (*view).inner.trusted_range() }
 }
 
 #[no_mangle]
@@ -7440,7 +7541,7 @@ pub extern "C" fn edgefirst_msgs_costmap_status_get_pose_source(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.pose_source() }
+    unsafe { (*view).inner.pose_source() }
 }
 
 #[no_mangle]
@@ -7450,7 +7551,7 @@ pub extern "C" fn edgefirst_msgs_costmap_status_get_source_mode(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.source_mode() }
+    unsafe { (*view).inner.source_mode() }
 }
 
 #[no_mangle]
@@ -7460,7 +7561,7 @@ pub extern "C" fn edgefirst_msgs_costmap_status_get_lidar_health(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.lidar_health() }
+    unsafe { (*view).inner.lidar_health() }
 }
 
 #[no_mangle]
@@ -7470,7 +7571,7 @@ pub extern "C" fn edgefirst_msgs_costmap_status_get_camera_health(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.camera_health() }
+    unsafe { (*view).inner.camera_health() }
 }
 
 #[no_mangle]
@@ -7480,13 +7581,92 @@ pub extern "C" fn edgefirst_msgs_costmap_status_get_imu_health(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.imu_health() }
+    unsafe { (*view).inner.imu_health() }
 }
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_map_stamp_sec(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> i32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).inner.map_stamp().sec }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_map_stamp_nanosec(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).inner.map_stamp().nanosec }
+}
+
+/// Return the last_change reason, borrowed from the CostmapStatus handle. A NULL view
+/// sets `errno = EINVAL` and returns NULL.
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_last_change(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> *const navigation::edgefirst_msgs_reason_t {
+    if view.is_null() {
+        set_errno(EINVAL);
+        return ptr::null();
+    }
+    unsafe { &(*view).last_change }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_last_change_stamp_sec(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> i32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).inner.last_change_stamp().sec }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_last_change_stamp_nanosec(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).inner.last_change_stamp().nanosec }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_blind_range(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> f32 {
+    if view.is_null() {
+        return 0.0;
+    }
+    unsafe { (*view).inner.blind_range() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_get_tracks(
+    view: *const edgefirst_msgs_costmap_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).inner.tracks() }
+}
+
 // =============================================================================
 // PlannerStatus (buffer-backed)
 // =============================================================================
 
-pub struct edgefirst_msgs_planner_status_t(edgefirst_msgs::PlannerStatus<&'static [u8]>);
+pub struct edgefirst_msgs_planner_status_t {
+    inner: edgefirst_msgs::PlannerStatus<&'static [u8]>,
+    cause: navigation::edgefirst_msgs_reason_t,
+    last_change: navigation::edgefirst_msgs_reason_t,
+    advisories: Vec<navigation::edgefirst_msgs_reason_t>,
+}
 
 #[no_mangle]
 pub extern "C" fn edgefirst_msgs_planner_status_from_cdr(
@@ -7496,7 +7676,22 @@ pub extern "C" fn edgefirst_msgs_planner_status_from_cdr(
     check_null_ret_null!(data);
     let slice = unsafe { slice::from_raw_parts(data, len) };
     match edgefirst_msgs::PlannerStatus::from_cdr(unsafe { erase_lifetime(slice) }) {
-        Ok(v) => Box::into_raw(Box::new(edgefirst_msgs_planner_status_t(v))),
+        Ok(inner) => {
+            let borrowed = |view| navigation::edgefirst_msgs_reason_t { view, owned: false };
+            let cause = borrowed(inner.cause_borrowed());
+            let last_change = borrowed(inner.last_change_borrowed());
+            let advisories = inner
+                .advisories_borrowed()
+                .into_iter()
+                .map(borrowed)
+                .collect();
+            Box::into_raw(Box::new(edgefirst_msgs_planner_status_t {
+                inner,
+                cause,
+                last_change,
+                advisories,
+            }))
+        }
         Err(_) => {
             set_errno(EBADMSG);
             ptr::null_mut()
@@ -7520,7 +7715,7 @@ pub extern "C" fn edgefirst_msgs_planner_status_get_stamp_sec(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.stamp().sec }
+    unsafe { (*view).inner.stamp().sec }
 }
 
 #[no_mangle]
@@ -7530,7 +7725,7 @@ pub extern "C" fn edgefirst_msgs_planner_status_get_stamp_nanosec(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.stamp().nanosec }
+    unsafe { (*view).inner.stamp().nanosec }
 }
 
 #[no_mangle]
@@ -7540,7 +7735,7 @@ pub extern "C" fn edgefirst_msgs_planner_status_get_frame_id(
     if view.is_null() {
         return ptr::null();
     }
-    str_as_c(unsafe { (*view).0.frame_id() })
+    str_as_c(unsafe { (*view).inner.frame_id() })
 }
 
 #[no_mangle]
@@ -7550,7 +7745,7 @@ pub extern "C" fn edgefirst_msgs_planner_status_get_reset_stamp_sec(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.reset_stamp().sec }
+    unsafe { (*view).inner.reset_stamp().sec }
 }
 
 #[no_mangle]
@@ -7560,7 +7755,7 @@ pub extern "C" fn edgefirst_msgs_planner_status_get_reset_stamp_nanosec(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.reset_stamp().nanosec }
+    unsafe { (*view).inner.reset_stamp().nanosec }
 }
 
 #[no_mangle]
@@ -7570,7 +7765,7 @@ pub extern "C" fn edgefirst_msgs_planner_status_get_plans(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.plans() }
+    unsafe { (*view).inner.plans() }
 }
 
 #[no_mangle]
@@ -7580,7 +7775,7 @@ pub extern "C" fn edgefirst_msgs_planner_status_get_failed_checks(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.failed_checks() }
+    unsafe { (*view).inner.failed_checks() }
 }
 
 #[no_mangle]
@@ -7590,7 +7785,7 @@ pub extern "C" fn edgefirst_msgs_planner_status_get_inputs_skipped(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.inputs_skipped() }
+    unsafe { (*view).inner.inputs_skipped() }
 }
 
 #[no_mangle]
@@ -7600,7 +7795,7 @@ pub extern "C" fn edgefirst_msgs_planner_status_get_known_free_length(
     if view.is_null() {
         return 0.0;
     }
-    unsafe { (*view).0.known_free_length() }
+    unsafe { (*view).inner.known_free_length() }
 }
 
 #[no_mangle]
@@ -7610,7 +7805,7 @@ pub extern "C" fn edgefirst_msgs_planner_status_get_speed_limit(
     if view.is_null() {
         return 0.0;
     }
-    unsafe { (*view).0.speed_limit() }
+    unsafe { (*view).inner.speed_limit() }
 }
 
 #[no_mangle]
@@ -7620,7 +7815,7 @@ pub extern "C" fn edgefirst_msgs_planner_status_get_time_to_collision(
     if view.is_null() {
         return 0.0;
     }
-    unsafe { (*view).0.time_to_collision() }
+    unsafe { (*view).inner.time_to_collision() }
 }
 
 #[no_mangle]
@@ -7630,7 +7825,7 @@ pub extern "C" fn edgefirst_msgs_planner_status_get_state(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.state() }
+    unsafe { (*view).inner.state() }
 }
 
 #[no_mangle]
@@ -7640,7 +7835,161 @@ pub extern "C" fn edgefirst_msgs_planner_status_get_speed_limit_term(
     if view.is_null() {
         return 0;
     }
-    unsafe { (*view).0.speed_limit_term() }
+    unsafe { (*view).inner.speed_limit_term() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_changes(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).inner.changes() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_reroutes(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).inner.reroutes() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_holds(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).inner.holds() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_length(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> f32 {
+    if view.is_null() {
+        return 0.0;
+    }
+    unsafe { (*view).inner.length() }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_cost(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> f32 {
+    if view.is_null() {
+        return 0.0;
+    }
+    unsafe { (*view).inner.cost() }
+}
+
+/// Return the cause reason, borrowed from the PlannerStatus handle. A NULL view
+/// sets `errno = EINVAL` and returns NULL.
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_cause(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> *const navigation::edgefirst_msgs_reason_t {
+    if view.is_null() {
+        set_errno(EINVAL);
+        return ptr::null();
+    }
+    unsafe { &(*view).cause }
+}
+
+/// Return the last_change reason, borrowed from the PlannerStatus handle. A NULL view
+/// sets `errno = EINVAL` and returns NULL.
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_last_change(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> *const navigation::edgefirst_msgs_reason_t {
+    if view.is_null() {
+        set_errno(EINVAL);
+        return ptr::null();
+    }
+    unsafe { &(*view).last_change }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_last_change_stamp_sec(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> i32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).inner.last_change_stamp().sec }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_last_change_stamp_nanosec(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).inner.last_change_stamp().nanosec }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_advisories_len(
+    view: *const edgefirst_msgs_planner_status_t,
+) -> u32 {
+    if view.is_null() {
+        return 0;
+    }
+    unsafe { (*view).advisories.len() as u32 }
+}
+
+/// Return the advisory at `index`, borrowed from the PlannerStatus handle.
+/// A NULL view or an index out of range sets `errno = EINVAL` and returns
+/// NULL.
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_advisory(
+    view: *const edgefirst_msgs_planner_status_t,
+    index: u32,
+) -> *const navigation::edgefirst_msgs_reason_t {
+    if view.is_null() {
+        set_errno(EINVAL);
+        return ptr::null();
+    }
+    let v = unsafe { &*view };
+    match v.advisories.get(index as usize) {
+        Some(r) => r as *const navigation::edgefirst_msgs_reason_t,
+        None => {
+            set_errno(EINVAL);
+            ptr::null()
+        }
+    }
+}
+
+/// Write the suggested_goal position through the output pointers that are
+/// not NULL.
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_get_suggested_goal(
+    view: *const edgefirst_msgs_planner_status_t,
+    x: *mut f64,
+    y: *mut f64,
+    z: *mut f64,
+) {
+    if view.is_null() {
+        return;
+    }
+    let p = unsafe { (*view).inner.suggested_goal() };
+    unsafe {
+        if !x.is_null() {
+            *x = p.x;
+        }
+        if !y.is_null() {
+            *y = p.y;
+        }
+        if !z.is_null() {
+            *z = p.z;
+        }
+    }
 }
 
 // =============================================================================
@@ -13567,6 +13916,13 @@ struct CostmapStatusBuilderOwned {
     lidar_health: u8,
     camera_health: u8,
     imu_health: u8,
+    map_stamp_sec: i32,
+    map_stamp_nanosec: u32,
+    last_change: *const navigation::edgefirst_msgs_reason_elem_t,
+    last_change_stamp_sec: i32,
+    last_change_stamp_nanosec: u32,
+    blind_range: f32,
+    tracks: u32,
 }
 
 pub struct edgefirst_msgs_costmap_status_builder_t(CostmapStatusBuilderOwned);
@@ -13593,6 +13949,13 @@ pub extern "C" fn edgefirst_msgs_costmap_status_builder_new(
             lidar_health: 0,
             camera_health: 0,
             imu_health: 0,
+            map_stamp_sec: 0,
+            map_stamp_nanosec: 0,
+            last_change: ptr::null(),
+            last_change_stamp_sec: 0,
+            last_change_stamp_nanosec: 0,
+            blind_range: f32::NAN,
+            tracks: 0,
         },
     )))
 }
@@ -13812,9 +14175,84 @@ pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_imu_health(
     }
 }
 
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_map_stamp(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    sec: i32,
+    nanosec: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    let inner = unsafe { &mut (*b).0 };
+    inner.map_stamp_sec = sec;
+    inner.map_stamp_nanosec = nanosec;
+}
+
+/// Set the last_change reason descriptor (BORROWED — `reason` and its `label`
+/// must remain valid until the next setter on the last_change slot, a
+/// subsequent build/encode_into, or free). NULL selects the unset reason.
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_last_change(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    reason: *const navigation::edgefirst_msgs_reason_elem_t,
+) -> i32 {
+    if b.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    unsafe {
+        (*b).0.last_change = reason;
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_last_change_stamp(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    sec: i32,
+    nanosec: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    let inner = unsafe { &mut (*b).0 };
+    inner.last_change_stamp_sec = sec;
+    inner.last_change_stamp_nanosec = nanosec;
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_blind_range(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    v: f32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.blind_range = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_builder_set_tracks(
+    b: *mut edgefirst_msgs_costmap_status_builder_t,
+    v: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.tracks = v;
+    }
+}
+
+/// Configure a core builder from the FFI builder state. A last_change
+/// descriptor that fails validation sets `errno = EINVAL`.
 fn costmap_status_builder(
     inner: &CostmapStatusBuilderOwned,
-) -> edgefirst_msgs::CostmapStatusBuilder<'_> {
+) -> Result<edgefirst_msgs::CostmapStatusBuilder<'_>, ()> {
+    let last_change = unsafe { navigation::reason_ptr_to_view(inner.last_change) }?;
     let mut bld = edgefirst_msgs::CostmapStatus::builder();
     bld.stamp(Time::new(inner.stamp_sec, inner.stamp_nanosec))
         .frame_id(inner.frame_id.as_str())
@@ -13830,8 +14268,16 @@ fn costmap_status_builder(
         .source_mode(inner.source_mode)
         .lidar_health(inner.lidar_health)
         .camera_health(inner.camera_health)
-        .imu_health(inner.imu_health);
-    bld
+        .imu_health(inner.imu_health)
+        .map_stamp(Time::new(inner.map_stamp_sec, inner.map_stamp_nanosec))
+        .last_change(last_change)
+        .last_change_stamp(Time::new(
+            inner.last_change_stamp_sec,
+            inner.last_change_stamp_nanosec,
+        ))
+        .blind_range(inner.blind_range)
+        .tracks(inner.tracks);
+    Ok(bld)
 }
 
 #[no_mangle]
@@ -13845,7 +14291,10 @@ pub extern "C" fn edgefirst_msgs_costmap_status_builder_build(
         return -1;
     }
     let inner = unsafe { &(*b).0 };
-    match costmap_status_builder(inner).build() {
+    let Ok(bld) = costmap_status_builder(inner) else {
+        return -1;
+    };
+    match bld.build() {
         Ok(v) => return_cdr_bytes(v.into_cdr(), out_bytes, out_len),
         Err(_) => {
             set_errno(EBADMSG);
@@ -13867,7 +14316,10 @@ pub extern "C" fn edgefirst_msgs_costmap_status_builder_encode_into(
     }
     let inner = unsafe { &(*b).0 };
     let dst = unsafe { slice::from_raw_parts_mut(buf, cap) };
-    match costmap_status_builder(inner).encode_into_slice(dst) {
+    let Ok(bld) = costmap_status_builder(inner) else {
+        return -1;
+    };
+    match bld.encode_into_slice(dst) {
         Ok(n) => {
             unsafe {
                 *out_len = n;
@@ -13901,6 +14353,18 @@ struct PlannerStatusBuilderOwned {
     time_to_collision: f32,
     state: u8,
     speed_limit_term: u8,
+    changes: u32,
+    reroutes: u32,
+    holds: u32,
+    length: f32,
+    cost: f32,
+    cause: *const navigation::edgefirst_msgs_reason_elem_t,
+    last_change: *const navigation::edgefirst_msgs_reason_elem_t,
+    last_change_stamp_sec: i32,
+    last_change_stamp_nanosec: u32,
+    advisories: *const navigation::edgefirst_msgs_reason_elem_t,
+    advisories_count: usize,
+    suggested_goal: Point,
 }
 
 pub struct edgefirst_msgs_planner_status_builder_t(PlannerStatusBuilderOwned);
@@ -13923,6 +14387,22 @@ pub extern "C" fn edgefirst_msgs_planner_status_builder_new(
             time_to_collision: f32::NAN,
             state: 0,
             speed_limit_term: 0,
+            changes: 0,
+            reroutes: 0,
+            holds: 0,
+            length: f32::NAN,
+            cost: f32::NAN,
+            cause: ptr::null(),
+            last_change: ptr::null(),
+            last_change_stamp_sec: 0,
+            last_change_stamp_nanosec: 0,
+            advisories: ptr::null(),
+            advisories_count: 0,
+            suggested_goal: Point {
+                x: f64::NAN,
+                y: f64::NAN,
+                z: f64::NAN,
+            },
         },
     )))
 }
@@ -14090,9 +14570,177 @@ pub extern "C" fn edgefirst_msgs_planner_status_builder_set_speed_limit_term(
     }
 }
 
-fn planner_status_builder(
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_changes(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    v: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.changes = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_reroutes(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    v: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.reroutes = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_holds(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    v: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.holds = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_length(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    v: f32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.length = v;
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_cost(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    v: f32,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.cost = v;
+    }
+}
+
+/// Set the cause reason descriptor (BORROWED — `reason` and its `label`
+/// must remain valid until the next setter on the cause slot, a
+/// subsequent build/encode_into, or free). NULL selects the unset reason.
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_cause(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    reason: *const navigation::edgefirst_msgs_reason_elem_t,
+) -> i32 {
+    if b.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    unsafe {
+        (*b).0.cause = reason;
+    }
+    0
+}
+
+/// Set the last_change reason descriptor (BORROWED — `reason` and its `label`
+/// must remain valid until the next setter on the last_change slot, a
+/// subsequent build/encode_into, or free). NULL selects the unset reason.
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_last_change(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    reason: *const navigation::edgefirst_msgs_reason_elem_t,
+) -> i32 {
+    if b.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    unsafe {
+        (*b).0.last_change = reason;
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_last_change_stamp(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    sec: i32,
+    nanosec: u32,
+) {
+    if b.is_null() {
+        return;
+    }
+    let inner = unsafe { &mut (*b).0 };
+    inner.last_change_stamp_sec = sec;
+    inner.last_change_stamp_nanosec = nanosec;
+}
+
+/// Set the advisories descriptor sequence (BORROWED — `advisories` and every
+/// `label` pointer inside it must remain valid until the next setter on the
+/// advisories slot, a subsequent build/encode_into, or free).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_advisories(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    advisories: *const navigation::edgefirst_msgs_reason_elem_t,
+    count: usize,
+) -> i32 {
+    if b.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    if advisories.is_null() && count > 0 {
+        set_errno(EINVAL);
+        return -1;
+    }
+    unsafe {
+        (*b).0.advisories = advisories;
+        (*b).0.advisories_count = count;
+    }
+    0
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_builder_set_suggested_goal(
+    b: *mut edgefirst_msgs_planner_status_builder_t,
+    x: f64,
+    y: f64,
+    z: f64,
+) {
+    if b.is_null() {
+        return;
+    }
+    unsafe {
+        (*b).0.suggested_goal = Point { x, y, z };
+    }
+}
+
+/// Build the advisory views of the FFI builder state. A descriptor that
+/// fails validation sets `errno = EINVAL`.
+fn planner_status_advisories(
     inner: &PlannerStatusBuilderOwned,
-) -> edgefirst_msgs::PlannerStatusBuilder<'_> {
+) -> Result<Vec<edgefirst_msgs::ReasonView<'static>>, ()> {
+    unsafe { navigation::reason_descs_to_views(inner.advisories, inner.advisories_count) }
+}
+
+/// Configure a core builder from the FFI builder state and its advisory
+/// views. A cause or last_change descriptor that fails validation sets
+/// `errno = EINVAL`.
+fn planner_status_builder<'a>(
+    inner: &'a PlannerStatusBuilderOwned,
+    advisories: &'a [edgefirst_msgs::ReasonView<'a>],
+) -> Result<edgefirst_msgs::PlannerStatusBuilder<'a>, ()> {
+    let cause = unsafe { navigation::reason_ptr_to_view(inner.cause) }?;
+    let last_change = unsafe { navigation::reason_ptr_to_view(inner.last_change) }?;
     let mut bld = edgefirst_msgs::PlannerStatus::builder();
     bld.stamp(Time::new(inner.stamp_sec, inner.stamp_nanosec))
         .frame_id(inner.frame_id.as_str())
@@ -14104,8 +14752,21 @@ fn planner_status_builder(
         .speed_limit(inner.speed_limit)
         .time_to_collision(inner.time_to_collision)
         .state(inner.state)
-        .speed_limit_term(inner.speed_limit_term);
-    bld
+        .speed_limit_term(inner.speed_limit_term)
+        .changes(inner.changes)
+        .reroutes(inner.reroutes)
+        .holds(inner.holds)
+        .length(inner.length)
+        .cost(inner.cost)
+        .cause(cause)
+        .last_change(last_change)
+        .last_change_stamp(Time::new(
+            inner.last_change_stamp_sec,
+            inner.last_change_stamp_nanosec,
+        ))
+        .advisories(advisories)
+        .suggested_goal(inner.suggested_goal);
+    Ok(bld)
 }
 
 #[no_mangle]
@@ -14119,7 +14780,13 @@ pub extern "C" fn edgefirst_msgs_planner_status_builder_build(
         return -1;
     }
     let inner = unsafe { &(*b).0 };
-    match planner_status_builder(inner).build() {
+    let Ok(advisories) = planner_status_advisories(inner) else {
+        return -1;
+    };
+    let Ok(bld) = planner_status_builder(inner, &advisories) else {
+        return -1;
+    };
+    match bld.build() {
         Ok(v) => return_cdr_bytes(v.into_cdr(), out_bytes, out_len),
         Err(_) => {
             set_errno(EBADMSG);
@@ -14141,7 +14808,13 @@ pub extern "C" fn edgefirst_msgs_planner_status_builder_encode_into(
     }
     let inner = unsafe { &(*b).0 };
     let dst = unsafe { slice::from_raw_parts_mut(buf, cap) };
-    match planner_status_builder(inner).encode_into_slice(dst) {
+    let Ok(advisories) = planner_status_advisories(inner) else {
+        return -1;
+    };
+    let Ok(bld) = planner_status_builder(inner, &advisories) else {
+        return -1;
+    };
+    match bld.encode_into_slice(dst) {
         Ok(n) => {
             unsafe {
                 *out_len = n;
@@ -19173,6 +19846,136 @@ pub extern "C" fn edgefirst_msgs_costmap_status_set_imu_health(
     }
 }
 
+/// Set the map_stamp field in place on a CostmapStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_set_map_stamp(
+    buf: *mut u8,
+    len: usize,
+    sec: i32,
+    nsec: u32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::CostmapStatus<&mut [u8]> =
+        match edgefirst_msgs::CostmapStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_map_stamp(Time::new(sec, nsec)) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the last_change_stamp field in place on a CostmapStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_set_last_change_stamp(
+    buf: *mut u8,
+    len: usize,
+    sec: i32,
+    nsec: u32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::CostmapStatus<&mut [u8]> =
+        match edgefirst_msgs::CostmapStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_last_change_stamp(Time::new(sec, nsec)) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the blind_range field in place on a CostmapStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_set_blind_range(
+    buf: *mut u8,
+    len: usize,
+    v: f32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::CostmapStatus<&mut [u8]> =
+        match edgefirst_msgs::CostmapStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_blind_range(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the tracks field in place on a CostmapStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_costmap_status_set_tracks(
+    buf: *mut u8,
+    len: usize,
+    v: u32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::CostmapStatus<&mut [u8]> =
+        match edgefirst_msgs::CostmapStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_tracks(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
 /// Set the stamp field in place on a PlannerStatus buffer.
 ///
 /// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
@@ -19479,6 +20282,225 @@ pub extern "C" fn edgefirst_msgs_planner_status_set_speed_limit_term(
             }
         };
     match m.set_speed_limit_term(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the changes field in place on a PlannerStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_set_changes(
+    buf: *mut u8,
+    len: usize,
+    v: u32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::PlannerStatus<&mut [u8]> =
+        match edgefirst_msgs::PlannerStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_changes(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the reroutes field in place on a PlannerStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_set_reroutes(
+    buf: *mut u8,
+    len: usize,
+    v: u32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::PlannerStatus<&mut [u8]> =
+        match edgefirst_msgs::PlannerStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_reroutes(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the holds field in place on a PlannerStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_set_holds(buf: *mut u8, len: usize, v: u32) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::PlannerStatus<&mut [u8]> =
+        match edgefirst_msgs::PlannerStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_holds(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the length field in place on a PlannerStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_set_length(
+    buf: *mut u8,
+    len: usize,
+    v: f32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::PlannerStatus<&mut [u8]> =
+        match edgefirst_msgs::PlannerStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_length(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the cost field in place on a PlannerStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_set_cost(buf: *mut u8, len: usize, v: f32) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::PlannerStatus<&mut [u8]> =
+        match edgefirst_msgs::PlannerStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_cost(v) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the last_change_stamp field in place on a PlannerStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_set_last_change_stamp(
+    buf: *mut u8,
+    len: usize,
+    sec: i32,
+    nsec: u32,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::PlannerStatus<&mut [u8]> =
+        match edgefirst_msgs::PlannerStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_last_change_stamp(Time::new(sec, nsec)) {
+        Ok(()) => 0,
+        Err(_) => {
+            set_errno(EBADMSG);
+            -1
+        }
+    }
+}
+
+/// Set the suggested_goal field in place on a PlannerStatus buffer.
+///
+/// Returns 0 on success, -1 on error (errno: EINVAL for NULL buf,
+/// EBADMSG if buf is not a valid encoded message of this type).
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_planner_status_set_suggested_goal(
+    buf: *mut u8,
+    len: usize,
+    x: f64,
+    y: f64,
+    z: f64,
+) -> i32 {
+    if buf.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let slice = unsafe { slice::from_raw_parts_mut(buf, len) };
+    let mut m: edgefirst_msgs::PlannerStatus<&mut [u8]> =
+        match edgefirst_msgs::PlannerStatus::from_cdr(slice) {
+            Ok(v) => v,
+            Err(_) => {
+                set_errno(EBADMSG);
+                return -1;
+            }
+        };
+    match m.set_suggested_goal(Point { x, y, z }) {
         Ok(()) => 0,
         Err(_) => {
             set_errno(EBADMSG);
@@ -19929,3 +20951,7 @@ mod in_place_setters_smoke;
 #[cfg(test)]
 #[path = "../tests/geometry_mavros_builder_smoke.rs"]
 mod geometry_mavros_builder_smoke;
+
+#[cfg(test)]
+#[path = "../tests/navigation_ffi_smoke.rs"]
+mod navigation_ffi_smoke;

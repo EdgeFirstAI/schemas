@@ -22,7 +22,9 @@ use std::path::PathBuf;
 use edgefirst_schemas::builtin_interfaces::{Duration, Time};
 use edgefirst_schemas::cdr::{decode_fixed, encode_fixed};
 use edgefirst_schemas::edgefirst_msgs::{
-    self, costmap_status, model_info, planner_status, Date, DetectBoxView, MaskView,
+    self, controller_status, costmap_status, lidar_info, model_info, obstacle_track,
+    planner_status, reason, surface_grid, Date, DetectBoxView, MaskView, ObstacleTrackView,
+    PointSeq, ReasonView,
 };
 use edgefirst_schemas::foxglove_msgs::{
     self, FoxgloveCircleAnnotations, FoxgloveColor, FoxglovePoint2, FoxglovePointAnnotationView,
@@ -37,7 +39,7 @@ use edgefirst_schemas::rosgraph_msgs::Clock;
 use edgefirst_schemas::sensor_msgs::{
     self, point_field, NavSatStatus, PointFieldView, RegionOfInterest,
 };
-use edgefirst_schemas::std_msgs::{self, ColorRGBA};
+use edgefirst_schemas::std_msgs::{self, Bool, ColorRGBA, UInt8};
 use edgefirst_schemas::tensor::{TensorFields, TensorPlaneView};
 
 use edgefirst_tensor_abi::{EfDtype, EfStorageKind};
@@ -379,6 +381,41 @@ fn golden_std_msgs_color_rgba() {
     let re: ColorRGBA = decode_fixed(&encode_fixed(&m).unwrap()).unwrap();
     assert_eq!(re.r, 0.0);
     assert_eq!(re.g, c.g);
+}
+
+#[test]
+fn golden_std_msgs_bool() {
+    let golden = read_golden("std_msgs", "Bool");
+    let b: Bool = decode_fixed(&golden).unwrap();
+    assert!(b.data);
+    assert_eq!(encode_fixed(&Bool { data: true }).unwrap(), golden);
+    let re: Bool = decode_fixed(&encode_fixed(&Bool { data: false }).unwrap()).unwrap();
+    assert!(!re.data);
+}
+
+#[test]
+fn std_msgs_bool_rejects_invalid_and_truncated_buffers() {
+    let golden = read_golden("std_msgs", "Bool");
+    assert_rejects_every_truncation(&golden, |b| decode_fixed::<Bool>(b).is_ok());
+    let mut invalid = golden.clone();
+    *invalid.last_mut().unwrap() = 2;
+    assert!(decode_fixed::<Bool>(&invalid).is_err());
+}
+
+#[test]
+fn golden_std_msgs_uint8() {
+    let golden = read_golden("std_msgs", "UInt8");
+    let v: UInt8 = decode_fixed(&golden).unwrap();
+    assert_eq!(v.data, 200);
+    assert_eq!(encode_fixed(&UInt8 { data: 200 }).unwrap(), golden);
+    let re: UInt8 = decode_fixed(&encode_fixed(&UInt8 { data: 7 }).unwrap()).unwrap();
+    assert_eq!(re.data, 7);
+}
+
+#[test]
+fn std_msgs_uint8_rejects_truncated_buffer() {
+    let golden = read_golden("std_msgs", "UInt8");
+    assert_rejects_every_truncation(&golden, |b| decode_fixed::<UInt8>(b).is_ok());
 }
 
 #[test]
@@ -2676,12 +2713,239 @@ fn golden_edgefirst_msgs_vibration() {
     assert_eq!(built.to_cdr(), golden);
 }
 
-// ── edgefirst_msgs/CostmapStatus ────────────────────────────────────────
+// ── edgefirst_msgs navigation types ─────────────────────────────────────
 
 const RESET_STAMP: Time = Time {
     sec: 1234567000,
     nanosec: 500,
 };
+const CHANGE_STAMP: Time = Time {
+    sec: 1234567800,
+    nanosec: 250,
+};
+const ZERO_STAMP: Time = Time { sec: 0, nanosec: 0 };
+
+fn point(x: f64, y: f64, z: f64) -> Point {
+    Point { x, y, z }
+}
+
+fn assert_point_bits(got: Point, want: Point, what: &str) {
+    assert_eq!(got.x.to_bits(), want.x.to_bits(), "{what}.x");
+    assert_eq!(got.y.to_bits(), want.y.to_bits(), "{what}.y");
+    assert_eq!(got.z.to_bits(), want.z.to_bits(), "{what}.z");
+}
+
+fn assert_f32_bits(got: f32, want: f32, what: &str) {
+    assert_eq!(got.to_bits(), want.to_bits(), "{what}");
+}
+
+fn assert_f32s_bits(got: &[f32], want: &[f32], what: &str) {
+    assert_eq!(got.len(), want.len(), "{what} length");
+    for (i, (g, w)) in got.iter().zip(want).enumerate() {
+        assert_eq!(g.to_bits(), w.to_bits(), "{what}[{i}]");
+    }
+}
+
+/// Compares every field of two reasons, treating NaN as equal to NaN.
+fn assert_reason(got: &ReasonView<'_>, want: &ReasonView<'_>, what: &str) {
+    assert_eq!(got.code, want.code, "{what}.code");
+    assert_eq!(got.subject, want.subject, "{what}.subject");
+    assert_eq!(got.motion, want.motion, "{what}.motion");
+    assert_eq!(got.side, want.side, "{what}.side");
+    assert_eq!(got.label, want.label, "{what}.label");
+    assert_eq!(got.track_id, want.track_id, "{what}.track_id");
+    assert_point_bits(got.position, want.position, &format!("{what}.position"));
+    assert_f32_bits(got.distance, want.distance, &format!("{what}.distance"));
+    assert_f32_bits(got.along, want.along, &format!("{what}.along"));
+    assert_f32_bits(got.time_in, want.time_in, &format!("{what}.time_in"));
+    assert_f32_bits(got.time_out, want.time_out, &format!("{what}.time_out"));
+    assert_f32_bits(got.eta, want.eta, &format!("{what}.eta"));
+    assert_f32_bits(got.value, want.value, &format!("{what}.value"));
+    assert_f32_bits(got.limit, want.limit, &format!("{what}.limit"));
+}
+
+/// Checks that a reason is the unset reason, field by field.
+fn assert_reason_unset(got: &ReasonView<'_>, what: &str) {
+    assert_eq!(got.code, reason::CODE_NONE, "{what}.code");
+    assert_eq!(got.subject, reason::SUBJECT_NONE, "{what}.subject");
+    assert_eq!(got.motion, reason::MOTION_UNKNOWN, "{what}.motion");
+    assert_eq!(got.side, reason::SIDE_UNKNOWN, "{what}.side");
+    assert_eq!(got.label, "", "{what}.label");
+    assert_eq!(got.track_id, 0, "{what}.track_id");
+    assert!(got.position.x.is_nan(), "{what}.position.x");
+    assert!(got.position.y.is_nan(), "{what}.position.y");
+    assert!(got.position.z.is_nan(), "{what}.position.z");
+    assert!(got.distance.is_nan(), "{what}.distance");
+    assert!(got.along.is_nan(), "{what}.along");
+    assert!(got.time_in.is_nan(), "{what}.time_in");
+    assert!(got.time_out.is_nan(), "{what}.time_out");
+    assert!(got.eta.is_nan(), "{what}.eta");
+    assert!(got.value.is_nan(), "{what}.value");
+    assert!(got.limit.is_nan(), "{what}.limit");
+}
+
+fn reason_path_blocked() -> ReasonView<'static> {
+    ReasonView {
+        code: reason::CODE_PATH_BLOCKED,
+        subject: reason::SUBJECT_OBSTACLE,
+        motion: reason::MOTION_CROSSING,
+        side: reason::SIDE_LEFT,
+        label: "person",
+        track_id: 17,
+        position: point(1.25, -0.5, 0.0),
+        distance: 2.5,
+        along: 1.75,
+        time_in: 0.5,
+        time_out: 3.25,
+        eta: 2.0,
+        value: 0.125,
+        limit: 0.375,
+    }
+}
+
+fn reason_poses_lost() -> ReasonView<'static> {
+    ReasonView {
+        code: reason::CODE_POSES_LOST,
+        subject: reason::SUBJECT_SENSOR,
+        label: "odometry",
+        value: 1.5,
+        limit: 1.0,
+        ..Default::default()
+    }
+}
+
+fn reason_rerouted() -> ReasonView<'static> {
+    ReasonView {
+        code: reason::CODE_REROUTED,
+        subject: reason::SUBJECT_OBSTACLE,
+        motion: reason::MOTION_STATIONARY,
+        side: reason::SIDE_RIGHT,
+        label: "car",
+        position: point(3.0, 1.5, 0.0),
+        distance: 3.5,
+        along: 3.0,
+        value: 0.625,
+        ..Default::default()
+    }
+}
+
+fn planner_advisories() -> [ReasonView<'static>; 3] {
+    [
+        ReasonView {
+            code: reason::CODE_WILL_ENTER,
+            subject: reason::SUBJECT_OBSTACLE,
+            motion: reason::MOTION_TOWARDS,
+            side: reason::SIDE_RIGHT,
+            label: "forklift",
+            track_id: 23,
+            position: point(5.5, -2.0, 0.0),
+            distance: 5.75,
+            along: 5.0,
+            time_in: 4.5,
+            time_out: 7.0,
+            eta: 6.25,
+            ..Default::default()
+        },
+        ReasonView {
+            code: reason::CODE_HELD,
+            value: 2.5,
+            limit: 10.0,
+            ..Default::default()
+        },
+        ReasonView {
+            code: reason::CODE_SURFACE_COST,
+            subject: reason::SUBJECT_SURFACE,
+            side: reason::SIDE_AHEAD,
+            label: "grass",
+            along: 6.5,
+            value: 40.0,
+            limit: 1.0,
+            ..Default::default()
+        },
+    ]
+}
+
+/// Asserts that `accepts` is false for every proper prefix of `golden`.
+fn assert_rejects_every_truncation(golden: &[u8], accepts: impl Fn(&[u8]) -> bool) {
+    for len in 0..golden.len() {
+        assert!(
+            !accepts(&golden[..len]),
+            "accepted {len} of {} bytes",
+            golden.len()
+        );
+    }
+}
+
+// ── edgefirst_msgs/Reason ───────────────────────────────────────────────
+
+#[test]
+fn golden_edgefirst_msgs_reason() {
+    let golden = read_golden("edgefirst_msgs", "Reason");
+    let want = reason_path_blocked();
+    let msg = edgefirst_msgs::Reason::from_cdr(&golden[..]).unwrap();
+    assert_eq!(msg.code(), reason::CODE_PATH_BLOCKED);
+    assert_eq!(msg.subject(), reason::SUBJECT_OBSTACLE);
+    assert_eq!(msg.motion(), reason::MOTION_CROSSING);
+    assert_eq!(msg.side(), reason::SIDE_LEFT);
+    assert_eq!(msg.label(), "person");
+    assert_eq!(msg.track_id(), 17);
+    assert_eq!(msg.position(), point(1.25, -0.5, 0.0));
+    assert_eq!(msg.distance(), 2.5);
+    assert_eq!(msg.along(), 1.75);
+    assert_eq!(msg.time_in(), 0.5);
+    assert_eq!(msg.time_out(), 3.25);
+    assert_eq!(msg.eta(), 2.0);
+    assert_eq!(msg.value(), 0.125);
+    assert_eq!(msg.limit(), 0.375);
+    assert_reason(&msg.as_view(), &want, "as_view");
+    let view = edgefirst_msgs::Reason::from_cdr_as_view(&golden[..]).unwrap();
+    assert_reason(&view, &want, "from_cdr_as_view");
+
+    let built = edgefirst_msgs::Reason::builder()
+        .code(reason::CODE_PATH_BLOCKED)
+        .subject(reason::SUBJECT_OBSTACLE)
+        .motion(reason::MOTION_CROSSING)
+        .side(reason::SIDE_LEFT)
+        .label("person")
+        .track_id(17)
+        .position(point(1.25, -0.5, 0.0))
+        .distance(2.5)
+        .along(1.75)
+        .time_in(0.5)
+        .time_out(3.25)
+        .eta(2.0)
+        .value(0.125)
+        .limit(0.375)
+        .build()
+        .unwrap();
+    assert_eq!(built.to_cdr(), golden);
+}
+
+#[test]
+fn golden_edgefirst_msgs_reason_empty() {
+    let golden = read_golden("edgefirst_msgs", "Reason_empty");
+    let msg = edgefirst_msgs::Reason::from_cdr(&golden[..]).unwrap();
+    assert_reason_unset(&msg.as_view(), "as_view");
+    assert_eq!(msg.code(), reason::CODE_NONE);
+    assert_eq!(msg.label(), "");
+    assert_eq!(msg.track_id(), 0);
+    assert!(msg.position().x.is_nan());
+    assert!(msg.limit().is_nan());
+    assert_reason_unset(&ReasonView::default(), "default");
+    let built = edgefirst_msgs::Reason::builder().build().unwrap();
+    assert_eq!(built.to_cdr(), golden);
+}
+
+#[test]
+fn reason_rejects_truncated_buffer() {
+    let golden = read_golden("edgefirst_msgs", "Reason");
+    assert_rejects_every_truncation(&golden, |b| edgefirst_msgs::Reason::from_cdr(b).is_ok());
+    assert_rejects_every_truncation(&golden, |b| {
+        edgefirst_msgs::Reason::from_cdr_as_view(b).is_ok()
+    });
+}
+
+// ── edgefirst_msgs/CostmapStatus ────────────────────────────────────────
 
 #[test]
 fn golden_edgefirst_msgs_costmap_status() {
@@ -2705,6 +2969,16 @@ fn golden_edgefirst_msgs_costmap_status() {
     assert_eq!(view.lidar_health(), costmap_status::HEALTH_OK);
     assert_eq!(view.camera_health(), costmap_status::HEALTH_STALE);
     assert_eq!(view.imu_health(), costmap_status::HEALTH_MISSING);
+    assert_eq!(view.map_stamp(), Time::new(1234567100, 750));
+    assert_reason(&view.last_change(), &reason_poses_lost(), "last_change");
+    assert_reason(
+        &view.last_change_borrowed(),
+        &reason_poses_lost(),
+        "last_change_borrowed",
+    );
+    assert_eq!(view.last_change_stamp(), CHANGE_STAMP);
+    assert_eq!(view.blind_range(), 0.875);
+    assert_eq!(view.tracks(), 5);
     let built = edgefirst_msgs::CostmapStatus::builder()
         .stamp(STAMP)
         .frame_id(FRAME_ID)
@@ -2721,21 +2995,50 @@ fn golden_edgefirst_msgs_costmap_status() {
         .lidar_health(costmap_status::HEALTH_OK)
         .camera_health(costmap_status::HEALTH_STALE)
         .imu_health(costmap_status::HEALTH_MISSING)
+        .map_stamp(Time::new(1234567100, 750))
+        .last_change(reason_poses_lost())
+        .last_change_stamp(CHANGE_STAMP)
+        .blind_range(0.875)
+        .tracks(5)
         .build()
         .unwrap();
     assert_eq!(built.to_cdr(), golden);
 }
 
 #[test]
+fn golden_edgefirst_msgs_costmap_status_empty() {
+    let golden = read_golden("edgefirst_msgs", "CostmapStatus_empty");
+    let view = edgefirst_msgs::CostmapStatus::from_cdr(&golden[..]).unwrap();
+    assert_eq!(view.stamp(), ZERO_STAMP);
+    assert_eq!(view.frame_id(), "");
+    assert_eq!(view.reset_stamp(), ZERO_STAMP);
+    assert_eq!(view.scans_processed(), 0);
+    assert_eq!(view.scans_skipped(), 0);
+    assert_eq!(view.scans_dropped(), 0);
+    assert_eq!(view.class_misses(), 0);
+    assert_eq!(view.conflicts(), 0);
+    assert_eq!(view.flags(), 0);
+    assert!(view.trusted_range().is_nan());
+    assert_eq!(view.pose_source(), costmap_status::POSE_SOURCE_UNKNOWN);
+    assert_eq!(view.source_mode(), costmap_status::SOURCE_UNKNOWN);
+    assert_eq!(view.lidar_health(), costmap_status::HEALTH_UNKNOWN);
+    assert_eq!(view.camera_health(), costmap_status::HEALTH_UNKNOWN);
+    assert_eq!(view.imu_health(), costmap_status::HEALTH_UNKNOWN);
+    assert_eq!(view.map_stamp(), ZERO_STAMP);
+    assert_reason_unset(&view.last_change(), "last_change");
+    assert_eq!(view.last_change_stamp(), ZERO_STAMP);
+    assert!(view.blind_range().is_nan());
+    assert_eq!(view.tracks(), 0);
+    let built = edgefirst_msgs::CostmapStatus::builder().build().unwrap();
+    assert_eq!(built.to_cdr(), golden);
+}
+
+#[test]
 fn costmap_status_rejects_truncated_buffer() {
     let golden = read_golden("edgefirst_msgs", "CostmapStatus");
-    for len in 0..golden.len() {
-        assert!(
-            edgefirst_msgs::CostmapStatus::from_cdr(&golden[..len]).is_err(),
-            "accepted {len} of {} bytes",
-            golden.len()
-        );
-    }
+    assert_rejects_every_truncation(&golden, |b| {
+        edgefirst_msgs::CostmapStatus::from_cdr(b).is_ok()
+    });
 }
 
 // ── edgefirst_msgs/PlannerStatus ────────────────────────────────────────
@@ -2750,14 +3053,47 @@ fn golden_edgefirst_msgs_planner_status() {
     assert_eq!(view.plans(), 345);
     assert_eq!(view.failed_checks(), 12);
     assert_eq!(view.inputs_skipped(), 4);
+    assert_eq!(view.changes(), 9);
+    assert_eq!(view.reroutes(), 3);
+    assert_eq!(view.holds(), 6);
+    assert_eq!(view.state(), planner_status::STATE_REPLANNING);
+    assert_eq!(view.length(), 7.5);
+    assert_eq!(view.cost(), 9.25);
     assert_eq!(view.known_free_length(), 3.25);
     assert_eq!(view.speed_limit(), 0.75);
-    assert_eq!(view.time_to_collision(), 2.5);
-    assert_eq!(view.state(), planner_status::STATE_REPLANNING);
     assert_eq!(
         view.speed_limit_term(),
         planner_status::TERM_TIME_TO_COLLISION
     );
+    assert_eq!(view.time_to_collision(), 2.5);
+    assert_reason(&view.cause(), &reason_path_blocked(), "cause");
+    assert_reason(&view.last_change(), &reason_rerouted(), "last_change");
+    assert_eq!(view.last_change_stamp(), CHANGE_STAMP);
+    let want = planner_advisories();
+    assert_eq!(view.advisories_len(), 3);
+    let got = view.advisories();
+    assert_eq!(got.len(), want.len());
+    for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+        assert_reason(g, w, &format!("advisories[{i}]"));
+    }
+    assert_eq!(view.suggested_goal(), point(4.5, -2.25, 0.0));
+
+    assert_reason(
+        &view.cause_borrowed(),
+        &reason_path_blocked(),
+        "cause_borrowed",
+    );
+    assert_reason(
+        &view.last_change_borrowed(),
+        &reason_rerouted(),
+        "last_change_borrowed",
+    );
+    let borrowed = view.advisories_borrowed();
+    assert_eq!(borrowed.len(), want.len());
+    for (i, (g, w)) in borrowed.iter().zip(&want).enumerate() {
+        assert_reason(g, w, &format!("advisories_borrowed[{i}]"));
+    }
+
     let built = edgefirst_msgs::PlannerStatus::builder()
         .stamp(STAMP)
         .frame_id(FRAME_ID)
@@ -2765,25 +3101,834 @@ fn golden_edgefirst_msgs_planner_status() {
         .plans(345)
         .failed_checks(12)
         .inputs_skipped(4)
+        .changes(9)
+        .reroutes(3)
+        .holds(6)
+        .state(planner_status::STATE_REPLANNING)
+        .length(7.5)
+        .cost(9.25)
         .known_free_length(3.25)
         .speed_limit(0.75)
-        .time_to_collision(2.5)
-        .state(planner_status::STATE_REPLANNING)
         .speed_limit_term(planner_status::TERM_TIME_TO_COLLISION)
+        .time_to_collision(2.5)
+        .cause(reason_path_blocked())
+        .last_change(reason_rerouted())
+        .last_change_stamp(CHANGE_STAMP)
+        .advisories(&want)
+        .suggested_goal(point(4.5, -2.25, 0.0))
         .build()
         .unwrap();
+    assert_eq!(built.to_cdr(), golden);
+
+    let reencoded = edgefirst_msgs::PlannerStatus::builder()
+        .stamp(view.stamp())
+        .frame_id(view.frame_id())
+        .reset_stamp(view.reset_stamp())
+        .plans(view.plans())
+        .failed_checks(view.failed_checks())
+        .inputs_skipped(view.inputs_skipped())
+        .changes(view.changes())
+        .reroutes(view.reroutes())
+        .holds(view.holds())
+        .state(view.state())
+        .length(view.length())
+        .cost(view.cost())
+        .known_free_length(view.known_free_length())
+        .speed_limit(view.speed_limit())
+        .speed_limit_term(view.speed_limit_term())
+        .time_to_collision(view.time_to_collision())
+        .cause(view.cause())
+        .last_change(view.last_change())
+        .last_change_stamp(view.last_change_stamp())
+        .advisories(&got)
+        .suggested_goal(view.suggested_goal())
+        .build()
+        .unwrap();
+    assert_eq!(reencoded.to_cdr(), golden);
+}
+
+#[test]
+fn golden_edgefirst_msgs_planner_status_empty() {
+    let golden = read_golden("edgefirst_msgs", "PlannerStatus_empty");
+    let view = edgefirst_msgs::PlannerStatus::from_cdr(&golden[..]).unwrap();
+    assert_eq!(view.stamp(), ZERO_STAMP);
+    assert_eq!(view.frame_id(), "");
+    assert_eq!(view.reset_stamp(), ZERO_STAMP);
+    assert_eq!(view.plans(), 0);
+    assert_eq!(view.failed_checks(), 0);
+    assert_eq!(view.inputs_skipped(), 0);
+    assert_eq!(view.changes(), 0);
+    assert_eq!(view.reroutes(), 0);
+    assert_eq!(view.holds(), 0);
+    assert_eq!(view.state(), planner_status::STATE_UNKNOWN);
+    assert!(view.length().is_nan());
+    assert!(view.cost().is_nan());
+    assert!(view.known_free_length().is_nan());
+    assert!(view.speed_limit().is_nan());
+    assert_eq!(view.speed_limit_term(), planner_status::TERM_NONE);
+    assert!(view.time_to_collision().is_nan());
+    assert_reason_unset(&view.cause(), "cause");
+    assert_reason_unset(&view.last_change(), "last_change");
+    assert_eq!(view.last_change_stamp(), ZERO_STAMP);
+    assert_eq!(view.advisories_len(), 0);
+    assert!(view.advisories().is_empty());
+    let goal = view.suggested_goal();
+    assert!(goal.x.is_nan() && goal.y.is_nan() && goal.z.is_nan());
+    let built = edgefirst_msgs::PlannerStatus::builder().build().unwrap();
     assert_eq!(built.to_cdr(), golden);
 }
 
 #[test]
 fn planner_status_rejects_truncated_buffer() {
     let golden = read_golden("edgefirst_msgs", "PlannerStatus");
-    for len in 0..golden.len() {
-        assert!(
-            edgefirst_msgs::PlannerStatus::from_cdr(&golden[..len]).is_err(),
-            "accepted {len} of {} bytes",
-            golden.len()
-        );
+    assert_rejects_every_truncation(&golden, |b| {
+        edgefirst_msgs::PlannerStatus::from_cdr(b).is_ok()
+    });
+}
+
+// ── edgefirst_msgs/ObstacleTrack ────────────────────────────────────────
+
+const PERSON_PREDICTION: [Point; 3] = [
+    Point {
+        x: 2.75,
+        y: -1.125,
+        z: 0.0,
+    },
+    Point {
+        x: 3.0,
+        y: -1.0,
+        z: 0.0,
+    },
+    Point {
+        x: 3.25,
+        y: -0.875,
+        z: 0.0,
+    },
+];
+const PERSON_SIGMA: [f32; 3] = [0.125, 0.25, 0.5];
+const FORKLIFT_PREDICTION: [Point; 1] = [Point {
+    x: 4.0,
+    y: -2.0,
+    z: 0.0,
+}];
+const FORKLIFT_SIGMA: [f32; 1] = [0.75];
+
+fn track_person() -> ObstacleTrackView<'static> {
+    ObstacleTrackView {
+        id: 17,
+        camera_track_id: 42,
+        state: obstacle_track::STATE_CONFIRMED,
+        sources: obstacle_track::SOURCE_LIDAR | obstacle_track::SOURCE_CAMERA,
+        dynamic: true,
+        label: "person",
+        confidence: 0.875,
+        position: point(2.5, -1.25, 0.0),
+        velocity: Vector3 {
+            x: 0.5,
+            y: 0.25,
+            z: 0.0,
+        },
+        position_covariance: [0.5, 0.125, 0.125, 0.25],
+        velocity_covariance: [1.0, -0.0625, -0.0625, 2.0],
+        radius: 0.375,
+        expected_radius: 0.25,
+        height: 1.75,
+        points: 57,
+        age: 12.5,
+        unseen: 0.0,
+        prediction_step: 0.5,
+        prediction: PointSeq::new(&PERSON_PREDICTION),
+        prediction_sigma: &PERSON_SIGMA,
+    }
+}
+
+fn track_forklift() -> ObstacleTrackView<'static> {
+    ObstacleTrackView {
+        id: 23,
+        camera_track_id: 0,
+        state: obstacle_track::STATE_COASTING,
+        sources: obstacle_track::SOURCE_LIDAR,
+        dynamic: true,
+        label: "forklift",
+        confidence: 0.5,
+        position: point(5.5, -2.0, 0.0),
+        velocity: Vector3 {
+            x: -1.5,
+            y: 0.0,
+            z: 0.0,
+        },
+        position_covariance: [0.25, 0.0, 0.0, 0.25],
+        velocity_covariance: [0.5, 0.0, 0.0, 0.5],
+        radius: 1.25,
+        expected_radius: 1.5,
+        height: 2.25,
+        points: 0,
+        age: 3.5,
+        unseen: 0.75,
+        prediction_step: 1.0,
+        prediction: PointSeq::new(&FORKLIFT_PREDICTION),
+        prediction_sigma: &FORKLIFT_SIGMA,
+    }
+}
+
+fn track_unlabelled() -> ObstacleTrackView<'static> {
+    ObstacleTrackView {
+        id: 24,
+        state: obstacle_track::STATE_TENTATIVE,
+        sources: obstacle_track::SOURCE_RADAR,
+        position: point(-1.0, 0.5, 0.0),
+        radius: 0.125,
+        points: 3,
+        age: 0.25,
+        unseen: 0.0,
+        ..Default::default()
+    }
+}
+
+/// Compares every field of two tracks, treating NaN as equal to NaN.
+fn assert_track(got: &ObstacleTrackView<'_>, want: &ObstacleTrackView<'_>, what: &str) {
+    assert_eq!(got.id, want.id, "{what}.id");
+    assert_eq!(
+        got.camera_track_id, want.camera_track_id,
+        "{what}.camera_track_id"
+    );
+    assert_eq!(got.state, want.state, "{what}.state");
+    assert_eq!(got.sources, want.sources, "{what}.sources");
+    assert_eq!(got.dynamic, want.dynamic, "{what}.dynamic");
+    assert_eq!(got.label, want.label, "{what}.label");
+    assert_f32_bits(
+        got.confidence,
+        want.confidence,
+        &format!("{what}.confidence"),
+    );
+    assert_point_bits(got.position, want.position, &format!("{what}.position"));
+    assert_point_bits(
+        point(got.velocity.x, got.velocity.y, got.velocity.z),
+        point(want.velocity.x, want.velocity.y, want.velocity.z),
+        &format!("{what}.velocity"),
+    );
+    assert_f32s_bits(
+        &got.position_covariance,
+        &want.position_covariance,
+        &format!("{what}.position_covariance"),
+    );
+    assert_f32s_bits(
+        &got.velocity_covariance,
+        &want.velocity_covariance,
+        &format!("{what}.velocity_covariance"),
+    );
+    assert_f32_bits(got.radius, want.radius, &format!("{what}.radius"));
+    assert_f32_bits(
+        got.expected_radius,
+        want.expected_radius,
+        &format!("{what}.expected_radius"),
+    );
+    assert_f32_bits(got.height, want.height, &format!("{what}.height"));
+    assert_eq!(got.points, want.points, "{what}.points");
+    assert_f32_bits(got.age, want.age, &format!("{what}.age"));
+    assert_f32_bits(got.unseen, want.unseen, &format!("{what}.unseen"));
+    assert_f32_bits(
+        got.prediction_step,
+        want.prediction_step,
+        &format!("{what}.prediction_step"),
+    );
+    assert_eq!(
+        got.prediction.to_vec(),
+        want.prediction.to_vec(),
+        "{what}.prediction"
+    );
+    assert_f32s_bits(
+        got.prediction_sigma,
+        want.prediction_sigma,
+        &format!("{what}.prediction_sigma"),
+    );
+}
+
+#[test]
+fn golden_edgefirst_msgs_obstacle_track() {
+    let golden = read_golden("edgefirst_msgs", "ObstacleTrack");
+    let want = track_person();
+    let msg = edgefirst_msgs::ObstacleTrack::from_cdr(&golden[..]).unwrap();
+    assert_eq!(msg.id(), 17);
+    assert_eq!(msg.camera_track_id(), 42);
+    assert_eq!(msg.state(), obstacle_track::STATE_CONFIRMED);
+    assert_eq!(
+        msg.sources(),
+        obstacle_track::SOURCE_LIDAR | obstacle_track::SOURCE_CAMERA
+    );
+    assert!(msg.dynamic());
+    assert_eq!(msg.label(), "person");
+    assert_eq!(msg.confidence(), 0.875);
+    assert_eq!(msg.position(), point(2.5, -1.25, 0.0));
+    assert_eq!(
+        msg.velocity(),
+        Vector3 {
+            x: 0.5,
+            y: 0.25,
+            z: 0.0
+        }
+    );
+    assert_eq!(msg.position_covariance(), [0.5, 0.125, 0.125, 0.25]);
+    assert_eq!(msg.velocity_covariance(), [1.0, -0.0625, -0.0625, 2.0]);
+    assert_eq!(msg.radius(), 0.375);
+    assert_eq!(msg.expected_radius(), 0.25);
+    assert_eq!(msg.height(), 1.75);
+    assert_eq!(msg.points(), 57);
+    assert_eq!(msg.age(), 12.5);
+    assert_eq!(msg.unseen(), 0.0);
+    assert_eq!(msg.prediction_step(), 0.5);
+    assert_eq!(msg.prediction_len(), 3);
+    let prediction = msg.prediction();
+    assert_eq!(prediction.len(), 3);
+    assert!(!prediction.is_empty());
+    assert_eq!(prediction.to_vec(), PERSON_PREDICTION);
+    assert_eq!(prediction.get(1), Some(point(3.0, -1.0, 0.0)));
+    assert_eq!(prediction.get(3), None);
+    assert_eq!(prediction.iter().len(), 3);
+    assert_eq!(msg.prediction_sigma(), PERSON_SIGMA);
+    assert_track(&msg.as_view(), &want, "as_view");
+    let view = edgefirst_msgs::ObstacleTrack::from_cdr_as_view(&golden[..]).unwrap();
+    assert_track(&view, &want, "from_cdr_as_view");
+
+    let built = edgefirst_msgs::ObstacleTrack::builder()
+        .id(17)
+        .camera_track_id(42)
+        .state(obstacle_track::STATE_CONFIRMED)
+        .sources(obstacle_track::SOURCE_LIDAR | obstacle_track::SOURCE_CAMERA)
+        .dynamic(true)
+        .label("person")
+        .confidence(0.875)
+        .position(point(2.5, -1.25, 0.0))
+        .velocity(Vector3 {
+            x: 0.5,
+            y: 0.25,
+            z: 0.0,
+        })
+        .position_covariance([0.5, 0.125, 0.125, 0.25])
+        .velocity_covariance([1.0, -0.0625, -0.0625, 2.0])
+        .radius(0.375)
+        .expected_radius(0.25)
+        .height(1.75)
+        .points(57)
+        .age(12.5)
+        .unseen(0.0)
+        .prediction_step(0.5)
+        .prediction(&PERSON_PREDICTION)
+        .prediction_sigma(&PERSON_SIGMA)
+        .build()
+        .unwrap();
+    assert_eq!(built.to_cdr(), golden);
+}
+
+#[test]
+fn golden_edgefirst_msgs_obstacle_track_empty() {
+    let golden = read_golden("edgefirst_msgs", "ObstacleTrack_empty");
+    let msg = edgefirst_msgs::ObstacleTrack::from_cdr(&golden[..]).unwrap();
+    assert_eq!(msg.id(), 0);
+    assert_eq!(msg.camera_track_id(), 0);
+    assert_eq!(msg.state(), obstacle_track::STATE_UNKNOWN);
+    assert_eq!(msg.sources(), 0);
+    assert!(!msg.dynamic());
+    assert_eq!(msg.label(), "");
+    assert!(msg.confidence().is_nan());
+    let p = msg.position();
+    assert!(p.x.is_nan() && p.y.is_nan() && p.z.is_nan());
+    let v = msg.velocity();
+    assert!(v.x.is_nan() && v.y.is_nan() && v.z.is_nan());
+    assert!(msg.position_covariance().iter().all(|x| x.is_nan()));
+    assert!(msg.velocity_covariance().iter().all(|x| x.is_nan()));
+    assert!(msg.radius().is_nan());
+    assert!(msg.expected_radius().is_nan());
+    assert!(msg.height().is_nan());
+    assert_eq!(msg.points(), 0);
+    assert!(msg.age().is_nan());
+    assert!(msg.unseen().is_nan());
+    assert_eq!(msg.prediction_step(), 0.0);
+    assert_eq!(msg.prediction_len(), 0);
+    assert!(msg.prediction().is_empty());
+    assert!(msg.prediction_sigma().is_empty());
+    assert_track(&msg.as_view(), &ObstacleTrackView::default(), "as_view");
+    let built = edgefirst_msgs::ObstacleTrack::builder().build().unwrap();
+    assert_eq!(built.to_cdr(), golden);
+}
+
+#[test]
+fn obstacle_track_rejects_truncated_buffer() {
+    let golden = read_golden("edgefirst_msgs", "ObstacleTrack");
+    assert_rejects_every_truncation(&golden, |b| {
+        edgefirst_msgs::ObstacleTrack::from_cdr(b).is_ok()
+    });
+    assert_rejects_every_truncation(&golden, |b| {
+        edgefirst_msgs::ObstacleTrack::from_cdr_as_view(b).is_ok()
+    });
+}
+
+// ── edgefirst_msgs/ObstacleTrackArray ───────────────────────────────────
+
+#[test]
+fn golden_edgefirst_msgs_obstacle_track_array() {
+    let golden = read_golden("edgefirst_msgs", "ObstacleTrackArray");
+    let want = [track_person(), track_forklift(), track_unlabelled()];
+    let msg = edgefirst_msgs::ObstacleTrackArray::from_cdr(&golden[..]).unwrap();
+    assert_eq!(msg.stamp(), STAMP);
+    assert_eq!(msg.frame_id(), FRAME_ID);
+    assert_eq!(msg.tracks_len(), 3);
+    let got = msg.tracks();
+    assert_eq!(got.len(), want.len());
+    for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+        assert_track(g, w, &format!("tracks[{i}]"));
+    }
+    let borrowed = msg.tracks_borrowed();
+    assert_eq!(borrowed.len(), want.len());
+    for (i, (g, w)) in borrowed.iter().zip(&want).enumerate() {
+        assert_track(g, w, &format!("tracks_borrowed[{i}]"));
+    }
+
+    let built = edgefirst_msgs::ObstacleTrackArray::builder()
+        .stamp(STAMP)
+        .frame_id(FRAME_ID)
+        .tracks(&want)
+        .build()
+        .unwrap();
+    assert_eq!(built.to_cdr(), golden);
+
+    let reencoded = edgefirst_msgs::ObstacleTrackArray::builder()
+        .stamp(msg.stamp())
+        .frame_id(msg.frame_id())
+        .tracks(&got)
+        .build()
+        .unwrap();
+    assert_eq!(reencoded.to_cdr(), golden);
+}
+
+#[test]
+fn golden_edgefirst_msgs_obstacle_track_array_empty() {
+    let golden = read_golden("edgefirst_msgs", "ObstacleTrackArray_empty");
+    let msg = edgefirst_msgs::ObstacleTrackArray::from_cdr(&golden[..]).unwrap();
+    assert_eq!(msg.stamp(), ZERO_STAMP);
+    assert_eq!(msg.frame_id(), "");
+    assert_eq!(msg.tracks_len(), 0);
+    assert!(msg.tracks().is_empty());
+    let built = edgefirst_msgs::ObstacleTrackArray::builder()
+        .build()
+        .unwrap();
+    assert_eq!(built.to_cdr(), golden);
+}
+
+#[test]
+fn obstacle_track_array_rejects_truncated_buffer() {
+    let golden = read_golden("edgefirst_msgs", "ObstacleTrackArray");
+    assert_rejects_every_truncation(&golden, |b| {
+        edgefirst_msgs::ObstacleTrackArray::from_cdr(b).is_ok()
+    });
+}
+
+// ── edgefirst_msgs/SurfaceGrid ──────────────────────────────────────────
+
+const SURFACE_LABELS: [&str; 4] = ["floor", "carpet", "grass", "a"];
+const SURFACE_COST: [u8; 4] = [
+    surface_grid::COST_FREE,
+    10,
+    surface_grid::COST_IMPASSABLE,
+    55,
+];
+const SURFACE_DATA: [u8; 12] = [
+    0,
+    0,
+    1,
+    1,
+    0,
+    2,
+    2,
+    surface_grid::CLASS_UNKNOWN,
+    3,
+    0,
+    surface_grid::CLASS_UNKNOWN,
+    surface_grid::CLASS_UNKNOWN,
+];
+
+fn surface_info() -> MapMetaData {
+    MapMetaData {
+        map_load_time: RESET_STAMP,
+        resolution: 0.25,
+        width: 4,
+        height: 3,
+        origin: Pose {
+            position: point(-0.5, -0.375, 0.0),
+            orientation: Quaternion {
+                x: 0.0,
+                y: 0.0,
+                z: 0.0,
+                w: 1.0,
+            },
+        },
+    }
+}
+
+fn check_surface_grid(fixture: &str, frame_id: &str) {
+    let golden = read_golden("edgefirst_msgs", fixture);
+    let msg = edgefirst_msgs::SurfaceGrid::from_cdr(&golden[..]).unwrap();
+    assert_eq!(msg.stamp(), STAMP);
+    assert_eq!(msg.frame_id(), frame_id);
+    assert_eq!(msg.info(), surface_info());
+    assert_eq!(msg.labels_len(), 4);
+    assert_eq!(msg.labels(), SURFACE_LABELS);
+    assert_eq!(msg.cost(), SURFACE_COST);
+    assert_eq!(msg.data(), SURFACE_DATA);
+    let built = edgefirst_msgs::SurfaceGrid::builder()
+        .stamp(STAMP)
+        .frame_id(frame_id)
+        .info(surface_info())
+        .labels(&SURFACE_LABELS)
+        .cost(&SURFACE_COST)
+        .data(&SURFACE_DATA)
+        .build()
+        .unwrap();
+    assert_eq!(built.to_cdr(), golden);
+}
+
+#[test]
+fn golden_edgefirst_msgs_surface_grid() {
+    check_surface_grid("SurfaceGrid", FRAME_ID);
+}
+
+#[test]
+fn golden_edgefirst_msgs_surface_grid_short_frame_id() {
+    check_surface_grid("SurfaceGrid_short_frame_id", "odom");
+    let long = read_golden("edgefirst_msgs", "SurfaceGrid");
+    let short = read_golden("edgefirst_msgs", "SurfaceGrid_short_frame_id");
+    assert_eq!(
+        long.len() - short.len(),
+        8,
+        "4 bytes of frame_id and 4 bytes of padding inside info"
+    );
+}
+
+#[test]
+fn golden_edgefirst_msgs_surface_grid_empty() {
+    let golden = read_golden("edgefirst_msgs", "SurfaceGrid_empty");
+    let msg = edgefirst_msgs::SurfaceGrid::from_cdr(&golden[..]).unwrap();
+    assert_eq!(msg.stamp(), ZERO_STAMP);
+    assert_eq!(msg.frame_id(), "");
+    let info = msg.info();
+    assert_eq!(info.map_load_time, ZERO_STAMP);
+    assert_eq!(info.resolution, 0.0);
+    assert_eq!(info.width, 0);
+    assert_eq!(info.height, 0);
+    assert_eq!(info.origin.position, point(0.0, 0.0, 0.0));
+    assert_eq!(
+        info.origin.orientation,
+        Quaternion {
+            x: 0.0,
+            y: 0.0,
+            z: 0.0,
+            w: 0.0
+        }
+    );
+    assert_eq!(msg.labels_len(), 0);
+    assert!(msg.labels().is_empty());
+    assert!(msg.cost().is_empty());
+    assert!(msg.data().is_empty());
+    let built = edgefirst_msgs::SurfaceGrid::builder().build().unwrap();
+    assert_eq!(built.to_cdr(), golden);
+}
+
+#[test]
+fn surface_grid_rejects_truncated_buffer() {
+    for fixture in ["SurfaceGrid", "SurfaceGrid_short_frame_id"] {
+        let golden = read_golden("edgefirst_msgs", fixture);
+        assert_rejects_every_truncation(&golden, |b| {
+            edgefirst_msgs::SurfaceGrid::from_cdr(b).is_ok()
+        });
+    }
+}
+
+// ── edgefirst_msgs/LidarInfo ────────────────────────────────────────────
+
+const ELEVATION_LOW: [f32; 5] = [-0.5, -0.625, -0.75, -0.625, -0.5];
+const ELEVATION_HIGH: [f32; 5] = [0.5, 0.625, 0.75, 0.625, 0.5];
+
+#[test]
+fn golden_edgefirst_msgs_lidar_info() {
+    let golden = read_golden("edgefirst_msgs", "LidarInfo");
+    let msg = edgefirst_msgs::LidarInfo::from_cdr(&golden[..]).unwrap();
+    assert_eq!(msg.stamp(), STAMP);
+    assert_eq!(msg.frame_id(), FRAME_ID);
+    assert_eq!(msg.family(), "robosense");
+    assert_eq!(msg.model(), "E1R");
+    assert_eq!(msg.serial(), "1A2B3C4D5E");
+    assert_eq!(msg.firmware(), "1.2.3");
+    assert_eq!(msg.parameter_names_len(), 3);
+    assert_eq!(msg.parameter_names(), ["return_mode", "fps", "sync"]);
+    assert_eq!(msg.parameter_values_len(), 3);
+    assert_eq!(msg.parameter_values(), ["dual", "10", "gptp"]);
+    assert_eq!(msg.time_sync(), lidar_info::TIME_SYNC_GPTP);
+    assert_eq!(msg.scan_rate(), 10.0);
+    assert_eq!(msg.scan_duration(), 0.09375);
+    assert_eq!(msg.points(), 26000);
+    assert_eq!(msg.columns(), 0);
+    assert_eq!(msg.rows(), 0);
+    assert_eq!(msg.returns(), 2);
+    assert_eq!(msg.range_min(), 0.25);
+    assert_eq!(msg.range_max(), 30.0);
+    assert_eq!(msg.azimuth_min(), -1.0);
+    assert_eq!(msg.azimuth_max(), 1.0);
+    assert_eq!(msg.elevation_min(), -0.75);
+    assert_eq!(msg.elevation_max(), 0.75);
+    assert_eq!(msg.azimuth_step(), 0.5);
+    assert_eq!(msg.elevation_low(), ELEVATION_LOW);
+    assert_eq!(msg.elevation_high(), ELEVATION_HIGH);
+    let built = edgefirst_msgs::LidarInfo::builder()
+        .stamp(STAMP)
+        .frame_id(FRAME_ID)
+        .family("robosense")
+        .model("E1R")
+        .serial("1A2B3C4D5E")
+        .firmware("1.2.3")
+        .parameter_names(&["return_mode", "fps", "sync"])
+        .parameter_values(&["dual", "10", "gptp"])
+        .time_sync(lidar_info::TIME_SYNC_GPTP)
+        .scan_rate(10.0)
+        .scan_duration(0.09375)
+        .points(26000)
+        .columns(0)
+        .rows(0)
+        .returns(2)
+        .range_min(0.25)
+        .range_max(30.0)
+        .azimuth_min(-1.0)
+        .azimuth_max(1.0)
+        .elevation_min(-0.75)
+        .elevation_max(0.75)
+        .azimuth_step(0.5)
+        .elevation_low(&ELEVATION_LOW)
+        .elevation_high(&ELEVATION_HIGH)
+        .build()
+        .unwrap();
+    assert_eq!(built.to_cdr(), golden);
+}
+
+#[test]
+fn golden_edgefirst_msgs_lidar_info_empty() {
+    let golden = read_golden("edgefirst_msgs", "LidarInfo_empty");
+    let msg = edgefirst_msgs::LidarInfo::from_cdr(&golden[..]).unwrap();
+    assert_eq!(msg.stamp(), ZERO_STAMP);
+    assert_eq!(msg.frame_id(), "");
+    assert_eq!(msg.family(), "");
+    assert_eq!(msg.model(), "");
+    assert_eq!(msg.serial(), "");
+    assert_eq!(msg.firmware(), "");
+    assert_eq!(msg.parameter_names_len(), 0);
+    assert!(msg.parameter_names().is_empty());
+    assert_eq!(msg.parameter_values_len(), 0);
+    assert!(msg.parameter_values().is_empty());
+    assert_eq!(msg.time_sync(), lidar_info::TIME_SYNC_UNKNOWN);
+    assert!(msg.scan_rate().is_nan());
+    assert!(msg.scan_duration().is_nan());
+    assert_eq!(msg.points(), 0);
+    assert_eq!(msg.columns(), 0);
+    assert_eq!(msg.rows(), 0);
+    assert_eq!(msg.returns(), 0);
+    assert!(msg.range_min().is_nan());
+    assert!(msg.range_max().is_nan());
+    assert!(msg.azimuth_min().is_nan());
+    assert!(msg.azimuth_max().is_nan());
+    assert!(msg.elevation_min().is_nan());
+    assert!(msg.elevation_max().is_nan());
+    assert!(msg.azimuth_step().is_nan());
+    assert!(msg.elevation_low().is_empty());
+    assert!(msg.elevation_high().is_empty());
+    let built = edgefirst_msgs::LidarInfo::builder().build().unwrap();
+    assert_eq!(built.to_cdr(), golden);
+}
+
+#[test]
+fn lidar_info_rejects_truncated_buffer() {
+    let golden = read_golden("edgefirst_msgs", "LidarInfo");
+    assert_rejects_every_truncation(&golden, |b| edgefirst_msgs::LidarInfo::from_cdr(b).is_ok());
+}
+
+// ── edgefirst_msgs/ControllerStatus ─────────────────────────────────────
+
+const CONTROLLER_FRAME_ID: &str = "base";
+
+fn twist(linear: (f64, f64, f64), angular: (f64, f64, f64)) -> Twist {
+    Twist {
+        linear: Vector3 {
+            x: linear.0,
+            y: linear.1,
+            z: linear.2,
+        },
+        angular: Vector3 {
+            x: angular.0,
+            y: angular.1,
+            z: angular.2,
+        },
+    }
+}
+
+fn assert_twist_unset(got: Twist, what: &str) {
+    assert!(got.linear.x.is_nan(), "{what}.linear.x");
+    assert!(got.linear.y.is_nan(), "{what}.linear.y");
+    assert!(got.linear.z.is_nan(), "{what}.linear.z");
+    assert!(got.angular.x.is_nan(), "{what}.angular.x");
+    assert!(got.angular.y.is_nan(), "{what}.angular.y");
+    assert!(got.angular.z.is_nan(), "{what}.angular.z");
+}
+
+fn controller_requested() -> Twist {
+    twist((0.75, 0.125, 0.0), (0.0, 0.0, 0.25))
+}
+
+fn controller_sent() -> Twist {
+    twist((0.375, 0.0625, 0.0), (0.0, 0.0, 0.125))
+}
+
+fn controller_measured() -> Twist {
+    twist((0.5, -0.03125, 0.015625), (-0.25, 0.5, 0.1875))
+}
+
+fn reason_obstacle_ahead() -> ReasonView<'static> {
+    ReasonView {
+        code: reason::CODE_OBSTACLE_AHEAD,
+        subject: reason::SUBJECT_OBSTACLE,
+        motion: reason::MOTION_TOWARDS,
+        side: reason::SIDE_AHEAD,
+        label: "person",
+        track_id: 17,
+        position: point(1.5, 0.25, 0.0),
+        distance: 1.75,
+        along: 1.5,
+        time_in: 1.25,
+        time_out: 3.5,
+        eta: 2.25,
+        value: 0.875,
+        limit: 0.625,
+    }
+}
+
+#[test]
+fn golden_edgefirst_msgs_controller_status() {
+    let golden = read_golden("edgefirst_msgs", "ControllerStatus");
+    let view = edgefirst_msgs::ControllerStatus::from_cdr(&golden[..]).unwrap();
+    assert_eq!(view.stamp(), STAMP);
+    assert_eq!(view.frame_id(), CONTROLLER_FRAME_ID);
+    assert_eq!(view.header().stamp(), STAMP);
+    assert_eq!(view.header().frame_id(), CONTROLLER_FRAME_ID);
+    assert_eq!(view.reset_stamp(), RESET_STAMP);
+    assert_eq!(view.stops(), 14);
+    assert_eq!(view.slowdowns(), 27);
+    assert_eq!(view.waits(), 5);
+    assert_eq!(view.blocks(), 2);
+    assert_eq!(view.mode(), controller_status::MODE_DRIVE);
+    assert_eq!(view.state(), controller_status::STATE_ARRIVED);
+    assert_eq!(view.owner(), controller_status::OWNER_NAVIGATION);
+    assert_eq!(view.robot_mode(), controller_status::ROBOT_MODE_ESTOP);
+    assert_eq!(view.verdict(), controller_status::VERDICT_STOPPED);
+    assert_eq!(view.speed_cap_term(), controller_status::TERM_GUARD);
+    assert_eq!(view.speed_cap(), 0.375);
+    assert_eq!(view.free_distance(), 1.25);
+    assert_eq!(view.cross_track_error(), -0.0625);
+    assert_eq!(view.goal_distance(), 8.5);
+    assert_eq!(view.requested(), controller_requested());
+    assert_eq!(view.sent(), controller_sent());
+    assert_eq!(view.measured(), controller_measured());
+    assert_reason(&view.reason(), &reason_obstacle_ahead(), "reason");
+    assert_reason(
+        &view.reason_borrowed(),
+        &reason_obstacle_ahead(),
+        "reason_borrowed",
+    );
+
+    let built = edgefirst_msgs::ControllerStatus::builder()
+        .stamp(STAMP)
+        .frame_id(CONTROLLER_FRAME_ID)
+        .reset_stamp(RESET_STAMP)
+        .stops(14)
+        .slowdowns(27)
+        .waits(5)
+        .blocks(2)
+        .mode(controller_status::MODE_DRIVE)
+        .state(controller_status::STATE_ARRIVED)
+        .owner(controller_status::OWNER_NAVIGATION)
+        .robot_mode(controller_status::ROBOT_MODE_ESTOP)
+        .verdict(controller_status::VERDICT_STOPPED)
+        .speed_cap_term(controller_status::TERM_GUARD)
+        .speed_cap(0.375)
+        .free_distance(1.25)
+        .cross_track_error(-0.0625)
+        .goal_distance(8.5)
+        .requested(controller_requested())
+        .sent(controller_sent())
+        .measured(controller_measured())
+        .reason(reason_obstacle_ahead())
+        .build()
+        .unwrap();
+    assert_eq!(built.to_cdr(), golden);
+
+    let reencoded = edgefirst_msgs::ControllerStatus::builder()
+        .stamp(view.stamp())
+        .frame_id(view.frame_id())
+        .reset_stamp(view.reset_stamp())
+        .stops(view.stops())
+        .slowdowns(view.slowdowns())
+        .waits(view.waits())
+        .blocks(view.blocks())
+        .mode(view.mode())
+        .state(view.state())
+        .owner(view.owner())
+        .robot_mode(view.robot_mode())
+        .verdict(view.verdict())
+        .speed_cap_term(view.speed_cap_term())
+        .speed_cap(view.speed_cap())
+        .free_distance(view.free_distance())
+        .cross_track_error(view.cross_track_error())
+        .goal_distance(view.goal_distance())
+        .requested(view.requested())
+        .sent(view.sent())
+        .measured(view.measured())
+        .reason(view.reason())
+        .build()
+        .unwrap();
+    assert_eq!(reencoded.to_cdr(), golden);
+}
+
+#[test]
+fn golden_edgefirst_msgs_controller_status_empty() {
+    let golden = read_golden("edgefirst_msgs", "ControllerStatus_empty");
+    let view = edgefirst_msgs::ControllerStatus::from_cdr(&golden[..]).unwrap();
+    assert_eq!(view.stamp(), ZERO_STAMP);
+    assert_eq!(view.frame_id(), "");
+    assert_eq!(view.reset_stamp(), ZERO_STAMP);
+    assert_eq!(view.stops(), 0);
+    assert_eq!(view.slowdowns(), 0);
+    assert_eq!(view.waits(), 0);
+    assert_eq!(view.blocks(), 0);
+    assert_eq!(view.mode(), controller_status::MODE_UNKNOWN);
+    assert_eq!(view.state(), controller_status::STATE_UNKNOWN);
+    assert_eq!(view.owner(), controller_status::OWNER_NONE);
+    assert_eq!(view.robot_mode(), controller_status::ROBOT_MODE_UNKNOWN);
+    assert_eq!(view.verdict(), controller_status::VERDICT_UNKNOWN);
+    assert_eq!(view.speed_cap_term(), controller_status::TERM_NONE);
+    assert!(view.speed_cap().is_nan());
+    assert!(view.free_distance().is_nan());
+    assert!(view.cross_track_error().is_nan());
+    assert!(view.goal_distance().is_nan());
+    assert_twist_unset(view.requested(), "requested");
+    assert_twist_unset(view.sent(), "sent");
+    assert_twist_unset(view.measured(), "measured");
+    assert_reason_unset(&view.reason(), "reason");
+    let built = edgefirst_msgs::ControllerStatus::builder().build().unwrap();
+    assert_eq!(built.to_cdr(), golden);
+}
+
+#[test]
+fn controller_status_rejects_truncated_buffer() {
+    for fixture in ["ControllerStatus", "ControllerStatus_empty"] {
+        let golden = read_golden("edgefirst_msgs", fixture);
+        assert_rejects_every_truncation(&golden, |b| {
+            edgefirst_msgs::ControllerStatus::from_cdr(b).is_ok()
+        });
     }
 }
 
@@ -2996,40 +4141,62 @@ fn frame_id_alignment_sweep_vibration() {
 fn frame_id_alignment_sweep_costmap_status() {
     for len in 0..=16_usize {
         let fid: String = "c".repeat(len);
-        let built = edgefirst_msgs::CostmapStatus::builder()
-            .stamp(STAMP)
-            .frame_id(&fid)
-            .reset_stamp(RESET_STAMP)
-            .scans_processed(10)
-            .conflicts(5)
-            .flags(costmap_status::FLAG_SINGLE_SCAN)
-            .trusted_range(4.0)
-            .pose_source(costmap_status::POSE_SOURCE_NONE)
-            .imu_health(costmap_status::HEALTH_OK)
-            .build()
-            .unwrap();
-        let bytes = built.to_cdr();
-        let view = edgefirst_msgs::CostmapStatus::from_cdr(&bytes[..]).unwrap();
-        assert_eq!(view.frame_id(), fid, "frame_id at len={len}");
-        assert_eq!(view.reset_stamp(), RESET_STAMP, "reset_stamp at len={len}");
-        assert_eq!(view.scans_processed(), 10, "scans_processed at len={len}");
-        assert_eq!(view.conflicts(), 5, "conflicts at len={len}");
-        assert_eq!(
-            view.flags(),
-            costmap_status::FLAG_SINGLE_SCAN,
-            "flags at len={len}"
-        );
-        assert_eq!(view.trusted_range(), 4.0, "trusted_range at len={len}");
-        assert_eq!(
-            view.pose_source(),
-            costmap_status::POSE_SOURCE_NONE,
-            "pose_source at len={len}"
-        );
-        assert_eq!(
-            view.imu_health(),
-            costmap_status::HEALTH_OK,
-            "imu_health at len={len}"
-        );
+        for label_len in 0..=8_usize {
+            let label: String = "l".repeat(label_len);
+            let last_change = ReasonView {
+                label: &label,
+                ..reason_poses_lost()
+            };
+            let built = edgefirst_msgs::CostmapStatus::builder()
+                .stamp(STAMP)
+                .frame_id(&fid)
+                .reset_stamp(RESET_STAMP)
+                .scans_processed(10)
+                .conflicts(5)
+                .flags(costmap_status::FLAG_SINGLE_SCAN)
+                .trusted_range(4.0)
+                .pose_source(costmap_status::POSE_SOURCE_NONE)
+                .imu_health(costmap_status::HEALTH_OK)
+                .map_stamp(CHANGE_STAMP)
+                .last_change(last_change)
+                .last_change_stamp(RESET_STAMP)
+                .blind_range(0.5)
+                .tracks(7)
+                .build()
+                .unwrap();
+            let bytes = built.to_cdr();
+            let view = edgefirst_msgs::CostmapStatus::from_cdr(&bytes[..]).unwrap();
+            let at = format!("at len={len} label_len={label_len}");
+            assert_eq!(view.frame_id(), fid, "frame_id {at}");
+            assert_eq!(view.reset_stamp(), RESET_STAMP, "reset_stamp {at}");
+            assert_eq!(view.scans_processed(), 10, "scans_processed {at}");
+            assert_eq!(view.conflicts(), 5, "conflicts {at}");
+            assert_eq!(view.flags(), costmap_status::FLAG_SINGLE_SCAN, "flags {at}");
+            assert_eq!(view.trusted_range(), 4.0, "trusted_range {at}");
+            assert_eq!(
+                view.pose_source(),
+                costmap_status::POSE_SOURCE_NONE,
+                "pose_source {at}"
+            );
+            assert_eq!(
+                view.imu_health(),
+                costmap_status::HEALTH_OK,
+                "imu_health {at}"
+            );
+            assert_eq!(view.map_stamp(), CHANGE_STAMP, "map_stamp {at}");
+            assert_reason(
+                &view.last_change(),
+                &last_change,
+                &format!("last_change {at}"),
+            );
+            assert_eq!(
+                view.last_change_stamp(),
+                RESET_STAMP,
+                "last_change_stamp {at}"
+            );
+            assert_eq!(view.blind_range(), 0.5, "blind_range {at}");
+            assert_eq!(view.tracks(), 7, "tracks {at}");
+        }
     }
 }
 
@@ -3037,38 +4204,277 @@ fn frame_id_alignment_sweep_costmap_status() {
 fn frame_id_alignment_sweep_planner_status() {
     for len in 0..=16_usize {
         let fid: String = "p".repeat(len);
-        let built = edgefirst_msgs::PlannerStatus::builder()
-            .stamp(STAMP)
-            .frame_id(&fid)
-            .reset_stamp(RESET_STAMP)
-            .plans(9)
-            .known_free_length(1.5)
-            .time_to_collision(0.25)
-            .state(planner_status::STATE_NO_PATH)
-            .speed_limit_term(planner_status::TERM_CURVATURE)
-            .build()
-            .unwrap();
-        let bytes = built.to_cdr();
-        let view = edgefirst_msgs::PlannerStatus::from_cdr(&bytes[..]).unwrap();
-        assert_eq!(view.frame_id(), fid, "frame_id at len={len}");
-        assert_eq!(view.reset_stamp(), RESET_STAMP, "reset_stamp at len={len}");
-        assert_eq!(view.plans(), 9, "plans at len={len}");
-        assert_eq!(
-            view.known_free_length(),
-            1.5,
-            "known_free_length at len={len}"
-        );
-        assert_eq!(view.time_to_collision(), 0.25, "ttc at len={len}");
-        assert_eq!(
-            view.state(),
-            planner_status::STATE_NO_PATH,
-            "state at len={len}"
-        );
-        assert_eq!(
-            view.speed_limit_term(),
-            planner_status::TERM_CURVATURE,
-            "speed_limit_term at len={len}"
-        );
+        for label_len in 0..=8_usize {
+            let label: String = "l".repeat(label_len);
+            let cause = ReasonView {
+                label: &label,
+                ..reason_path_blocked()
+            };
+            let last_change = ReasonView {
+                label: &label[..label_len / 2],
+                ..reason_rerouted()
+            };
+            let mut advisories: [ReasonView<'_>; 3] = planner_advisories();
+            advisories[1].label = &label;
+            for count in 0..=advisories.len() {
+                let built = edgefirst_msgs::PlannerStatus::builder()
+                    .stamp(STAMP)
+                    .frame_id(&fid)
+                    .reset_stamp(RESET_STAMP)
+                    .plans(9)
+                    .holds(2)
+                    .state(planner_status::STATE_NO_PATH)
+                    .length(6.5)
+                    .known_free_length(1.5)
+                    .speed_limit_term(planner_status::TERM_CURVATURE)
+                    .time_to_collision(0.25)
+                    .cause(cause)
+                    .last_change(last_change)
+                    .last_change_stamp(CHANGE_STAMP)
+                    .advisories(&advisories[..count])
+                    .suggested_goal(point(1.0, 2.0, 3.0))
+                    .build()
+                    .unwrap();
+                let bytes = built.to_cdr();
+                let view = edgefirst_msgs::PlannerStatus::from_cdr(&bytes[..]).unwrap();
+                let at = format!("at len={len} label_len={label_len} count={count}");
+                assert_eq!(view.frame_id(), fid, "frame_id {at}");
+                assert_eq!(view.reset_stamp(), RESET_STAMP, "reset_stamp {at}");
+                assert_eq!(view.plans(), 9, "plans {at}");
+                assert_eq!(view.holds(), 2, "holds {at}");
+                assert_eq!(view.state(), planner_status::STATE_NO_PATH, "state {at}");
+                assert_eq!(view.length(), 6.5, "length {at}");
+                assert_eq!(view.known_free_length(), 1.5, "known_free_length {at}");
+                assert_eq!(
+                    view.speed_limit_term(),
+                    planner_status::TERM_CURVATURE,
+                    "speed_limit_term {at}"
+                );
+                assert_eq!(view.time_to_collision(), 0.25, "ttc {at}");
+                assert_reason(&view.cause(), &cause, &format!("cause {at}"));
+                assert_reason(
+                    &view.last_change(),
+                    &last_change,
+                    &format!("last_change {at}"),
+                );
+                assert_eq!(
+                    view.last_change_stamp(),
+                    CHANGE_STAMP,
+                    "last_change_stamp {at}"
+                );
+                let got = view.advisories();
+                assert_eq!(got.len(), count, "advisories {at}");
+                for (i, (g, w)) in got.iter().zip(&advisories).enumerate() {
+                    assert_reason(g, w, &format!("advisories[{i}] {at}"));
+                }
+                assert_eq!(
+                    view.suggested_goal(),
+                    point(1.0, 2.0, 3.0),
+                    "suggested_goal {at}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn frame_id_alignment_sweep_obstacle_track_array() {
+    let person = track_person();
+    for len in 0..=16_usize {
+        let fid: String = "t".repeat(len);
+        for label_len in 0..=8_usize {
+            let label: String = "l".repeat(label_len);
+            for prediction_len in 0..=PERSON_PREDICTION.len() {
+                let first = ObstacleTrackView {
+                    label: &label,
+                    prediction: PointSeq::new(&PERSON_PREDICTION[..prediction_len]),
+                    prediction_sigma: &PERSON_SIGMA[..prediction_len],
+                    ..person
+                };
+                let want = [first, track_forklift(), track_unlabelled(), person];
+                let built = edgefirst_msgs::ObstacleTrackArray::builder()
+                    .stamp(STAMP)
+                    .frame_id(&fid)
+                    .tracks(&want)
+                    .build()
+                    .unwrap();
+                let bytes = built.to_cdr();
+                let view = edgefirst_msgs::ObstacleTrackArray::from_cdr(&bytes[..]).unwrap();
+                let at =
+                    format!("at len={len} label_len={label_len} prediction_len={prediction_len}");
+                assert_eq!(view.frame_id(), fid, "frame_id {at}");
+                let got = view.tracks();
+                assert_eq!(got.len(), want.len(), "tracks {at}");
+                for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+                    assert_track(g, w, &format!("tracks[{i}] {at}"));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn frame_id_alignment_sweep_surface_grid() {
+    for len in 0..=16_usize {
+        let fid: String = "s".repeat(len);
+        for labels in 0..=SURFACE_LABELS.len() {
+            let built = edgefirst_msgs::SurfaceGrid::builder()
+                .stamp(STAMP)
+                .frame_id(&fid)
+                .info(surface_info())
+                .labels(&SURFACE_LABELS[..labels])
+                .cost(&SURFACE_COST[..labels])
+                .data(&SURFACE_DATA)
+                .build()
+                .unwrap();
+            let bytes = built.to_cdr();
+            let view = edgefirst_msgs::SurfaceGrid::from_cdr(&bytes[..]).unwrap();
+            let at = format!("at len={len} labels={labels}");
+            assert_eq!(view.frame_id(), fid, "frame_id {at}");
+            assert_eq!(view.info(), surface_info(), "info {at}");
+            assert_eq!(view.labels(), SURFACE_LABELS[..labels], "labels {at}");
+            assert_eq!(view.cost(), &SURFACE_COST[..labels], "cost {at}");
+            assert_eq!(view.data(), SURFACE_DATA, "data {at}");
+        }
+    }
+}
+
+#[test]
+fn frame_id_alignment_sweep_lidar_info() {
+    let names = ["a", "bc", "def"];
+    let values = ["1", "", "three"];
+    for len in 0..=16_usize {
+        let fid: String = "i".repeat(len);
+        for text_len in 0..=8_usize {
+            let text: String = "x".repeat(text_len);
+            for count in 0..=names.len() {
+                let built = edgefirst_msgs::LidarInfo::builder()
+                    .stamp(STAMP)
+                    .frame_id(&fid)
+                    .family(&text)
+                    .model("m")
+                    .serial(&text[..text_len / 2])
+                    .firmware(&text)
+                    .parameter_names(&names[..count])
+                    .parameter_values(&values[..count])
+                    .time_sync(lidar_info::TIME_SYNC_PTP)
+                    .scan_rate(20.0)
+                    .points(1000)
+                    .returns(3)
+                    .range_min(0.5)
+                    .azimuth_step(0.25)
+                    .elevation_low(&ELEVATION_LOW[..count])
+                    .elevation_high(&ELEVATION_HIGH[..count])
+                    .build()
+                    .unwrap();
+                let bytes = built.to_cdr();
+                let view = edgefirst_msgs::LidarInfo::from_cdr(&bytes[..]).unwrap();
+                let at = format!("at len={len} text_len={text_len} count={count}");
+                assert_eq!(view.frame_id(), fid, "frame_id {at}");
+                assert_eq!(view.family(), text, "family {at}");
+                assert_eq!(view.model(), "m", "model {at}");
+                assert_eq!(view.serial(), &text[..text_len / 2], "serial {at}");
+                assert_eq!(view.firmware(), text, "firmware {at}");
+                assert_eq!(view.parameter_names(), names[..count], "names {at}");
+                assert_eq!(view.parameter_values(), values[..count], "values {at}");
+                assert_eq!(
+                    view.time_sync(),
+                    lidar_info::TIME_SYNC_PTP,
+                    "time_sync {at}"
+                );
+                assert_eq!(view.scan_rate(), 20.0, "scan_rate {at}");
+                assert!(view.scan_duration().is_nan(), "scan_duration {at}");
+                assert_eq!(view.points(), 1000, "points {at}");
+                assert_eq!(view.returns(), 3, "returns {at}");
+                assert_eq!(view.range_min(), 0.5, "range_min {at}");
+                assert_eq!(view.azimuth_step(), 0.25, "azimuth_step {at}");
+                assert_eq!(
+                    view.elevation_low(),
+                    &ELEVATION_LOW[..count],
+                    "elevation_low {at}"
+                );
+                assert_eq!(
+                    view.elevation_high(),
+                    &ELEVATION_HIGH[..count],
+                    "elevation_high {at}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn frame_id_alignment_sweep_controller_status() {
+    for len in 0..=16_usize {
+        let fid: String = "k".repeat(len);
+        for label_len in 0..=8_usize {
+            let label: String = "l".repeat(label_len);
+            let why = ReasonView {
+                label: &label,
+                ..reason_obstacle_ahead()
+            };
+            let built = edgefirst_msgs::ControllerStatus::builder()
+                .stamp(STAMP)
+                .frame_id(&fid)
+                .reset_stamp(RESET_STAMP)
+                .stops(1)
+                .slowdowns(2)
+                .waits(3)
+                .blocks(4)
+                .mode(controller_status::MODE_WATCH)
+                .state(controller_status::STATE_BLOCKED)
+                .owner(controller_status::OWNER_FOLLOW)
+                .robot_mode(controller_status::ROBOT_MODE_HOLD)
+                .verdict(controller_status::VERDICT_SLOWED)
+                .speed_cap_term(controller_status::TERM_PLANNER)
+                .speed_cap(0.5)
+                .free_distance(2.5)
+                .cross_track_error(0.125)
+                .goal_distance(4.5)
+                .requested(controller_requested())
+                .sent(controller_sent())
+                .measured(controller_measured())
+                .reason(why)
+                .build()
+                .unwrap();
+            let bytes = built.to_cdr();
+            let view = edgefirst_msgs::ControllerStatus::from_cdr(&bytes[..]).unwrap();
+            let at = format!("at len={len} label_len={label_len}");
+            assert_eq!(view.stamp(), STAMP, "stamp {at}");
+            assert_eq!(view.frame_id(), fid, "frame_id {at}");
+            assert_eq!(view.reset_stamp(), RESET_STAMP, "reset_stamp {at}");
+            assert_eq!(view.stops(), 1, "stops {at}");
+            assert_eq!(view.slowdowns(), 2, "slowdowns {at}");
+            assert_eq!(view.waits(), 3, "waits {at}");
+            assert_eq!(view.blocks(), 4, "blocks {at}");
+            assert_eq!(view.mode(), controller_status::MODE_WATCH, "mode {at}");
+            assert_eq!(view.state(), controller_status::STATE_BLOCKED, "state {at}");
+            assert_eq!(view.owner(), controller_status::OWNER_FOLLOW, "owner {at}");
+            assert_eq!(
+                view.robot_mode(),
+                controller_status::ROBOT_MODE_HOLD,
+                "robot_mode {at}"
+            );
+            assert_eq!(
+                view.verdict(),
+                controller_status::VERDICT_SLOWED,
+                "verdict {at}"
+            );
+            assert_eq!(
+                view.speed_cap_term(),
+                controller_status::TERM_PLANNER,
+                "speed_cap_term {at}"
+            );
+            assert_eq!(view.speed_cap(), 0.5, "speed_cap {at}");
+            assert_eq!(view.free_distance(), 2.5, "free_distance {at}");
+            assert_eq!(view.cross_track_error(), 0.125, "cross_track_error {at}");
+            assert_eq!(view.goal_distance(), 4.5, "goal_distance {at}");
+            assert_eq!(view.requested(), controller_requested(), "requested {at}");
+            assert_eq!(view.sent(), controller_sent(), "sent {at}");
+            assert_eq!(view.measured(), controller_measured(), "measured {at}");
+            assert_reason(&view.reason(), &why, &format!("reason {at}"));
+            assert_eq!(bytes.len() % 4, 0, "length {at}");
+        }
     }
 }
 

@@ -16,18 +16,18 @@
 // pull-in is needed — and none is possible, since the capi crate emits no rlib.
 
 use edgefirst_schemas::builtin_interfaces::{Duration, Time};
-use edgefirst_schemas::edgefirst_msgs::{self, Date, DetectBoxView, MaskView};
+use edgefirst_schemas::edgefirst_msgs::{self, reason, Date, DetectBoxView, MaskView, ReasonView};
 use edgefirst_schemas::foxglove_msgs::{
     self, FoxgloveCircleAnnotations, FoxgloveColor, FoxglovePoint2, FoxglovePointAnnotationView,
     FoxgloveTextAnnotationView,
 };
-use edgefirst_schemas::geometry_msgs::{Point, Pose, Quaternion, Vector3};
+use edgefirst_schemas::geometry_msgs::{Point, Pose, Quaternion, Twist, Vector3};
 use edgefirst_schemas::nav_msgs::{self, MapMetaData};
 use edgefirst_schemas::sensor_msgs::{
     self, point_field, NavSatStatus, PointFieldView, RegionOfInterest,
 };
 use edgefirst_schemas::std_msgs;
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::os::raw::c_char;
 
 // Opaque handle aliases — the real Rust types live in the (private) ffi
@@ -57,6 +57,7 @@ enum edgefirst_msgs_model_info_builder_t {}
 enum edgefirst_msgs_vibration_builder_t {}
 enum edgefirst_msgs_costmap_status_builder_t {}
 enum edgefirst_msgs_planner_status_builder_t {}
+enum edgefirst_msgs_controller_status_builder_t {}
 enum foxglove_msgs_compressed_video_builder_t {}
 enum foxglove_msgs_compressed_image_builder_t {}
 enum foxglove_msgs_text_annotation_builder_t {}
@@ -88,6 +89,29 @@ struct edgefirst_msgs_detect_box_elem_t {
     track_lifetime: i32,
     track_created_sec: i32,
     track_created_nanosec: u32,
+}
+
+/// C-POD descriptor for the `Reason` fields of the
+/// `edgefirst_msgs_costmap_status_builder_*` and
+/// `edgefirst_msgs_planner_status_builder_*` setters.
+#[repr(C)]
+struct edgefirst_msgs_reason_elem_t {
+    code: u16,
+    subject: u8,
+    motion: u8,
+    side: u8,
+    label: *const c_char,
+    track_id: u32,
+    position_x: f64,
+    position_y: f64,
+    position_z: f64,
+    distance: f32,
+    along: f32,
+    time_in: f32,
+    time_out: f32,
+    eta: f32,
+    value: f32,
+    limit: f32,
 }
 
 /// C-POD descriptor for `edgefirst_msgs_model_builder_set_masks`.
@@ -1192,6 +1216,200 @@ extern "C" {
         cap: usize,
         out_len: *mut usize,
     ) -> i32;
+
+    // Reason descriptors and the Reason fields of CostmapStatus / PlannerStatus
+    fn edgefirst_msgs_reason_elem_init(elem: *mut edgefirst_msgs_reason_elem_t);
+    fn edgefirst_msgs_costmap_status_builder_set_map_stamp(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        sec: i32,
+        nanosec: u32,
+    );
+    fn edgefirst_msgs_costmap_status_builder_set_last_change(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        reason: *const edgefirst_msgs_reason_elem_t,
+    ) -> i32;
+    fn edgefirst_msgs_costmap_status_builder_set_last_change_stamp(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        sec: i32,
+        nanosec: u32,
+    );
+    fn edgefirst_msgs_costmap_status_builder_set_blind_range(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        v: f32,
+    );
+    fn edgefirst_msgs_costmap_status_builder_set_tracks(
+        b: *mut edgefirst_msgs_costmap_status_builder_t,
+        v: u32,
+    );
+    fn edgefirst_msgs_planner_status_builder_set_changes(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        v: u32,
+    );
+    fn edgefirst_msgs_planner_status_builder_set_reroutes(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        v: u32,
+    );
+    fn edgefirst_msgs_planner_status_builder_set_holds(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        v: u32,
+    );
+    fn edgefirst_msgs_planner_status_builder_set_length(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        v: f32,
+    );
+    fn edgefirst_msgs_planner_status_builder_set_cost(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        v: f32,
+    );
+    fn edgefirst_msgs_planner_status_builder_set_cause(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        reason: *const edgefirst_msgs_reason_elem_t,
+    ) -> i32;
+    fn edgefirst_msgs_planner_status_builder_set_last_change(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        reason: *const edgefirst_msgs_reason_elem_t,
+    ) -> i32;
+    fn edgefirst_msgs_planner_status_builder_set_last_change_stamp(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        sec: i32,
+        nanosec: u32,
+    );
+    fn edgefirst_msgs_planner_status_builder_set_advisories(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        advisories: *const edgefirst_msgs_reason_elem_t,
+        count: usize,
+    ) -> i32;
+    fn edgefirst_msgs_planner_status_builder_set_suggested_goal(
+        b: *mut edgefirst_msgs_planner_status_builder_t,
+        x: f64,
+        y: f64,
+        z: f64,
+    );
+
+    // ControllerStatus
+    fn edgefirst_msgs_controller_status_builder_new(
+    ) -> *mut edgefirst_msgs_controller_status_builder_t;
+    fn edgefirst_msgs_controller_status_builder_free(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_stamp(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        sec: i32,
+        nanosec: u32,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_frame_id(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        s: *const c_char,
+    ) -> i32;
+    fn edgefirst_msgs_controller_status_builder_set_reset_stamp(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        sec: i32,
+        nanosec: u32,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_stops(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        v: u32,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_slowdowns(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        v: u32,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_waits(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        v: u32,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_blocks(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        v: u32,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_mode(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        v: u8,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_state(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        v: u8,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_owner(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        v: u8,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_robot_mode(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        v: u8,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_verdict(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        v: u8,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_speed_cap_term(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        v: u8,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_speed_cap(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        v: f32,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_free_distance(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        v: f32,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_cross_track_error(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        v: f32,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_goal_distance(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        v: f32,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_requested(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        lx: f64,
+        ly: f64,
+        lz: f64,
+        ax: f64,
+        ay: f64,
+        az: f64,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_sent(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        lx: f64,
+        ly: f64,
+        lz: f64,
+        ax: f64,
+        ay: f64,
+        az: f64,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_measured(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        lx: f64,
+        ly: f64,
+        lz: f64,
+        ax: f64,
+        ay: f64,
+        az: f64,
+    );
+    fn edgefirst_msgs_controller_status_builder_set_reason(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        reason: *const edgefirst_msgs_reason_elem_t,
+    ) -> i32;
+    fn edgefirst_msgs_controller_status_builder_build(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        out_bytes: *mut *mut u8,
+        out_len: *mut usize,
+    ) -> i32;
+    fn edgefirst_msgs_controller_status_builder_encode_into(
+        b: *mut edgefirst_msgs_controller_status_builder_t,
+        buf: *mut u8,
+        cap: usize,
+        out_len: *mut usize,
+    ) -> i32;
+
+    // std_msgs::Bool and std_msgs::UInt8
+    fn std_msgs_bool_encode(buf: *mut u8, cap: usize, written: *mut usize, data: bool) -> i32;
+    fn std_msgs_bool_decode(data: *const u8, len: usize, value: *mut bool) -> i32;
+    fn std_msgs_uint8_encode(buf: *mut u8, cap: usize, written: *mut usize, data: u8) -> i32;
+    fn std_msgs_uint8_decode(data: *const u8, len: usize, value: *mut u8) -> i32;
 
     // FoxgloveCompressedVideo
     fn foxglove_msgs_compressed_video_builder_new() -> *mut foxglove_msgs_compressed_video_builder_t;
@@ -2615,61 +2833,299 @@ fn edgefirst_msgs_vibration_builder_encode_into_matches_rust_builder() {
     }
 }
 
-#[test]
-fn edgefirst_msgs_costmap_status_builder_encode_into_matches_rust_builder() {
-    use edgefirst_msgs::costmap_status as cs;
-    unsafe {
-        let b = edgefirst_msgs_costmap_status_builder_new();
-        assert!(!b.is_null());
-        edgefirst_msgs_costmap_status_builder_set_stamp(b, 5, 6);
-        let frame = CString::new("map").unwrap();
-        assert_eq!(
-            edgefirst_msgs_costmap_status_builder_set_frame_id(b, frame.as_ptr()),
-            0
-        );
-        edgefirst_msgs_costmap_status_builder_set_reset_stamp(b, 1, 2);
-        edgefirst_msgs_costmap_status_builder_set_scans_processed(b, 100);
-        edgefirst_msgs_costmap_status_builder_set_scans_skipped(b, 4);
-        edgefirst_msgs_costmap_status_builder_set_scans_dropped(b, 3);
-        edgefirst_msgs_costmap_status_builder_set_class_misses(b, 2);
-        edgefirst_msgs_costmap_status_builder_set_conflicts(b, 9);
-        edgefirst_msgs_costmap_status_builder_set_flags(b, cs::FLAG_SINGLE_SCAN);
-        edgefirst_msgs_costmap_status_builder_set_trusted_range(b, 8.5);
-        edgefirst_msgs_costmap_status_builder_set_pose_source(b, cs::POSE_SOURCE_ODOMETRY);
-        edgefirst_msgs_costmap_status_builder_set_source_mode(b, cs::SOURCE_LIDAR);
-        edgefirst_msgs_costmap_status_builder_set_lidar_health(b, cs::HEALTH_OK);
-        edgefirst_msgs_costmap_status_builder_set_camera_health(b, cs::HEALTH_MISSING);
-        edgefirst_msgs_costmap_status_builder_set_imu_health(b, cs::HEALTH_STALE);
+// ── CostmapStatus / PlannerStatus ───────────────────────────────────
 
-        let mut buf = [0u8; 256];
-        let mut out_len: usize = 0;
-        let rc = edgefirst_msgs_costmap_status_builder_encode_into(
+fn golden_fixture(name: &str) -> Vec<u8> {
+    let path = format!(
+        "{}/../../testdata/cdr/edgefirst_msgs/{name}.cdr",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+unsafe fn reason_elem_init() -> edgefirst_msgs_reason_elem_t {
+    let mut e = std::mem::MaybeUninit::<edgefirst_msgs_reason_elem_t>::uninit();
+    edgefirst_msgs_reason_elem_init(e.as_mut_ptr());
+    e.assume_init()
+}
+
+/// Descriptor carrying every field of `view`; `label` must be its label.
+unsafe fn reason_elem(view: &ReasonView<'_>, label: &CStr) -> edgefirst_msgs_reason_elem_t {
+    let mut e = reason_elem_init();
+    e.code = view.code;
+    e.subject = view.subject;
+    e.motion = view.motion;
+    e.side = view.side;
+    e.label = label.as_ptr();
+    e.track_id = view.track_id;
+    e.position_x = view.position.x;
+    e.position_y = view.position.y;
+    e.position_z = view.position.z;
+    e.distance = view.distance;
+    e.along = view.along;
+    e.time_in = view.time_in;
+    e.time_out = view.time_out;
+    e.eta = view.eta;
+    e.value = view.value;
+    e.limit = view.limit;
+    e
+}
+
+fn golden_cause() -> ReasonView<'static> {
+    ReasonView {
+        code: reason::CODE_PATH_BLOCKED,
+        subject: reason::SUBJECT_OBSTACLE,
+        motion: reason::MOTION_CROSSING,
+        side: reason::SIDE_LEFT,
+        label: "person",
+        track_id: 17,
+        position: Point {
+            x: 1.25,
+            y: -0.5,
+            z: 0.0,
+        },
+        distance: 2.5,
+        along: 1.75,
+        time_in: 0.5,
+        time_out: 3.25,
+        eta: 2.0,
+        value: 0.125,
+        limit: 0.375,
+    }
+}
+
+fn golden_costmap_last_change() -> ReasonView<'static> {
+    ReasonView {
+        code: reason::CODE_POSES_LOST,
+        subject: reason::SUBJECT_SENSOR,
+        label: "odometry",
+        value: 1.5,
+        limit: 1.0,
+        ..ReasonView::default()
+    }
+}
+
+fn golden_planner_last_change() -> ReasonView<'static> {
+    ReasonView {
+        code: reason::CODE_REROUTED,
+        subject: reason::SUBJECT_OBSTACLE,
+        motion: reason::MOTION_STATIONARY,
+        side: reason::SIDE_RIGHT,
+        label: "car",
+        position: Point {
+            x: 3.0,
+            y: 1.5,
+            z: 0.0,
+        },
+        distance: 3.5,
+        along: 3.0,
+        value: 0.625,
+        ..ReasonView::default()
+    }
+}
+
+fn golden_advisories() -> [ReasonView<'static>; 3] {
+    [
+        ReasonView {
+            code: reason::CODE_WILL_ENTER,
+            subject: reason::SUBJECT_OBSTACLE,
+            motion: reason::MOTION_TOWARDS,
+            side: reason::SIDE_RIGHT,
+            label: "forklift",
+            track_id: 23,
+            position: Point {
+                x: 5.5,
+                y: -2.0,
+                z: 0.0,
+            },
+            distance: 5.75,
+            along: 5.0,
+            time_in: 4.5,
+            time_out: 7.0,
+            eta: 6.25,
+            ..ReasonView::default()
+        },
+        ReasonView {
+            code: reason::CODE_HELD,
+            value: 2.5,
+            limit: 10.0,
+            ..ReasonView::default()
+        },
+        ReasonView {
+            code: reason::CODE_SURFACE_COST,
+            subject: reason::SUBJECT_SURFACE,
+            side: reason::SIDE_AHEAD,
+            label: "grass",
+            along: 6.5,
+            value: 40.0,
+            limit: 1.0,
+            ..ReasonView::default()
+        },
+    ]
+}
+
+unsafe fn costmap_status_encode(b: *mut edgefirst_msgs_costmap_status_builder_t) -> Vec<u8> {
+    let mut buf = [0u8; 1024];
+    let mut out_len: usize = 0;
+    assert_eq!(
+        edgefirst_msgs_costmap_status_builder_encode_into(
             b,
             buf.as_mut_ptr(),
             buf.len(),
             &mut out_len,
+        ),
+        0
+    );
+    buf[..out_len].to_vec()
+}
+
+unsafe fn planner_status_encode(b: *mut edgefirst_msgs_planner_status_builder_t) -> Vec<u8> {
+    let mut buf = [0u8; 1024];
+    let mut out_len: usize = 0;
+    assert_eq!(
+        edgefirst_msgs_planner_status_builder_encode_into(
+            b,
+            buf.as_mut_ptr(),
+            buf.len(),
+            &mut out_len,
+        ),
+        0
+    );
+    buf[..out_len].to_vec()
+}
+
+unsafe fn assert_costmap_status_fails(b: *mut edgefirst_msgs_costmap_status_builder_t) {
+    let mut buf = [0u8; 1024];
+    let mut out_len: usize = 0;
+    let mut out_bytes: *mut u8 = std::ptr::null_mut();
+    errno::set_errno(errno::Errno(0));
+    assert_eq!(
+        edgefirst_msgs_costmap_status_builder_encode_into(
+            b,
+            buf.as_mut_ptr(),
+            buf.len(),
+            &mut out_len,
+        ),
+        -1
+    );
+    assert_eq!(test_errno(), libc::EINVAL);
+    errno::set_errno(errno::Errno(0));
+    assert_eq!(
+        edgefirst_msgs_costmap_status_builder_build(b, &mut out_bytes, &mut out_len),
+        -1
+    );
+    assert_eq!(test_errno(), libc::EINVAL);
+    assert!(out_bytes.is_null());
+}
+
+unsafe fn assert_planner_status_fails(b: *mut edgefirst_msgs_planner_status_builder_t) {
+    let mut buf = [0u8; 1024];
+    let mut out_len: usize = 0;
+    let mut out_bytes: *mut u8 = std::ptr::null_mut();
+    errno::set_errno(errno::Errno(0));
+    assert_eq!(
+        edgefirst_msgs_planner_status_builder_encode_into(
+            b,
+            buf.as_mut_ptr(),
+            buf.len(),
+            &mut out_len,
+        ),
+        -1
+    );
+    assert_eq!(test_errno(), libc::EINVAL);
+    errno::set_errno(errno::Errno(0));
+    assert_eq!(
+        edgefirst_msgs_planner_status_builder_build(b, &mut out_bytes, &mut out_len),
+        -1
+    );
+    assert_eq!(test_errno(), libc::EINVAL);
+    assert!(out_bytes.is_null());
+}
+
+#[test]
+fn edgefirst_msgs_reason_elem_init_gives_unset_reason() {
+    unsafe {
+        let e = reason_elem_init();
+        assert_eq!((e.code, e.subject, e.motion, e.side), (0, 0, 0, 0));
+        assert_eq!(CStr::from_ptr(e.label).to_bytes(), b"");
+        assert_eq!(e.track_id, 0);
+        assert!(e.position_x.is_nan() && e.position_y.is_nan() && e.position_z.is_nan());
+        for v in [
+            e.distance, e.along, e.time_in, e.time_out, e.eta, e.value, e.limit,
+        ] {
+            assert!(v.is_nan());
+        }
+        edgefirst_msgs_reason_elem_init(std::ptr::null_mut());
+    }
+}
+
+#[test]
+fn edgefirst_msgs_costmap_status_builder_encode_into_matches_rust_builder() {
+    use edgefirst_msgs::costmap_status as cs;
+    let last_change = golden_costmap_last_change();
+    let label = CString::new(last_change.label).unwrap();
+    unsafe {
+        let last_change_elem = reason_elem(&last_change, &label);
+        let b = edgefirst_msgs_costmap_status_builder_new();
+        assert!(!b.is_null());
+        edgefirst_msgs_costmap_status_builder_set_stamp(b, 1_234_567_890, 123_456_789);
+        let frame = CString::new("test_frame").unwrap();
+        assert_eq!(
+            edgefirst_msgs_costmap_status_builder_set_frame_id(b, frame.as_ptr()),
+            0
         );
-        assert_eq!(rc, 0);
+        edgefirst_msgs_costmap_status_builder_set_reset_stamp(b, 1_234_567_000, 500);
+        edgefirst_msgs_costmap_status_builder_set_scans_processed(b, 1200);
+        edgefirst_msgs_costmap_status_builder_set_scans_skipped(b, 7);
+        edgefirst_msgs_costmap_status_builder_set_scans_dropped(b, 3);
+        edgefirst_msgs_costmap_status_builder_set_class_misses(b, 11);
+        edgefirst_msgs_costmap_status_builder_set_conflicts(b, 42);
+        edgefirst_msgs_costmap_status_builder_set_flags(
+            b,
+            cs::FLAG_POSE_EXTRAPOLATED | cs::FLAG_CLASS_MISS,
+        );
+        edgefirst_msgs_costmap_status_builder_set_trusted_range(b, 5.5);
+        edgefirst_msgs_costmap_status_builder_set_pose_source(b, cs::POSE_SOURCE_STATIC);
+        edgefirst_msgs_costmap_status_builder_set_source_mode(b, cs::SOURCE_LIDAR_CAMERA);
+        edgefirst_msgs_costmap_status_builder_set_lidar_health(b, cs::HEALTH_OK);
+        edgefirst_msgs_costmap_status_builder_set_camera_health(b, cs::HEALTH_STALE);
+        edgefirst_msgs_costmap_status_builder_set_imu_health(b, cs::HEALTH_MISSING);
+        edgefirst_msgs_costmap_status_builder_set_map_stamp(b, 1_234_567_100, 750);
+        assert_eq!(
+            edgefirst_msgs_costmap_status_builder_set_last_change(b, &last_change_elem),
+            0
+        );
+        edgefirst_msgs_costmap_status_builder_set_last_change_stamp(b, 1_234_567_800, 250);
+        edgefirst_msgs_costmap_status_builder_set_blind_range(b, 0.875);
+        edgefirst_msgs_costmap_status_builder_set_tracks(b, 5);
+
+        let encoded = costmap_status_encode(b);
 
         let via_rust = edgefirst_msgs::CostmapStatus::builder()
-            .stamp(Time::new(5, 6))
-            .frame_id("map")
-            .reset_stamp(Time::new(1, 2))
-            .scans_processed(100)
-            .scans_skipped(4)
+            .stamp(Time::new(1_234_567_890, 123_456_789))
+            .frame_id("test_frame")
+            .reset_stamp(Time::new(1_234_567_000, 500))
+            .scans_processed(1200)
+            .scans_skipped(7)
             .scans_dropped(3)
-            .class_misses(2)
-            .conflicts(9)
-            .flags(cs::FLAG_SINGLE_SCAN)
-            .trusted_range(8.5)
-            .pose_source(cs::POSE_SOURCE_ODOMETRY)
-            .source_mode(cs::SOURCE_LIDAR)
+            .class_misses(11)
+            .conflicts(42)
+            .flags(cs::FLAG_POSE_EXTRAPOLATED | cs::FLAG_CLASS_MISS)
+            .trusted_range(5.5)
+            .pose_source(cs::POSE_SOURCE_STATIC)
+            .source_mode(cs::SOURCE_LIDAR_CAMERA)
             .lidar_health(cs::HEALTH_OK)
-            .camera_health(cs::HEALTH_MISSING)
-            .imu_health(cs::HEALTH_STALE)
+            .camera_health(cs::HEALTH_STALE)
+            .imu_health(cs::HEALTH_MISSING)
+            .map_stamp(Time::new(1_234_567_100, 750))
+            .last_change(last_change)
+            .last_change_stamp(Time::new(1_234_567_800, 250))
+            .blind_range(0.875)
+            .tracks(5)
             .build()
             .expect("rust builder.build()");
-        assert_eq!(&buf[..out_len], via_rust.as_cdr());
+        assert_eq!(encoded, via_rust.as_cdr());
+        assert_eq!(encoded, golden_fixture("CostmapStatus"));
 
         let mut out_bytes: *mut u8 = std::ptr::null_mut();
         let mut built_len: usize = 0;
@@ -2683,6 +3139,20 @@ fn edgefirst_msgs_costmap_status_builder_encode_into_matches_rust_builder() {
         );
         crate::edgefirst_schemas_bytes_free(out_bytes, built_len);
 
+        let mut short = vec![0u8; encoded.len() - 1];
+        let mut out_len: usize = 0;
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(
+            edgefirst_msgs_costmap_status_builder_encode_into(
+                b,
+                short.as_mut_ptr(),
+                short.len(),
+                &mut out_len,
+            ),
+            -1
+        );
+        assert_eq!(test_errno(), libc::ENOBUFS);
+
         edgefirst_msgs_costmap_status_builder_free(b);
     }
 }
@@ -2691,19 +3161,68 @@ fn edgefirst_msgs_costmap_status_builder_encode_into_matches_rust_builder() {
 fn edgefirst_msgs_costmap_status_builder_defaults_match_rust_builder() {
     unsafe {
         let b = edgefirst_msgs_costmap_status_builder_new();
-        let mut buf = [0u8; 256];
-        let mut out_len: usize = 0;
+        let encoded = costmap_status_encode(b);
+        let via_rust = edgefirst_msgs::CostmapStatus::builder().build().unwrap();
+        assert_eq!(encoded, via_rust.as_cdr());
+        assert_eq!(encoded, golden_fixture("CostmapStatus_empty"));
+        edgefirst_msgs_costmap_status_builder_free(b);
+    }
+}
+
+#[test]
+fn edgefirst_msgs_costmap_status_builder_last_change_null_selects_unset_reason() {
+    let last_change = golden_costmap_last_change();
+    let label = CString::new(last_change.label).unwrap();
+    unsafe {
+        let elem = reason_elem(&last_change, &label);
+        let b = edgefirst_msgs_costmap_status_builder_new();
         assert_eq!(
-            edgefirst_msgs_costmap_status_builder_encode_into(
-                b,
-                buf.as_mut_ptr(),
-                buf.len(),
-                &mut out_len,
-            ),
+            edgefirst_msgs_costmap_status_builder_set_last_change(b, &elem),
             0
         );
-        let via_rust = edgefirst_msgs::CostmapStatus::builder().build().unwrap();
-        assert_eq!(&buf[..out_len], via_rust.as_cdr());
+        assert_eq!(
+            edgefirst_msgs_costmap_status_builder_set_last_change(b, std::ptr::null()),
+            0
+        );
+        assert_eq!(
+            costmap_status_encode(b),
+            golden_fixture("CostmapStatus_empty")
+        );
+        edgefirst_msgs_costmap_status_builder_free(b);
+    }
+}
+
+#[test]
+fn edgefirst_msgs_costmap_status_builder_last_change_error_paths() {
+    unsafe {
+        let null: *mut edgefirst_msgs_costmap_status_builder_t = std::ptr::null_mut();
+        let mut elem = reason_elem_init();
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(
+            edgefirst_msgs_costmap_status_builder_set_last_change(null, &elem),
+            -1
+        );
+        assert_eq!(test_errno(), libc::EINVAL);
+        edgefirst_msgs_costmap_status_builder_set_map_stamp(null, 1, 2);
+        edgefirst_msgs_costmap_status_builder_set_last_change_stamp(null, 1, 2);
+        edgefirst_msgs_costmap_status_builder_set_blind_range(null, 1.0);
+        edgefirst_msgs_costmap_status_builder_set_tracks(null, 1);
+
+        let b = edgefirst_msgs_costmap_status_builder_new();
+        elem.label = std::ptr::null();
+        assert_eq!(
+            edgefirst_msgs_costmap_status_builder_set_last_change(b, &elem),
+            0
+        );
+        assert_costmap_status_fails(b);
+
+        let bad: [u8; 2] = [0xFF, 0x00];
+        elem.label = bad.as_ptr() as *const c_char;
+        assert_eq!(
+            edgefirst_msgs_costmap_status_builder_set_last_change(b, &elem),
+            0
+        );
+        assert_costmap_status_fails(b);
         edgefirst_msgs_costmap_status_builder_free(b);
     }
 }
@@ -2711,50 +3230,99 @@ fn edgefirst_msgs_costmap_status_builder_defaults_match_rust_builder() {
 #[test]
 fn edgefirst_msgs_planner_status_builder_encode_into_matches_rust_builder() {
     use edgefirst_msgs::planner_status as ps;
+    let (cause, last_change, advisories) = (
+        golden_cause(),
+        golden_planner_last_change(),
+        golden_advisories(),
+    );
+    let cause_label = CString::new(cause.label).unwrap();
+    let last_change_label = CString::new(last_change.label).unwrap();
+    let advisory_labels: Vec<CString> = advisories
+        .iter()
+        .map(|a| CString::new(a.label).unwrap())
+        .collect();
     unsafe {
+        let cause_elem = reason_elem(&cause, &cause_label);
+        let last_change_elem = reason_elem(&last_change, &last_change_label);
+        let advisory_elems: Vec<_> = advisories
+            .iter()
+            .zip(&advisory_labels)
+            .map(|(a, l)| reason_elem(a, l))
+            .collect();
+
         let b = edgefirst_msgs_planner_status_builder_new();
         assert!(!b.is_null());
-        edgefirst_msgs_planner_status_builder_set_stamp(b, 7, 8);
-        let frame = CString::new("odom").unwrap();
+        edgefirst_msgs_planner_status_builder_set_stamp(b, 1_234_567_890, 123_456_789);
+        let frame = CString::new("test_frame").unwrap();
         assert_eq!(
             edgefirst_msgs_planner_status_builder_set_frame_id(b, frame.as_ptr()),
             0
         );
-        edgefirst_msgs_planner_status_builder_set_reset_stamp(b, 3, 4);
-        edgefirst_msgs_planner_status_builder_set_plans(b, 55);
-        edgefirst_msgs_planner_status_builder_set_failed_checks(b, 6);
-        edgefirst_msgs_planner_status_builder_set_inputs_skipped(b, 1);
-        edgefirst_msgs_planner_status_builder_set_known_free_length(b, 4.75);
-        edgefirst_msgs_planner_status_builder_set_speed_limit(b, 1.5);
-        edgefirst_msgs_planner_status_builder_set_time_to_collision(b, f32::NAN);
-        edgefirst_msgs_planner_status_builder_set_state(b, ps::STATE_FOLLOWING);
-        edgefirst_msgs_planner_status_builder_set_speed_limit_term(b, ps::TERM_CLEARANCE);
-
-        let mut buf = [0u8; 256];
-        let mut out_len: usize = 0;
-        let rc = edgefirst_msgs_planner_status_builder_encode_into(
-            b,
-            buf.as_mut_ptr(),
-            buf.len(),
-            &mut out_len,
+        edgefirst_msgs_planner_status_builder_set_reset_stamp(b, 1_234_567_000, 500);
+        edgefirst_msgs_planner_status_builder_set_plans(b, 345);
+        edgefirst_msgs_planner_status_builder_set_failed_checks(b, 12);
+        edgefirst_msgs_planner_status_builder_set_inputs_skipped(b, 4);
+        edgefirst_msgs_planner_status_builder_set_changes(b, 9);
+        edgefirst_msgs_planner_status_builder_set_reroutes(b, 3);
+        edgefirst_msgs_planner_status_builder_set_holds(b, 6);
+        edgefirst_msgs_planner_status_builder_set_state(b, ps::STATE_REPLANNING);
+        edgefirst_msgs_planner_status_builder_set_length(b, 7.5);
+        edgefirst_msgs_planner_status_builder_set_cost(b, 9.25);
+        edgefirst_msgs_planner_status_builder_set_known_free_length(b, 3.25);
+        edgefirst_msgs_planner_status_builder_set_speed_limit(b, 0.75);
+        edgefirst_msgs_planner_status_builder_set_speed_limit_term(b, ps::TERM_TIME_TO_COLLISION);
+        edgefirst_msgs_planner_status_builder_set_time_to_collision(b, 2.5);
+        assert_eq!(
+            edgefirst_msgs_planner_status_builder_set_cause(b, &cause_elem),
+            0
         );
-        assert_eq!(rc, 0);
+        assert_eq!(
+            edgefirst_msgs_planner_status_builder_set_last_change(b, &last_change_elem),
+            0
+        );
+        edgefirst_msgs_planner_status_builder_set_last_change_stamp(b, 1_234_567_800, 250);
+        assert_eq!(
+            edgefirst_msgs_planner_status_builder_set_advisories(
+                b,
+                advisory_elems.as_ptr(),
+                advisory_elems.len(),
+            ),
+            0
+        );
+        edgefirst_msgs_planner_status_builder_set_suggested_goal(b, 4.5, -2.25, 0.0);
+
+        let encoded = planner_status_encode(b);
 
         let via_rust = edgefirst_msgs::PlannerStatus::builder()
-            .stamp(Time::new(7, 8))
-            .frame_id("odom")
-            .reset_stamp(Time::new(3, 4))
-            .plans(55)
-            .failed_checks(6)
-            .inputs_skipped(1)
-            .known_free_length(4.75)
-            .speed_limit(1.5)
-            .time_to_collision(f32::NAN)
-            .state(ps::STATE_FOLLOWING)
-            .speed_limit_term(ps::TERM_CLEARANCE)
+            .stamp(Time::new(1_234_567_890, 123_456_789))
+            .frame_id("test_frame")
+            .reset_stamp(Time::new(1_234_567_000, 500))
+            .plans(345)
+            .failed_checks(12)
+            .inputs_skipped(4)
+            .changes(9)
+            .reroutes(3)
+            .holds(6)
+            .state(ps::STATE_REPLANNING)
+            .length(7.5)
+            .cost(9.25)
+            .known_free_length(3.25)
+            .speed_limit(0.75)
+            .speed_limit_term(ps::TERM_TIME_TO_COLLISION)
+            .time_to_collision(2.5)
+            .cause(cause)
+            .last_change(last_change)
+            .last_change_stamp(Time::new(1_234_567_800, 250))
+            .advisories(&advisories)
+            .suggested_goal(Point {
+                x: 4.5,
+                y: -2.25,
+                z: 0.0,
+            })
             .build()
             .expect("rust builder.build()");
-        assert_eq!(&buf[..out_len], via_rust.as_cdr());
+        assert_eq!(encoded, via_rust.as_cdr());
+        assert_eq!(encoded, golden_fixture("PlannerStatus"));
 
         let mut out_bytes: *mut u8 = std::ptr::null_mut();
         let mut built_len: usize = 0;
@@ -2768,6 +3336,20 @@ fn edgefirst_msgs_planner_status_builder_encode_into_matches_rust_builder() {
         );
         crate::edgefirst_schemas_bytes_free(out_bytes, built_len);
 
+        let mut short = vec![0u8; encoded.len() - 1];
+        let mut out_len: usize = 0;
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(
+            edgefirst_msgs_planner_status_builder_encode_into(
+                b,
+                short.as_mut_ptr(),
+                short.len(),
+                &mut out_len,
+            ),
+            -1
+        );
+        assert_eq!(test_errno(), libc::ENOBUFS);
+
         edgefirst_msgs_planner_status_builder_free(b);
     }
 }
@@ -2776,20 +3358,619 @@ fn edgefirst_msgs_planner_status_builder_encode_into_matches_rust_builder() {
 fn edgefirst_msgs_planner_status_builder_defaults_match_rust_builder() {
     unsafe {
         let b = edgefirst_msgs_planner_status_builder_new();
-        let mut buf = [0u8; 256];
-        let mut out_len: usize = 0;
+        let encoded = planner_status_encode(b);
+        let via_rust = edgefirst_msgs::PlannerStatus::builder().build().unwrap();
+        assert_eq!(encoded, via_rust.as_cdr());
+        assert_eq!(encoded, golden_fixture("PlannerStatus_empty"));
+        edgefirst_msgs_planner_status_builder_free(b);
+    }
+}
+
+#[test]
+fn edgefirst_msgs_planner_status_builder_reasons_null_select_unset_reasons() {
+    let cause = golden_cause();
+    let label = CString::new(cause.label).unwrap();
+    unsafe {
+        let elem = reason_elem(&cause, &label);
+        let b = edgefirst_msgs_planner_status_builder_new();
+        assert_eq!(edgefirst_msgs_planner_status_builder_set_cause(b, &elem), 0);
         assert_eq!(
-            edgefirst_msgs_planner_status_builder_encode_into(
+            edgefirst_msgs_planner_status_builder_set_last_change(b, &elem),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_planner_status_builder_set_advisories(b, &elem, 1),
+            0
+        );
+        assert_ne!(
+            planner_status_encode(b),
+            golden_fixture("PlannerStatus_empty")
+        );
+
+        assert_eq!(
+            edgefirst_msgs_planner_status_builder_set_cause(b, std::ptr::null()),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_planner_status_builder_set_last_change(b, std::ptr::null()),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_planner_status_builder_set_advisories(b, std::ptr::null(), 0),
+            0
+        );
+        assert_eq!(
+            planner_status_encode(b),
+            golden_fixture("PlannerStatus_empty")
+        );
+        edgefirst_msgs_planner_status_builder_free(b);
+    }
+}
+
+#[test]
+fn edgefirst_msgs_planner_status_builder_reason_error_paths() {
+    unsafe {
+        let null: *mut edgefirst_msgs_planner_status_builder_t = std::ptr::null_mut();
+        let good = reason_elem_init();
+        let mut bad = reason_elem_init();
+        bad.label = std::ptr::null();
+
+        for rc in [
+            edgefirst_msgs_planner_status_builder_set_cause(null, &good),
+            edgefirst_msgs_planner_status_builder_set_last_change(null, &good),
+            edgefirst_msgs_planner_status_builder_set_advisories(null, &good, 1),
+        ] {
+            assert_eq!(rc, -1);
+        }
+        assert_eq!(test_errno(), libc::EINVAL);
+        edgefirst_msgs_planner_status_builder_set_changes(null, 1);
+        edgefirst_msgs_planner_status_builder_set_reroutes(null, 1);
+        edgefirst_msgs_planner_status_builder_set_holds(null, 1);
+        edgefirst_msgs_planner_status_builder_set_length(null, 1.0);
+        edgefirst_msgs_planner_status_builder_set_cost(null, 1.0);
+        edgefirst_msgs_planner_status_builder_set_last_change_stamp(null, 1, 2);
+        edgefirst_msgs_planner_status_builder_set_suggested_goal(null, 1.0, 2.0, 3.0);
+
+        let b = edgefirst_msgs_planner_status_builder_new();
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(
+            edgefirst_msgs_planner_status_builder_set_advisories(b, std::ptr::null(), 2),
+            -1
+        );
+        assert_eq!(test_errno(), libc::EINVAL);
+
+        assert_eq!(edgefirst_msgs_planner_status_builder_set_cause(b, &bad), 0);
+        assert_planner_status_fails(b);
+        assert_eq!(edgefirst_msgs_planner_status_builder_set_cause(b, &good), 0);
+
+        assert_eq!(
+            edgefirst_msgs_planner_status_builder_set_last_change(b, &bad),
+            0
+        );
+        assert_planner_status_fails(b);
+        assert_eq!(
+            edgefirst_msgs_planner_status_builder_set_last_change(b, &good),
+            0
+        );
+
+        let advisories = [reason_elem_init(), bad];
+        assert_eq!(
+            edgefirst_msgs_planner_status_builder_set_advisories(b, advisories.as_ptr(), 2),
+            0
+        );
+        assert_planner_status_fails(b);
+
+        assert_eq!(
+            edgefirst_msgs_planner_status_builder_set_advisories(b, std::ptr::null(), 0),
+            0
+        );
+        assert_eq!(
+            planner_status_encode(b),
+            golden_fixture("PlannerStatus_empty")
+        );
+        edgefirst_msgs_planner_status_builder_free(b);
+    }
+}
+
+// ── ControllerStatus ────────────────────────────────────────────────
+
+fn golden_controller_reason() -> ReasonView<'static> {
+    ReasonView {
+        code: reason::CODE_OBSTACLE_AHEAD,
+        subject: reason::SUBJECT_OBSTACLE,
+        motion: reason::MOTION_TOWARDS,
+        side: reason::SIDE_AHEAD,
+        label: "person",
+        track_id: 17,
+        position: Point {
+            x: 1.5,
+            y: 0.25,
+            z: 0.0,
+        },
+        distance: 1.75,
+        along: 1.5,
+        time_in: 1.25,
+        time_out: 3.5,
+        eta: 2.25,
+        value: 0.875,
+        limit: 0.625,
+    }
+}
+
+fn twist(lx: f64, ly: f64, lz: f64, ax: f64, ay: f64, az: f64) -> Twist {
+    Twist {
+        linear: Vector3 {
+            x: lx,
+            y: ly,
+            z: lz,
+        },
+        angular: Vector3 {
+            x: ax,
+            y: ay,
+            z: az,
+        },
+    }
+}
+
+unsafe fn controller_status_encode(b: *mut edgefirst_msgs_controller_status_builder_t) -> Vec<u8> {
+    let mut buf = [0u8; 1024];
+    let mut out_len: usize = 0;
+    assert_eq!(
+        edgefirst_msgs_controller_status_builder_encode_into(
+            b,
+            buf.as_mut_ptr(),
+            buf.len(),
+            &mut out_len
+        ),
+        0
+    );
+    buf[..out_len].to_vec()
+}
+
+unsafe fn assert_controller_status_fails(b: *mut edgefirst_msgs_controller_status_builder_t) {
+    let mut buf = [0u8; 1024];
+    let mut out_len: usize = 0;
+    let mut out_bytes: *mut u8 = std::ptr::null_mut();
+    errno::set_errno(errno::Errno(0));
+    assert_eq!(
+        edgefirst_msgs_controller_status_builder_encode_into(
+            b,
+            buf.as_mut_ptr(),
+            buf.len(),
+            &mut out_len
+        ),
+        -1
+    );
+    assert_eq!(test_errno(), libc::EINVAL);
+    errno::set_errno(errno::Errno(0));
+    assert_eq!(
+        edgefirst_msgs_controller_status_builder_build(b, &mut out_bytes, &mut out_len),
+        -1
+    );
+    assert_eq!(test_errno(), libc::EINVAL);
+    assert!(out_bytes.is_null());
+}
+
+#[test]
+fn edgefirst_msgs_controller_status_builder_encode_into_matches_rust_builder() {
+    use edgefirst_msgs::controller_status as cs;
+    let reason = golden_controller_reason();
+    let label = CString::new(reason.label).unwrap();
+    unsafe {
+        let reason_elem = reason_elem(&reason, &label);
+
+        let b = edgefirst_msgs_controller_status_builder_new();
+        assert!(!b.is_null());
+        edgefirst_msgs_controller_status_builder_set_stamp(b, 1_234_567_890, 123_456_789);
+        let frame = CString::new("base").unwrap();
+        assert_eq!(
+            edgefirst_msgs_controller_status_builder_set_frame_id(b, frame.as_ptr()),
+            0
+        );
+        edgefirst_msgs_controller_status_builder_set_reset_stamp(b, 1_234_567_000, 500);
+        edgefirst_msgs_controller_status_builder_set_stops(b, 14);
+        edgefirst_msgs_controller_status_builder_set_slowdowns(b, 27);
+        edgefirst_msgs_controller_status_builder_set_waits(b, 5);
+        edgefirst_msgs_controller_status_builder_set_blocks(b, 2);
+        edgefirst_msgs_controller_status_builder_set_mode(b, cs::MODE_DRIVE);
+        edgefirst_msgs_controller_status_builder_set_state(b, cs::STATE_ARRIVED);
+        edgefirst_msgs_controller_status_builder_set_owner(b, cs::OWNER_NAVIGATION);
+        edgefirst_msgs_controller_status_builder_set_robot_mode(b, cs::ROBOT_MODE_ESTOP);
+        edgefirst_msgs_controller_status_builder_set_verdict(b, cs::VERDICT_STOPPED);
+        edgefirst_msgs_controller_status_builder_set_speed_cap_term(b, cs::TERM_GUARD);
+        edgefirst_msgs_controller_status_builder_set_speed_cap(b, 0.375);
+        edgefirst_msgs_controller_status_builder_set_free_distance(b, 1.25);
+        edgefirst_msgs_controller_status_builder_set_cross_track_error(b, -0.0625);
+        edgefirst_msgs_controller_status_builder_set_goal_distance(b, 8.5);
+        edgefirst_msgs_controller_status_builder_set_requested(b, 0.75, 0.125, 0.0, 0.0, 0.0, 0.25);
+        edgefirst_msgs_controller_status_builder_set_sent(b, 0.375, 0.0625, 0.0, 0.0, 0.0, 0.125);
+        edgefirst_msgs_controller_status_builder_set_measured(
+            b, 0.5, -0.03125, 0.015625, -0.25, 0.5, 0.1875,
+        );
+        assert_eq!(
+            edgefirst_msgs_controller_status_builder_set_reason(b, &reason_elem),
+            0
+        );
+
+        let encoded = controller_status_encode(b);
+        let via_rust = edgefirst_msgs::ControllerStatus::builder()
+            .stamp(Time::new(1_234_567_890, 123_456_789))
+            .frame_id("base")
+            .reset_stamp(Time::new(1_234_567_000, 500))
+            .stops(14)
+            .slowdowns(27)
+            .waits(5)
+            .blocks(2)
+            .mode(cs::MODE_DRIVE)
+            .state(cs::STATE_ARRIVED)
+            .owner(cs::OWNER_NAVIGATION)
+            .robot_mode(cs::ROBOT_MODE_ESTOP)
+            .verdict(cs::VERDICT_STOPPED)
+            .speed_cap_term(cs::TERM_GUARD)
+            .speed_cap(0.375)
+            .free_distance(1.25)
+            .cross_track_error(-0.0625)
+            .goal_distance(8.5)
+            .requested(twist(0.75, 0.125, 0.0, 0.0, 0.0, 0.25))
+            .sent(twist(0.375, 0.0625, 0.0, 0.0, 0.0, 0.125))
+            .measured(twist(0.5, -0.03125, 0.015625, -0.25, 0.5, 0.1875))
+            .reason(reason)
+            .build()
+            .expect("rust builder.build()");
+        assert_eq!(encoded, via_rust.as_cdr());
+        assert_eq!(encoded, golden_fixture("ControllerStatus"));
+
+        let mut out_bytes: *mut u8 = std::ptr::null_mut();
+        let mut built_len: usize = 0;
+        assert_eq!(
+            edgefirst_msgs_controller_status_builder_build(b, &mut out_bytes, &mut built_len),
+            0
+        );
+        assert_eq!(
+            std::slice::from_raw_parts(out_bytes, built_len),
+            via_rust.as_cdr()
+        );
+        crate::edgefirst_schemas_bytes_free(out_bytes, built_len);
+
+        let mut short = vec![0u8; encoded.len() - 1];
+        let mut out_len: usize = 0;
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(
+            edgefirst_msgs_controller_status_builder_encode_into(
+                b,
+                short.as_mut_ptr(),
+                short.len(),
+                &mut out_len
+            ),
+            -1
+        );
+        assert_eq!(test_errno(), libc::ENOBUFS);
+
+        edgefirst_msgs_controller_status_builder_free(b);
+    }
+}
+
+#[test]
+fn edgefirst_msgs_controller_status_builder_defaults_match_rust_builder() {
+    unsafe {
+        let b = edgefirst_msgs_controller_status_builder_new();
+        let encoded = controller_status_encode(b);
+        let via_rust = edgefirst_msgs::ControllerStatus::builder().build().unwrap();
+        assert_eq!(encoded, via_rust.as_cdr());
+        assert_eq!(encoded, golden_fixture("ControllerStatus_empty"));
+        edgefirst_msgs_controller_status_builder_free(b);
+    }
+}
+
+#[test]
+fn edgefirst_msgs_controller_status_builder_reason_null_selects_unset_reason() {
+    let reason = golden_controller_reason();
+    let label = CString::new(reason.label).unwrap();
+    unsafe {
+        let elem = reason_elem(&reason, &label);
+        let b = edgefirst_msgs_controller_status_builder_new();
+        assert_eq!(
+            edgefirst_msgs_controller_status_builder_set_reason(b, &elem),
+            0
+        );
+        assert_ne!(
+            controller_status_encode(b),
+            golden_fixture("ControllerStatus_empty")
+        );
+        assert_eq!(
+            edgefirst_msgs_controller_status_builder_set_reason(b, std::ptr::null()),
+            0
+        );
+        assert_eq!(
+            controller_status_encode(b),
+            golden_fixture("ControllerStatus_empty")
+        );
+        edgefirst_msgs_controller_status_builder_free(b);
+    }
+}
+
+#[test]
+fn edgefirst_msgs_controller_status_builder_null_and_error_paths() {
+    unsafe {
+        let null: *mut edgefirst_msgs_controller_status_builder_t = std::ptr::null_mut();
+        let good = reason_elem_init();
+        let mut bad = reason_elem_init();
+        bad.label = std::ptr::null();
+        let frame = CString::new("base").unwrap();
+
+        edgefirst_msgs_controller_status_builder_free(null);
+        edgefirst_msgs_controller_status_builder_set_stamp(null, 1, 2);
+        edgefirst_msgs_controller_status_builder_set_reset_stamp(null, 1, 2);
+        edgefirst_msgs_controller_status_builder_set_stops(null, 1);
+        edgefirst_msgs_controller_status_builder_set_slowdowns(null, 1);
+        edgefirst_msgs_controller_status_builder_set_waits(null, 1);
+        edgefirst_msgs_controller_status_builder_set_blocks(null, 1);
+        edgefirst_msgs_controller_status_builder_set_mode(null, 1);
+        edgefirst_msgs_controller_status_builder_set_state(null, 1);
+        edgefirst_msgs_controller_status_builder_set_owner(null, 1);
+        edgefirst_msgs_controller_status_builder_set_robot_mode(null, 1);
+        edgefirst_msgs_controller_status_builder_set_verdict(null, 1);
+        edgefirst_msgs_controller_status_builder_set_speed_cap_term(null, 1);
+        edgefirst_msgs_controller_status_builder_set_speed_cap(null, 1.0);
+        edgefirst_msgs_controller_status_builder_set_free_distance(null, 1.0);
+        edgefirst_msgs_controller_status_builder_set_cross_track_error(null, 1.0);
+        edgefirst_msgs_controller_status_builder_set_goal_distance(null, 1.0);
+        edgefirst_msgs_controller_status_builder_set_requested(null, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0);
+        edgefirst_msgs_controller_status_builder_set_sent(null, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0);
+        edgefirst_msgs_controller_status_builder_set_measured(null, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0);
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(
+            edgefirst_msgs_controller_status_builder_set_frame_id(null, frame.as_ptr()),
+            -1
+        );
+        assert_eq!(test_errno(), libc::EINVAL);
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(
+            edgefirst_msgs_controller_status_builder_set_reason(null, &good),
+            -1
+        );
+        assert_eq!(test_errno(), libc::EINVAL);
+
+        let mut buf = [0u8; 1024];
+        let mut out_len: usize = 0;
+        let mut out_bytes: *mut u8 = std::ptr::null_mut();
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(
+            edgefirst_msgs_controller_status_builder_build(null, &mut out_bytes, &mut out_len),
+            -1
+        );
+        assert_eq!(test_errno(), libc::EINVAL);
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(
+            edgefirst_msgs_controller_status_builder_encode_into(
+                null,
+                buf.as_mut_ptr(),
+                buf.len(),
+                &mut out_len
+            ),
+            -1
+        );
+        assert_eq!(test_errno(), libc::EINVAL);
+
+        let b = edgefirst_msgs_controller_status_builder_new();
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(
+            edgefirst_msgs_controller_status_builder_set_frame_id(b, std::ptr::null()),
+            -1
+        );
+        assert_eq!(test_errno(), libc::EINVAL);
+        let invalid: [u8; 3] = [0xff, 0xfe, 0x00];
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(
+            edgefirst_msgs_controller_status_builder_set_frame_id(
+                b,
+                invalid.as_ptr() as *const c_char
+            ),
+            -1
+        );
+        assert_eq!(test_errno(), libc::EINVAL);
+
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(
+            edgefirst_msgs_controller_status_builder_encode_into(
+                b,
+                std::ptr::null_mut(),
+                0,
+                &mut out_len
+            ),
+            -1
+        );
+        assert_eq!(test_errno(), libc::EINVAL);
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(
+            edgefirst_msgs_controller_status_builder_encode_into(
                 b,
                 buf.as_mut_ptr(),
                 buf.len(),
-                &mut out_len,
+                std::ptr::null_mut()
             ),
+            -1
+        );
+        assert_eq!(test_errno(), libc::EINVAL);
+
+        assert_eq!(
+            edgefirst_msgs_controller_status_builder_set_reason(b, &bad),
             0
         );
-        let via_rust = edgefirst_msgs::PlannerStatus::builder().build().unwrap();
-        assert_eq!(&buf[..out_len], via_rust.as_cdr());
-        edgefirst_msgs_planner_status_builder_free(b);
+        assert_controller_status_fails(b);
+        assert_eq!(
+            edgefirst_msgs_controller_status_builder_set_reason(b, &good),
+            0
+        );
+        assert_eq!(
+            controller_status_encode(b),
+            golden_fixture("ControllerStatus_empty")
+        );
+        edgefirst_msgs_controller_status_builder_free(b);
+    }
+}
+
+// ── std_msgs::Bool / std_msgs::UInt8 ────────────────────────────────
+
+fn std_msgs_fixture(name: &str) -> Vec<u8> {
+    let path = format!(
+        "{}/../../testdata/cdr/std_msgs/{name}.cdr",
+        env!("CARGO_MANIFEST_DIR")
+    );
+    std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"))
+}
+
+#[test]
+fn std_msgs_bool_decodes_and_reproduces_golden_fixture() {
+    let golden = std_msgs_fixture("Bool");
+    unsafe {
+        let mut value = false;
+        assert_eq!(
+            std_msgs_bool_decode(golden.as_ptr(), golden.len(), &mut value),
+            0
+        );
+        assert!(value);
+        assert_eq!(
+            std_msgs_bool_decode(golden.as_ptr(), golden.len(), std::ptr::null_mut()),
+            0
+        );
+
+        let mut written: usize = 0;
+        assert_eq!(
+            std_msgs_bool_encode(std::ptr::null_mut(), 0, &mut written, true),
+            0
+        );
+        assert_eq!(written, golden.len());
+        let mut buf = [0u8; 8];
+        written = 0;
+        assert_eq!(
+            std_msgs_bool_encode(buf.as_mut_ptr(), buf.len(), &mut written, true),
+            0
+        );
+        assert_eq!(&buf[..written], &golden[..]);
+        assert_eq!(
+            &buf[..written],
+            &edgefirst_schemas::cdr::encode_fixed(&std_msgs::Bool { data: true }).unwrap()[..]
+        );
+
+        assert_eq!(
+            std_msgs_bool_encode(buf.as_mut_ptr(), buf.len(), &mut written, false),
+            0
+        );
+        value = true;
+        assert_eq!(std_msgs_bool_decode(buf.as_ptr(), written, &mut value), 0);
+        assert!(!value);
+    }
+}
+
+#[test]
+fn std_msgs_bool_error_paths() {
+    let golden = std_msgs_fixture("Bool");
+    unsafe {
+        let mut value = false;
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(std_msgs_bool_decode(std::ptr::null(), 0, &mut value), -1);
+        assert_eq!(test_errno(), libc::EINVAL);
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(
+            std_msgs_bool_decode(golden.as_ptr(), golden.len() - 1, &mut value),
+            -1
+        );
+        assert_eq!(test_errno(), libc::EBADMSG);
+
+        for byte in [2u8, 0xff] {
+            let mut invalid = golden.clone();
+            *invalid.last_mut().unwrap() = byte;
+            value = false;
+            errno::set_errno(errno::Errno(0));
+            assert_eq!(
+                std_msgs_bool_decode(invalid.as_ptr(), invalid.len(), &mut value),
+                -1
+            );
+            assert_eq!(test_errno(), libc::EBADMSG);
+            assert!(!value);
+        }
+
+        let mut short = [0u8; 4];
+        let mut written: usize = 0;
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(
+            std_msgs_bool_encode(short.as_mut_ptr(), short.len(), &mut written, true),
+            -1
+        );
+        assert_eq!(test_errno(), libc::ENOBUFS);
+        assert_eq!(written, golden.len());
+    }
+}
+
+#[test]
+fn std_msgs_uint8_decodes_and_reproduces_golden_fixture() {
+    let golden = std_msgs_fixture("UInt8");
+    unsafe {
+        let mut value = 0u8;
+        assert_eq!(
+            std_msgs_uint8_decode(golden.as_ptr(), golden.len(), &mut value),
+            0
+        );
+        assert_eq!(value, 200);
+        assert_eq!(
+            std_msgs_uint8_decode(golden.as_ptr(), golden.len(), std::ptr::null_mut()),
+            0
+        );
+
+        let mut written: usize = 0;
+        assert_eq!(
+            std_msgs_uint8_encode(std::ptr::null_mut(), 0, &mut written, 200),
+            0
+        );
+        assert_eq!(written, golden.len());
+        let mut buf = [0u8; 8];
+        written = 0;
+        assert_eq!(
+            std_msgs_uint8_encode(buf.as_mut_ptr(), buf.len(), &mut written, 200),
+            0
+        );
+        assert_eq!(&buf[..written], &golden[..]);
+        assert_eq!(
+            &buf[..written],
+            &edgefirst_schemas::cdr::encode_fixed(&std_msgs::UInt8 { data: 200 }).unwrap()[..]
+        );
+
+        for v in [0u8, 1, 2, 255] {
+            assert_eq!(
+                std_msgs_uint8_encode(buf.as_mut_ptr(), buf.len(), &mut written, v),
+                0
+            );
+            assert_eq!(std_msgs_uint8_decode(buf.as_ptr(), written, &mut value), 0);
+            assert_eq!(value, v);
+        }
+    }
+}
+
+#[test]
+fn std_msgs_uint8_error_paths() {
+    let golden = std_msgs_fixture("UInt8");
+    unsafe {
+        let mut value = 0u8;
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(std_msgs_uint8_decode(std::ptr::null(), 0, &mut value), -1);
+        assert_eq!(test_errno(), libc::EINVAL);
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(
+            std_msgs_uint8_decode(golden.as_ptr(), golden.len() - 1, &mut value),
+            -1
+        );
+        assert_eq!(test_errno(), libc::EBADMSG);
+
+        let mut short = [0u8; 4];
+        let mut written: usize = 0;
+        errno::set_errno(errno::Errno(0));
+        assert_eq!(
+            std_msgs_uint8_encode(short.as_mut_ptr(), short.len(), &mut written, 200),
+            -1
+        );
+        assert_eq!(test_errno(), libc::ENOBUFS);
+        assert_eq!(written, golden.len());
     }
 }
 

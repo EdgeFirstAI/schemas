@@ -321,7 +321,7 @@ EdgeFirst Perception Schemas combines three sources of message definitions:
 
 Standard [ROS2](https://www.ros.org/) message types for broad interoperability:
 
-- **`std_msgs`** - Basic primitive types (Header, String, etc.)
+- **`std_msgs`** - Basic primitive types (Header, ColorRGBA, Bool, UInt8)
 - **`geometry_msgs`** - Spatial messages (Pose, Transform, Twist, etc.)
 - **`sensor_msgs`** - Sensor data (Image, CameraInfo, Imu, NavSatFix, PointCloud2 with [zero-copy access layer](https://docs.rs/edgefirst-schemas/latest/edgefirst_schemas/sensor_msgs/pointcloud/), RelativeHumidity, TimeReference, etc.)
 - **`nav_msgs`** - Navigation (MapMetaData, GridCells, OccupancyGrid, Odometry, Path)
@@ -354,7 +354,13 @@ Specialized types for edge AI perception workflows:
 - **`Model`** - Neural network model metadata
 - **`ModelInfo`** - Inference performance instrumentation
 - **`CostmapStatus`** *(experimental)* - Counters and state of the navigation costmap service
-- **`PlannerStatus`** *(experimental)* - Counters and state of the navigation planner service
+- **`PlannerStatus`** *(experimental)* - Counters, state and reasons of the navigation planner service
+- **`ControllerStatus`** *(experimental)* - Counters, state and commands of the navigation controller service
+- **`Reason`** *(experimental)* - Why a navigation service is in a state or changed its output
+- **`ObstacleTrack`** *(experimental)* - One object on the floor followed from scan to scan
+- **`ObstacleTrackArray`** *(experimental)* - The obstacle tracks of one scan
+- **`SurfaceGrid`** *(experimental)* - Class of floor surface in each cell of a costmap grid
+- **`LidarInfo`** *(experimental)* - LiDAR identity, configuration and field of view
 
 Types marked *experimental* are draft schemas for testing the navigation prototype. Their fields, constants and CDR layout are likely to change, including breaking changes, until they are finalized.
 

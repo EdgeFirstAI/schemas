@@ -15,6 +15,7 @@
 #   - Counters count from the last reset and are monotonic until the next one.
 #   - A consumer drops accumulated state when reset_stamp changes.
 #   - Unknown scalars: NaN. Unknown enums: the *_UNKNOWN value (0).
+#   - A Reason with code 0 is no reason.
 
 std_msgs/Header header
 
@@ -70,3 +71,20 @@ uint8 HEALTH_MISSING = 3  # No input received since the last reset
 uint8 lidar_health
 uint8 camera_health
 uint8 imu_health
+
+# Time the map the grid is cut from began. A consumer drops what it holds in
+# the map's frame when this changes.
+builtin_interfaces/Time map_stamp
+
+# Why the map last began again.
+Reason last_change
+
+# Stamp of the scan on which the map last began again.
+builtin_interfaces/Time last_change_stamp
+
+# Distance in metres from the base inside which the floor is below the
+# LiDAR's view. NaN = unknown.
+float32 blind_range
+
+# Tracks published for this scan.
+uint32 tracks

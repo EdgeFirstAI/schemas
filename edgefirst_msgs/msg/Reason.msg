@@ -1,0 +1,142 @@
+# SPDX-License-Identifier: Apache-2.0
+# Copyright © 2026 Au-Zone Technologies. All Rights Reserved.
+
+# Reason Message Interface - edgefirst_msgs/msg/Reason
+#
+# EXPERIMENTAL: draft schema for testing the navigation prototype. Fields,
+# constants and the CDR layout are likely to change, including breaking
+# changes, until the schema is finalized.
+#
+# Why a navigation service is in a state or changed its output: a code and
+# the facts a consumer needs to describe it. Carried inside the status
+# messages of the costmap, the planner and the controller.
+#
+# Rules:
+#   - code 0 is no reason; every other field is then unset.
+#   - The number of a code never changes. A consumer that meets a code it
+#     does not know uses the other fields as they are.
+#   - Unset text: "". Unset scalars: NaN. Unset enums: the *_UNKNOWN or
+#     *_NONE value (0). Unset track_id: 0.
+#   - position is in the frame of the header of the message that carries
+#     the reason.
+
+# Code of the reason, as one of the CODE_* values.
+uint16 CODE_NONE = 0
+
+# Planner: why a goal is not planned to.
+uint16 CODE_GOAL_NOT_FINITE    = 1  # The goal is not a position on the floor; refused
+uint16 CODE_GOAL_OUTSIDE_GRID  = 2  # Fixed mount: the goal is outside the grid; refused
+uint16 CODE_GOAL_OUTSIDE_VIEW  = 3  # Fixed mount: the goal is outside the floor the sensors see; refused
+uint16 CODE_GOAL_BLOCKED       = 4  # The footprint does not fit at the goal; value = metres to suggested_goal
+uint16 CODE_GOAL_FRAME_UNKNOWN = 5  # The last goal sent was in a frame the planner cannot place
+uint16 CODE_GOAL_BEYOND_GRID   = 6  # Moving base: the goal is off the grid; value = metres from the path's end to the goal
+
+# Planner: why the state is not a clear path.
+uint16 CODE_PATH_BLOCKED        = 20  # The kept path failed its check; the subject is what blocks it
+uint16 CODE_NO_OPENING          = 21  # No way as wide as the footprint reaches the goal; value = widest gap, limit = width needed, metres
+uint16 CODE_START_BLOCKED       = 22  # The footprint is not clear at the start
+uint16 CODE_VIEW_OBSTRUCTED     = 23  # The costmap reports its view obstructed
+uint16 CODE_UNSEEN_FLOOR        = 24  # The path stops short of the goal at floor not seen; value = metres short
+uint16 CODE_NO_GRID             = 25  # No grid, or the last is past its deadline; value = its age in seconds
+uint16 CODE_GRID_REFUSED        = 26  # The grid cannot be planned on; value = cells, limit = cells allowed
+uint16 CODE_COLLISION_PREDICTED = 27  # A tracked obstacle is predicted in the corridor when the base reaches it; value = overlap, limit = margin, seconds
+
+# Planner: why the published path changed.
+uint16 CODE_NEW_GOAL      = 40  # The goal was set or moved
+uint16 CODE_REROUTED      = 41  # Another way was adopted; the subject is what it goes round; value = extra metres
+uint16 CODE_SHORTER_FOUND = 42  # A cheaper path replaced the kept one; value = cost saved, limit = hold margin, percent
+uint16 CODE_OPENED        = 43  # A path exists where none did
+uint16 CODE_CUT_BACK      = 44  # The path was cut back to the part still clear; value = metres removed
+uint16 CODE_GOAL_CLEARED  = 45  # The goal was cleared
+uint16 CODE_FRAME_CHANGED = 46  # The grid's frame changed or its map began again, and the goal was placed afresh
+uint16 CODE_OFF_PATH      = 47  # The base left the path and a path was planned from where it is; value = distance, limit = hold distance, metres
+uint16 CODE_EXTENDED      = 48  # With no goal, the path was renewed as the base neared its end
+
+# Planner: what may affect the path and has not changed it.
+uint16 CODE_WILL_ENTER   = 60  # A tracked obstacle is predicted to reach the corridor
+uint16 CODE_IN_CORRIDOR  = 61  # A tracked obstacle is in the corridor now
+uint16 CODE_WILL_CLEAR   = 62  # A tracked obstacle will have left before the base arrives; value = time to spare, limit = margin, seconds
+uint16 CODE_HELD         = 63  # A different path was found and not taken; value = cost saved, limit = hold margin, percent
+uint16 CODE_SURFACE_COST = 64  # The path avoids or pays for a class of surface; value = its cost, limit = the cost of free floor
+uint16 CODE_YIELD        = 65  # Arriving later lets a tracked obstacle pass, so the path is kept; value = delay needed, limit = yield limit, seconds
+
+# Controller.
+uint16 CODE_OBSTACLE_AHEAD   = 80  # The swept footprint reaches an obstacle; value = free distance, limit = stopping distance, metres
+uint16 CODE_TURN_BLOCKED     = 81  # A turn on the spot would swing the footprint into an obstacle
+uint16 CODE_DYNAMIC_MARGIN   = 82  # The sweep comes within the margin of a track's predicted position
+uint16 CODE_UNSEEN_DIRECTION = 83  # The command moves into floor the sensors cannot see
+uint16 CODE_DATA_STALE       = 84  # Obstacle data missing or past its deadline; value = its age in seconds
+uint16 CODE_NO_POSE          = 85  # No pose to drive by
+uint16 CODE_BAD_COMMAND      = 86  # A source sent a command that is not finite
+uint16 CODE_OPERATOR_STOP    = 87  # An operator's stop is held
+uint16 CODE_WAITING          = 88  # Stopped short of where a tracked obstacle crosses the path
+uint16 CODE_NO_PROGRESS      = 89  # Too little progress towards the goal in the progress window
+uint16 CODE_ARRIVED          = 90  # At the goal
+uint16 CODE_NOT_IN_AUTO      = 91  # The motion controller is not in its automatic mode
+uint16 CODE_SPEED_CAPPED     = 92  # The follower is below its top speed; value = the cap in m/s
+uint16 CODE_YIELDING         = 93  # Slowing so a tracked obstacle has left the path first; value = delay, limit = yield limit, seconds
+
+# Costmap: why the map began again.
+uint16 CODE_MAP_STARTED     = 100  # The service started or was reset
+uint16 CODE_POSES_STARTED   = 101  # Poses arrived and the map began in their fixed frame
+uint16 CODE_POSES_LOST      = 102  # Scans arrived with no pose; value = time without a pose, limit = the limit, seconds
+uint16 CODE_POSES_RESTARTED = 103  # The source of poses began again with another origin in the same frame
+uint16 code
+
+# What the reason is about.
+uint8 SUBJECT_NONE      = 0
+uint8 SUBJECT_OBSTACLE  = 1  # An object standing on the floor
+uint8 SUBJECT_SURFACE   = 2  # A class of floor surface
+uint8 SUBJECT_VOID      = 3  # Floor missing: a drop or a hole
+uint8 SUBJECT_UNSEEN    = 4  # Floor never observed
+uint8 SUBJECT_HIDDEN    = 5  # Floor hidden behind an obstacle
+uint8 SUBJECT_GRID_EDGE = 6  # The edge of the grid
+uint8 SUBJECT_SENSOR    = 7  # An input: missing, late or obstructed
+uint8 subject
+
+# How the subject moves relative to the path.
+uint8 MOTION_UNKNOWN    = 0
+uint8 MOTION_STATIONARY = 1
+uint8 MOTION_TOWARDS    = 2  # Closing on the path
+uint8 MOTION_AWAY       = 3
+uint8 MOTION_CROSSING   = 4  # Will enter the path and leave it
+uint8 MOTION_ALONG      = 5  # Moving the way the path leads
+uint8 MOTION_AGAINST    = 6  # Moving against the way the path leads
+uint8 motion
+
+# Side of the path the subject is on, facing the way the path leads.
+uint8 SIDE_UNKNOWN = 0
+uint8 SIDE_LEFT    = 1
+uint8 SIDE_RIGHT   = 2
+uint8 SIDE_AHEAD   = 3  # On the path
+uint8 side
+
+# Label of the subject's class.
+string label
+
+# ObstacleTrack.id of the subject.
+uint32 track_id
+
+# Position of the subject.
+geometry_msgs/Point position
+
+# Distance in metres from the base to the subject along the floor.
+float32 distance
+
+# Distance in metres along the published path from its start.
+float32 along
+
+# Seconds until the subject reaches the path's corridor. 0 = in it now.
+float32 time_in
+
+# Seconds until the subject has left the path's corridor.
+float32 time_out
+
+# Seconds until the base reaches the point `along` the path.
+float32 eta
+
+# Magnitude of the code, in the unit the code names.
+float32 value
+
+# Threshold `value` was compared with.
+float32 limit

@@ -10,23 +10,30 @@ from typing import ClassVar, List, Optional, Sequence
 from . import BorrowedBuf, BufferLike
 from .builtin_interfaces import Duration, Time
 from .std_msgs import Header
-from .geometry_msgs import Vector3
+from .geometry_msgs import Point, Twist, Vector3
+from .nav_msgs import MapMetaData
 
 __all__ = [
     "Box",
     "CameraFrame",
+    "ControllerStatus",
     "CostmapStatus",
     "Date",
     "Detect",
     "DetectBox",
+    "LidarInfo",
     "LocalTime",
     "Mask",
     "MaskBox",
     "Model",
     "ModelInfo",
+    "ObstacleTrack",
+    "ObstacleTrackArray",
     "PlannerStatus",
     "RadarCube",
     "RadarInfo",
+    "Reason",
+    "SurfaceGrid",
     "Tensor",
     "TensorPlane",
     "TensorStamped",
@@ -572,6 +579,154 @@ class Vibration:
     def from_cdr(cls, buf: BufferLike) -> Vibration: ...
 
 
+class Reason:
+    """``edgefirst_msgs.Reason`` — why a navigation service is in a state or
+    changed its output: a code and the facts that describe it.
+
+    **Experimental:** draft schema for testing the navigation prototype;
+    fields, constants and the CDR layout are likely to change, including
+    breaking changes, until the schema is finalized.
+
+    Carried inside :class:`CostmapStatus`, :class:`PlannerStatus` and
+    :class:`ControllerStatus`, and encodable on its own. ``code`` takes the
+    ``CODE_*`` class attributes; ``CODE_NONE`` is no reason and every other
+    field is then unset.
+    ``subject``, ``motion`` and ``side`` take the ``SUBJECT_*``, ``MOTION_*``
+    and ``SIDE_*`` class attributes. Unset text is empty, unset scalars and
+    ``position`` are NaN, unset enums and ``track_id`` are 0.
+
+    ``position`` is in the frame of the message that carries the reason.
+    ``distance`` and ``along`` are in metres; ``time_in``, ``time_out`` and
+    ``eta`` are in seconds; ``value`` and ``limit`` are in the unit the code
+    names.
+    """
+
+    CODE_NONE: ClassVar[int]
+    CODE_GOAL_NOT_FINITE: ClassVar[int]
+    CODE_GOAL_OUTSIDE_GRID: ClassVar[int]
+    CODE_GOAL_OUTSIDE_VIEW: ClassVar[int]
+    CODE_GOAL_BLOCKED: ClassVar[int]
+    CODE_GOAL_FRAME_UNKNOWN: ClassVar[int]
+    CODE_GOAL_BEYOND_GRID: ClassVar[int]
+    CODE_PATH_BLOCKED: ClassVar[int]
+    CODE_NO_OPENING: ClassVar[int]
+    CODE_START_BLOCKED: ClassVar[int]
+    CODE_VIEW_OBSTRUCTED: ClassVar[int]
+    CODE_UNSEEN_FLOOR: ClassVar[int]
+    CODE_NO_GRID: ClassVar[int]
+    CODE_GRID_REFUSED: ClassVar[int]
+    CODE_COLLISION_PREDICTED: ClassVar[int]
+    CODE_NEW_GOAL: ClassVar[int]
+    CODE_REROUTED: ClassVar[int]
+    CODE_SHORTER_FOUND: ClassVar[int]
+    CODE_OPENED: ClassVar[int]
+    CODE_CUT_BACK: ClassVar[int]
+    CODE_GOAL_CLEARED: ClassVar[int]
+    CODE_FRAME_CHANGED: ClassVar[int]
+    CODE_OFF_PATH: ClassVar[int]
+    CODE_EXTENDED: ClassVar[int]
+    CODE_WILL_ENTER: ClassVar[int]
+    CODE_IN_CORRIDOR: ClassVar[int]
+    CODE_WILL_CLEAR: ClassVar[int]
+    CODE_HELD: ClassVar[int]
+    CODE_SURFACE_COST: ClassVar[int]
+    CODE_YIELD: ClassVar[int]
+    CODE_OBSTACLE_AHEAD: ClassVar[int]
+    CODE_TURN_BLOCKED: ClassVar[int]
+    CODE_DYNAMIC_MARGIN: ClassVar[int]
+    CODE_UNSEEN_DIRECTION: ClassVar[int]
+    CODE_DATA_STALE: ClassVar[int]
+    CODE_NO_POSE: ClassVar[int]
+    CODE_BAD_COMMAND: ClassVar[int]
+    CODE_OPERATOR_STOP: ClassVar[int]
+    CODE_WAITING: ClassVar[int]
+    CODE_NO_PROGRESS: ClassVar[int]
+    CODE_ARRIVED: ClassVar[int]
+    CODE_NOT_IN_AUTO: ClassVar[int]
+    CODE_SPEED_CAPPED: ClassVar[int]
+    CODE_YIELDING: ClassVar[int]
+    CODE_MAP_STARTED: ClassVar[int]
+    CODE_POSES_STARTED: ClassVar[int]
+    CODE_POSES_LOST: ClassVar[int]
+    CODE_POSES_RESTARTED: ClassVar[int]
+    SUBJECT_NONE: ClassVar[int]
+    SUBJECT_OBSTACLE: ClassVar[int]
+    SUBJECT_SURFACE: ClassVar[int]
+    SUBJECT_VOID: ClassVar[int]
+    SUBJECT_UNSEEN: ClassVar[int]
+    SUBJECT_HIDDEN: ClassVar[int]
+    SUBJECT_GRID_EDGE: ClassVar[int]
+    SUBJECT_SENSOR: ClassVar[int]
+    MOTION_UNKNOWN: ClassVar[int]
+    MOTION_STATIONARY: ClassVar[int]
+    MOTION_TOWARDS: ClassVar[int]
+    MOTION_AWAY: ClassVar[int]
+    MOTION_CROSSING: ClassVar[int]
+    MOTION_ALONG: ClassVar[int]
+    MOTION_AGAINST: ClassVar[int]
+    SIDE_UNKNOWN: ClassVar[int]
+    SIDE_LEFT: ClassVar[int]
+    SIDE_RIGHT: ClassVar[int]
+    SIDE_AHEAD: ClassVar[int]
+
+    def __init__(
+        self,
+        code: int = 0,
+        subject: int = 0,
+        motion: int = 0,
+        side: int = 0,
+        label: str = "",
+        track_id: int = 0,
+        position: Optional[Point] = None,
+        distance: float = ...,
+        along: float = ...,
+        time_in: float = ...,
+        time_out: float = ...,
+        eta: float = ...,
+        value: float = ...,
+        limit: float = ...,
+    ) -> None:
+        """``position`` defaults to a point of NaN; ``distance``, ``along``,
+        ``time_in``, ``time_out``, ``eta``, ``value`` and ``limit`` default
+        to NaN.
+        """
+
+    @property
+    def code(self) -> int: ...
+    @property
+    def subject(self) -> int: ...
+    @property
+    def motion(self) -> int: ...
+    @property
+    def side(self) -> int: ...
+    @property
+    def label(self) -> str: ...
+    @property
+    def track_id(self) -> int: ...
+    @property
+    def position(self) -> Point: ...
+    @property
+    def distance(self) -> float: ...
+    @property
+    def along(self) -> float: ...
+    @property
+    def time_in(self) -> float: ...
+    @property
+    def time_out(self) -> float: ...
+    @property
+    def eta(self) -> float: ...
+    @property
+    def value(self) -> float: ...
+    @property
+    def limit(self) -> float: ...
+    @property
+    def cdr_size(self) -> int: ...
+
+    def to_bytes(self) -> bytes: ...
+    @classmethod
+    def from_cdr(cls, buf: BufferLike) -> Reason: ...
+
+
 class CostmapStatus:
     """``edgefirst_msgs.CostmapStatus`` — counters and state published by the
     costmap service with each grid.
@@ -585,7 +740,8 @@ class CostmapStatus:
     ``flags`` is a bitmask of the ``FLAG_*`` class attributes;
     ``pose_source``, ``source_mode`` and the ``*_health`` fields take the
     ``POSE_SOURCE_*``, ``SOURCE_*`` and ``HEALTH_*`` class attributes.
-    ``trusted_range`` is in metres.
+    ``trusted_range`` and ``blind_range`` are in metres. A ``last_change``
+    with code ``Reason.CODE_NONE`` is no reason.
     """
 
     FLAG_POSE_EXTRAPOLATED: ClassVar[int]
@@ -623,9 +779,15 @@ class CostmapStatus:
         lidar_health: int = 0,
         camera_health: int = 0,
         imu_health: int = 0,
+        map_stamp: Optional[Time] = None,
+        last_change: Optional[Reason] = None,
+        last_change_stamp: Optional[Time] = None,
+        blind_range: float = ...,
+        tracks: int = 0,
     ) -> None:
-        """``reset_stamp`` defaults to ``Time(0, 0)``; ``trusted_range``
-        defaults to NaN.
+        """``reset_stamp``, ``map_stamp`` and ``last_change_stamp`` default
+        to ``Time(0, 0)``; ``trusted_range`` and ``blind_range`` default to
+        NaN; ``last_change`` defaults to ``Reason()``.
         """
 
     @property
@@ -659,6 +821,16 @@ class CostmapStatus:
     @property
     def imu_health(self) -> int: ...
     @property
+    def map_stamp(self) -> Time: ...
+    @property
+    def last_change(self) -> Reason: ...
+    @property
+    def last_change_stamp(self) -> Time: ...
+    @property
+    def blind_range(self) -> float: ...
+    @property
+    def tracks(self) -> int: ...
+    @property
     def cdr_size(self) -> int: ...
 
     def to_bytes(self) -> bytes: ...
@@ -678,8 +850,10 @@ class PlannerStatus:
     checked against. Counters count from ``reset_stamp``. Unknown scalars
     are NaN; unknown enums are 0. ``state`` takes the ``STATE_*`` class
     attributes and ``speed_limit_term`` the ``TERM_*`` class attributes.
-    ``known_free_length`` is in metres, ``speed_limit`` in m/s and
-    ``time_to_collision`` in seconds.
+    ``length`` and ``known_free_length`` are in metres, ``cost`` in metres
+    of free floor, ``speed_limit`` in m/s and ``time_to_collision`` in
+    seconds. A reason with code ``Reason.CODE_NONE`` is no reason.
+    ``suggested_goal`` and the positions of the reasons are in ``frame_id``.
     """
 
     STATE_UNKNOWN: ClassVar[int]
@@ -689,11 +863,13 @@ class PlannerStatus:
     STATE_REPLANNING: ClassVar[int]
     STATE_NO_PATH: ClassVar[int]
     STATE_GOAL_BLOCKED: ClassVar[int]
+    STATE_GOAL_REFUSED: ClassVar[int]
     TERM_NONE: ClassVar[int]
     TERM_STOPPING_DISTANCE: ClassVar[int]
     TERM_TIME_TO_COLLISION: ClassVar[int]
     TERM_CLEARANCE: ClassVar[int]
     TERM_CURVATURE: ClassVar[int]
+    TERM_YIELD: ClassVar[int]
 
     def __init__(
         self,
@@ -707,9 +883,22 @@ class PlannerStatus:
         time_to_collision: float = ...,
         state: int = 0,
         speed_limit_term: int = 0,
+        changes: int = 0,
+        reroutes: int = 0,
+        holds: int = 0,
+        length: float = ...,
+        cost: float = ...,
+        cause: Optional[Reason] = None,
+        last_change: Optional[Reason] = None,
+        last_change_stamp: Optional[Time] = None,
+        advisories: Optional[Sequence[Reason]] = None,
+        suggested_goal: Optional[Point] = None,
     ) -> None:
-        """``reset_stamp`` defaults to ``Time(0, 0)``; ``known_free_length``,
-        ``speed_limit`` and ``time_to_collision`` default to NaN.
+        """``reset_stamp`` and ``last_change_stamp`` default to
+        ``Time(0, 0)``; ``length``, ``cost``, ``known_free_length``,
+        ``speed_limit`` and ``time_to_collision`` default to NaN; ``cause``
+        and ``last_change`` default to ``Reason()``; ``advisories`` defaults
+        to empty; ``suggested_goal`` defaults to a point of NaN.
         """
 
     @property
@@ -735,11 +924,482 @@ class PlannerStatus:
     @property
     def speed_limit_term(self) -> int: ...
     @property
+    def changes(self) -> int: ...
+    @property
+    def reroutes(self) -> int: ...
+    @property
+    def holds(self) -> int: ...
+    @property
+    def length(self) -> float: ...
+    @property
+    def cost(self) -> float: ...
+    @property
+    def cause(self) -> Reason: ...
+    @property
+    def last_change(self) -> Reason: ...
+    @property
+    def last_change_stamp(self) -> Time: ...
+    @property
+    def advisories(self) -> List[Reason]: ...
+    @property
+    def suggested_goal(self) -> Point: ...
+    @property
     def cdr_size(self) -> int: ...
 
     def to_bytes(self) -> bytes: ...
     @classmethod
     def from_cdr(cls, buf: BufferLike) -> PlannerStatus: ...
+
+
+class ControllerStatus:
+    """``edgefirst_msgs.ControllerStatus`` — counters and state published by
+    the controller service each control cycle.
+
+    **Experimental:** draft schema for testing the navigation prototype;
+    fields, constants and the CDR layout are likely to change, including
+    breaking changes, until the schema is finalized.
+
+    ``stamp`` is the time of the control cycle and ``frame_id`` the frame of
+    the robot's base, in which ``requested``, ``sent`` and ``measured`` are
+    expressed. Counters count from ``reset_stamp``. Unknown scalars and
+    twists are NaN; unknown enums are 0. ``mode``, ``state``, ``owner``,
+    ``robot_mode``, ``verdict`` and ``speed_cap_term`` take the ``MODE_*``,
+    ``STATE_*``, ``OWNER_*``, ``ROBOT_MODE_*``, ``VERDICT_*`` and ``TERM_*``
+    class attributes. ``speed_cap`` is in m/s; ``free_distance``,
+    ``cross_track_error`` and ``goal_distance`` are in metres. A ``reason``
+    with code ``Reason.CODE_NONE`` is no reason.
+    """
+
+    MODE_UNKNOWN: ClassVar[int]
+    MODE_WATCH: ClassVar[int]
+    MODE_DRIVE: ClassVar[int]
+    STATE_UNKNOWN: ClassVar[int]
+    STATE_IDLE: ClassVar[int]
+    STATE_FOLLOWING: ClassVar[int]
+    STATE_YIELDING: ClassVar[int]
+    STATE_BLOCKED: ClassVar[int]
+    STATE_ARRIVED: ClassVar[int]
+    STATE_PAUSED: ClassVar[int]
+    OWNER_NONE: ClassVar[int]
+    OWNER_NAVIGATION: ClassVar[int]
+    OWNER_FOLLOW: ClassVar[int]
+    OWNER_TELEOP: ClassVar[int]
+    OWNER_OPERATOR_STOP: ClassVar[int]
+    ROBOT_MODE_UNKNOWN: ClassVar[int]
+    ROBOT_MODE_MANUAL: ClassVar[int]
+    ROBOT_MODE_AUTO: ClassVar[int]
+    ROBOT_MODE_HOLD: ClassVar[int]
+    ROBOT_MODE_ESTOP: ClassVar[int]
+    VERDICT_UNKNOWN: ClassVar[int]
+    VERDICT_ADMIT: ClassVar[int]
+    VERDICT_SLOWED: ClassVar[int]
+    VERDICT_STOPPED: ClassVar[int]
+    TERM_NONE: ClassVar[int]
+    TERM_ROBOT_LIMIT: ClassVar[int]
+    TERM_PLANNER: ClassVar[int]
+    TERM_CURVATURE: ClassVar[int]
+    TERM_CLEARANCE: ClassVar[int]
+    TERM_APPROACH: ClassVar[int]
+    TERM_GUARD: ClassVar[int]
+
+    def __init__(
+        self,
+        header: Header,
+        reset_stamp: Optional[Time] = None,
+        stops: int = 0,
+        slowdowns: int = 0,
+        waits: int = 0,
+        blocks: int = 0,
+        mode: int = 0,
+        state: int = 0,
+        owner: int = 0,
+        robot_mode: int = 0,
+        verdict: int = 0,
+        speed_cap_term: int = 0,
+        speed_cap: float = ...,
+        free_distance: float = ...,
+        cross_track_error: float = ...,
+        goal_distance: float = ...,
+        requested: Optional[Twist] = None,
+        sent: Optional[Twist] = None,
+        measured: Optional[Twist] = None,
+        reason: Optional[Reason] = None,
+    ) -> None:
+        """``reset_stamp`` defaults to ``Time(0, 0)``; ``speed_cap``,
+        ``free_distance``, ``cross_track_error`` and ``goal_distance``
+        default to NaN; ``requested``, ``sent`` and ``measured`` default to
+        NaN in every component; ``reason`` defaults to ``Reason()``.
+        """
+
+    @property
+    def stamp(self) -> Time: ...
+    @property
+    def frame_id(self) -> str: ...
+    @property
+    def reset_stamp(self) -> Time: ...
+    @property
+    def stops(self) -> int: ...
+    @property
+    def slowdowns(self) -> int: ...
+    @property
+    def waits(self) -> int: ...
+    @property
+    def blocks(self) -> int: ...
+    @property
+    def mode(self) -> int: ...
+    @property
+    def state(self) -> int: ...
+    @property
+    def owner(self) -> int: ...
+    @property
+    def robot_mode(self) -> int: ...
+    @property
+    def verdict(self) -> int: ...
+    @property
+    def speed_cap_term(self) -> int: ...
+    @property
+    def speed_cap(self) -> float: ...
+    @property
+    def free_distance(self) -> float: ...
+    @property
+    def cross_track_error(self) -> float: ...
+    @property
+    def goal_distance(self) -> float: ...
+    @property
+    def requested(self) -> Twist: ...
+    @property
+    def sent(self) -> Twist: ...
+    @property
+    def measured(self) -> Twist: ...
+    @property
+    def reason(self) -> Reason: ...
+    @property
+    def cdr_size(self) -> int: ...
+
+    def to_bytes(self) -> bytes: ...
+    @classmethod
+    def from_cdr(cls, buf: BufferLike) -> ControllerStatus: ...
+
+
+class ObstacleTrack:
+    """``edgefirst_msgs.ObstacleTrack`` — one object on the floor followed
+    from scan to scan.
+
+    **Experimental:** draft schema for testing the navigation prototype;
+    fields, constants and the CDR layout are likely to change, including
+    breaking changes, until the schema is finalized.
+
+    Carried inside :class:`ObstacleTrackArray`, and encodable on its own.
+    ``state`` takes the ``STATE_*`` class attributes and ``sources`` is a
+    bitmask of the ``SOURCE_*`` class attributes. Unknown scalars, positions,
+    velocities and covariances are NaN; unknown enums are 0; an unknown
+    label is empty.
+
+    ``position``, ``velocity`` and ``prediction`` are on the floor in the
+    frame of the array that carries the track. ``velocity`` is in m/s.
+    ``position_covariance`` and ``velocity_covariance`` hold the 2 by 2
+    covariance in x and y, row-major, in m² and (m/s)². ``radius``,
+    ``expected_radius`` and ``height`` are in metres; ``age``, ``unseen``
+    and ``prediction_step`` are in seconds. ``prediction`` holds the
+    positions after 1, 2, 3 … steps of ``prediction_step`` and
+    ``prediction_sigma`` the standard deviation in metres of each.
+    """
+
+    STATE_UNKNOWN: ClassVar[int]
+    STATE_TENTATIVE: ClassVar[int]
+    STATE_CONFIRMED: ClassVar[int]
+    STATE_COASTING: ClassVar[int]
+    SOURCE_LIDAR: ClassVar[int]
+    SOURCE_CAMERA: ClassVar[int]
+    SOURCE_RADAR: ClassVar[int]
+
+    def __init__(
+        self,
+        id: int = 0,
+        camera_track_id: int = 0,
+        state: int = 0,
+        sources: int = 0,
+        dynamic: bool = False,
+        label: str = "",
+        confidence: float = ...,
+        position: Optional[Point] = None,
+        velocity: Optional[Vector3] = None,
+        position_covariance: Optional[Sequence[float]] = None,
+        velocity_covariance: Optional[Sequence[float]] = None,
+        radius: float = ...,
+        expected_radius: float = ...,
+        height: float = ...,
+        points: int = 0,
+        age: float = ...,
+        unseen: float = ...,
+        prediction_step: float = 0.0,
+        prediction: Optional[Sequence[Point]] = None,
+        prediction_sigma: Optional[Sequence[float]] = None,
+    ) -> None:
+        """``confidence``, ``radius``, ``expected_radius``, ``height``,
+        ``age`` and ``unseen`` default to NaN; ``position`` and ``velocity``
+        default to NaN in every component; the covariances default to four
+        NaN; ``prediction`` and ``prediction_sigma`` default to empty.
+
+        Raises ``ValueError`` when a covariance does not have 4 elements.
+        """
+
+    @property
+    def id(self) -> int: ...
+    @property
+    def camera_track_id(self) -> int: ...
+    @property
+    def state(self) -> int: ...
+    @property
+    def sources(self) -> int: ...
+    @property
+    def dynamic(self) -> bool: ...
+    @property
+    def label(self) -> str: ...
+    @property
+    def confidence(self) -> float: ...
+    @property
+    def position(self) -> Point: ...
+    @property
+    def velocity(self) -> Vector3: ...
+    @property
+    def position_covariance(self) -> List[float]: ...
+    @property
+    def velocity_covariance(self) -> List[float]: ...
+    @property
+    def radius(self) -> float: ...
+    @property
+    def expected_radius(self) -> float: ...
+    @property
+    def height(self) -> float: ...
+    @property
+    def points(self) -> int: ...
+    @property
+    def age(self) -> float: ...
+    @property
+    def unseen(self) -> float: ...
+    @property
+    def prediction_step(self) -> float: ...
+    @property
+    def prediction(self) -> List[Point]: ...
+    @property
+    def prediction_sigma(self) -> List[float]: ...
+    @property
+    def cdr_size(self) -> int: ...
+
+    def to_bytes(self) -> bytes: ...
+    @classmethod
+    def from_cdr(cls, buf: BufferLike) -> ObstacleTrack: ...
+
+
+class ObstacleTrackArray:
+    """``edgefirst_msgs.ObstacleTrackArray`` — the tracks of one scan,
+    published by the costmap service before the grid of that scan.
+
+    **Experimental:** draft schema for testing the navigation prototype;
+    fields, constants and the CDR layout are likely to change, including
+    breaking changes, until the schema is finalized.
+
+    ``stamp`` is the stamp of the source scan and ``frame_id`` the frame the
+    tracks are expressed in.
+    """
+
+    def __init__(
+        self,
+        header: Header,
+        tracks: Optional[Sequence[ObstacleTrack]] = None,
+    ) -> None: ...
+
+    @property
+    def stamp(self) -> Time: ...
+    @property
+    def frame_id(self) -> str: ...
+    @property
+    def tracks(self) -> List[ObstacleTrack]: ...
+    @property
+    def cdr_size(self) -> int: ...
+
+    def to_bytes(self) -> bytes: ...
+    @classmethod
+    def from_cdr(cls, buf: BufferLike) -> ObstacleTrackArray: ...
+
+
+class SurfaceGrid:
+    """``edgefirst_msgs.SurfaceGrid`` — the class of floor surface in each
+    cell of a costmap grid.
+
+    **Experimental:** draft schema for testing the navigation prototype;
+    fields, constants and the CDR layout are likely to change, including
+    breaking changes, until the schema is finalized.
+
+    ``stamp`` is the stamp of the source scan and ``frame_id`` the frame the
+    grid is expressed in. ``info`` describes the cells. ``labels`` and
+    ``cost`` have the same length: ``cost[i]`` is the cost of crossing the
+    class ``labels[i]``, from ``COST_FREE`` to ``COST_IMPASSABLE``. ``data``
+    holds one index into ``labels`` per cell, row-major from the grid's
+    origin, with ``CLASS_UNKNOWN`` for a cell of no class.
+
+    Example
+    -------
+    ::
+
+        cells = np.frombuffer(grid.data.view(), dtype=np.uint8).reshape(
+            grid.info.height, grid.info.width
+        )
+    """
+
+    COST_FREE: ClassVar[int]
+    COST_IMPASSABLE: ClassVar[int]
+    CLASS_UNKNOWN: ClassVar[int]
+
+    def __init__(
+        self,
+        header: Header,
+        info: Optional[MapMetaData] = None,
+        labels: Optional[Sequence[str]] = None,
+        cost: Optional[Sequence[int]] = None,
+        data: Optional[BufferLike] = None,
+    ) -> None:
+        """``info`` defaults to a ``MapMetaData`` of zeros; ``labels``,
+        ``cost`` and ``data`` default to empty. ``data`` is a buffer of
+        ``uint8``.
+        """
+
+    @property
+    def stamp(self) -> Time: ...
+    @property
+    def frame_id(self) -> str: ...
+    @property
+    def info(self) -> MapMetaData: ...
+    @property
+    def labels(self) -> List[str]: ...
+    @property
+    def cost(self) -> List[int]: ...
+    @property
+    def data(self) -> BorrowedBuf:
+        """Zero-copy view of the cell data (one ``uint8`` per cell)."""
+        ...
+    @property
+    def cdr_size(self) -> int: ...
+
+    def to_bytes(self) -> bytes: ...
+    @classmethod
+    def from_cdr(cls, buf: BufferLike) -> SurfaceGrid: ...
+
+
+class LidarInfo:
+    """``edgefirst_msgs.LidarInfo`` — what a LiDAR is, how it is configured
+    and what it is known to do.
+
+    **Experimental:** draft schema for testing the navigation prototype;
+    fields, constants and the CDR layout are likely to change, including
+    breaking changes, until the schema is finalized.
+
+    ``frame_id`` is the frame of the sensor's points. Angles are in radians
+    in that frame: azimuth about z from x towards y, elevation up from the
+    x-y plane. Unknown text is empty, unknown scalars are NaN, unknown
+    counts and enums are 0.
+
+    ``parameter_names`` and ``parameter_values`` have the same length and
+    order. ``time_sync`` takes the ``TIME_SYNC_*`` class attributes.
+    ``scan_rate`` is in scans per second, ``scan_duration`` in seconds,
+    ``range_min`` and ``range_max`` in metres. ``columns`` and ``rows`` are
+    0 when the scan is not organized. ``elevation_low`` and
+    ``elevation_high`` hold the lowest and highest ray at ``azimuth_min``,
+    ``azimuth_min + azimuth_step`` and so on; both are empty and
+    ``azimuth_step`` is 0 when the field of view is a rectangle.
+    """
+
+    TIME_SYNC_UNKNOWN: ClassVar[int]
+    TIME_SYNC_NONE: ClassVar[int]
+    TIME_SYNC_PTP: ClassVar[int]
+    TIME_SYNC_GPTP: ClassVar[int]
+
+    def __init__(
+        self,
+        header: Header,
+        family: str = "",
+        model: str = "",
+        serial: str = "",
+        firmware: str = "",
+        parameter_names: Optional[Sequence[str]] = None,
+        parameter_values: Optional[Sequence[str]] = None,
+        time_sync: int = 0,
+        scan_rate: float = ...,
+        scan_duration: float = ...,
+        points: int = 0,
+        columns: int = 0,
+        rows: int = 0,
+        returns: int = 0,
+        range_min: float = ...,
+        range_max: float = ...,
+        azimuth_min: float = ...,
+        azimuth_max: float = ...,
+        elevation_min: float = ...,
+        elevation_max: float = ...,
+        azimuth_step: float = ...,
+        elevation_low: Optional[Sequence[float]] = None,
+        elevation_high: Optional[Sequence[float]] = None,
+    ) -> None:
+        """``scan_rate``, ``scan_duration``, the range, azimuth and
+        elevation limits and ``azimuth_step`` default to NaN; the sequences
+        default to empty.
+        """
+
+    @property
+    def stamp(self) -> Time: ...
+    @property
+    def frame_id(self) -> str: ...
+    @property
+    def family(self) -> str: ...
+    @property
+    def model(self) -> str: ...
+    @property
+    def serial(self) -> str: ...
+    @property
+    def firmware(self) -> str: ...
+    @property
+    def parameter_names(self) -> List[str]: ...
+    @property
+    def parameter_values(self) -> List[str]: ...
+    @property
+    def time_sync(self) -> int: ...
+    @property
+    def scan_rate(self) -> float: ...
+    @property
+    def scan_duration(self) -> float: ...
+    @property
+    def points(self) -> int: ...
+    @property
+    def columns(self) -> int: ...
+    @property
+    def rows(self) -> int: ...
+    @property
+    def returns(self) -> int: ...
+    @property
+    def range_min(self) -> float: ...
+    @property
+    def range_max(self) -> float: ...
+    @property
+    def azimuth_min(self) -> float: ...
+    @property
+    def azimuth_max(self) -> float: ...
+    @property
+    def elevation_min(self) -> float: ...
+    @property
+    def elevation_max(self) -> float: ...
+    @property
+    def azimuth_step(self) -> float: ...
+    @property
+    def elevation_low(self) -> List[float]: ...
+    @property
+    def elevation_high(self) -> List[float]: ...
+    @property
+    def cdr_size(self) -> int: ...
+
+    def to_bytes(self) -> bytes: ...
+    @classmethod
+    def from_cdr(cls, buf: BufferLike) -> LidarInfo: ...
 
 
 class TensorPlane:

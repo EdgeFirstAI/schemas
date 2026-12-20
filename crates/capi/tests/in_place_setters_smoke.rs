@@ -17,9 +17,9 @@
 // pull-in is needed — and none is possible, since the capi crate emits no rlib.
 
 use edgefirst_schemas::builtin_interfaces::{Duration, Time};
-use edgefirst_schemas::edgefirst_msgs;
+use edgefirst_schemas::edgefirst_msgs::{self, reason, ReasonView};
 use edgefirst_schemas::foxglove_msgs;
-use edgefirst_schemas::geometry_msgs::Quaternion;
+use edgefirst_schemas::geometry_msgs::{Point, Quaternion, Twist, Vector3};
 use edgefirst_schemas::sensor_msgs::{self, point_field};
 use edgefirst_schemas::std_msgs;
 
@@ -189,6 +189,20 @@ extern "C" {
     fn edgefirst_msgs_costmap_status_set_lidar_health(buf: *mut u8, len: usize, v: u8) -> i32;
     fn edgefirst_msgs_costmap_status_set_camera_health(buf: *mut u8, len: usize, v: u8) -> i32;
     fn edgefirst_msgs_costmap_status_set_imu_health(buf: *mut u8, len: usize, v: u8) -> i32;
+    fn edgefirst_msgs_costmap_status_set_map_stamp(
+        buf: *mut u8,
+        len: usize,
+        sec: i32,
+        nsec: u32,
+    ) -> i32;
+    fn edgefirst_msgs_costmap_status_set_last_change_stamp(
+        buf: *mut u8,
+        len: usize,
+        sec: i32,
+        nsec: u32,
+    ) -> i32;
+    fn edgefirst_msgs_costmap_status_set_blind_range(buf: *mut u8, len: usize, v: f32) -> i32;
+    fn edgefirst_msgs_costmap_status_set_tracks(buf: *mut u8, len: usize, v: u32) -> i32;
 
     // edgefirst_msgs::PlannerStatus
     fn edgefirst_msgs_planner_status_set_stamp(
@@ -213,6 +227,24 @@ extern "C" {
         -> i32;
     fn edgefirst_msgs_planner_status_set_state(buf: *mut u8, len: usize, v: u8) -> i32;
     fn edgefirst_msgs_planner_status_set_speed_limit_term(buf: *mut u8, len: usize, v: u8) -> i32;
+    fn edgefirst_msgs_planner_status_set_changes(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_planner_status_set_reroutes(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_planner_status_set_holds(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_planner_status_set_length(buf: *mut u8, len: usize, v: f32) -> i32;
+    fn edgefirst_msgs_planner_status_set_cost(buf: *mut u8, len: usize, v: f32) -> i32;
+    fn edgefirst_msgs_planner_status_set_last_change_stamp(
+        buf: *mut u8,
+        len: usize,
+        sec: i32,
+        nsec: u32,
+    ) -> i32;
+    fn edgefirst_msgs_planner_status_set_suggested_goal(
+        buf: *mut u8,
+        len: usize,
+        x: f64,
+        y: f64,
+        z: f64,
+    ) -> i32;
 
     // foxglove_msgs::FoxgloveCompressedVideo
     fn foxglove_msgs_compressed_video_set_stamp(
@@ -233,6 +265,68 @@ extern "C" {
     // foxglove_msgs::FoxgloveTextAnnotation
     fn foxglove_msgs_text_annotation_set_position(buf: *mut u8, len: usize, x: f64, y: f64) -> i32;
     fn foxglove_msgs_text_annotation_set_font_size(buf: *mut u8, len: usize, v: f64) -> i32;
+
+    // edgefirst_msgs::ControllerStatus
+    fn edgefirst_msgs_controller_status_set_stamp(
+        buf: *mut u8,
+        len: usize,
+        sec: i32,
+        nsec: u32,
+    ) -> i32;
+    fn edgefirst_msgs_controller_status_set_reset_stamp(
+        buf: *mut u8,
+        len: usize,
+        sec: i32,
+        nsec: u32,
+    ) -> i32;
+    fn edgefirst_msgs_controller_status_set_stops(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_controller_status_set_slowdowns(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_controller_status_set_waits(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_controller_status_set_blocks(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_controller_status_set_mode(buf: *mut u8, len: usize, v: u8) -> i32;
+    fn edgefirst_msgs_controller_status_set_state(buf: *mut u8, len: usize, v: u8) -> i32;
+    fn edgefirst_msgs_controller_status_set_owner(buf: *mut u8, len: usize, v: u8) -> i32;
+    fn edgefirst_msgs_controller_status_set_robot_mode(buf: *mut u8, len: usize, v: u8) -> i32;
+    fn edgefirst_msgs_controller_status_set_verdict(buf: *mut u8, len: usize, v: u8) -> i32;
+    fn edgefirst_msgs_controller_status_set_speed_cap_term(buf: *mut u8, len: usize, v: u8) -> i32;
+    fn edgefirst_msgs_controller_status_set_speed_cap(buf: *mut u8, len: usize, v: f32) -> i32;
+    fn edgefirst_msgs_controller_status_set_free_distance(buf: *mut u8, len: usize, v: f32) -> i32;
+    fn edgefirst_msgs_controller_status_set_cross_track_error(
+        buf: *mut u8,
+        len: usize,
+        v: f32,
+    ) -> i32;
+    fn edgefirst_msgs_controller_status_set_goal_distance(buf: *mut u8, len: usize, v: f32) -> i32;
+    fn edgefirst_msgs_controller_status_set_requested(
+        buf: *mut u8,
+        len: usize,
+        lx: f64,
+        ly: f64,
+        lz: f64,
+        ax: f64,
+        ay: f64,
+        az: f64,
+    ) -> i32;
+    fn edgefirst_msgs_controller_status_set_sent(
+        buf: *mut u8,
+        len: usize,
+        lx: f64,
+        ly: f64,
+        lz: f64,
+        ax: f64,
+        ay: f64,
+        az: f64,
+    ) -> i32;
+    fn edgefirst_msgs_controller_status_set_measured(
+        buf: *mut u8,
+        len: usize,
+        lx: f64,
+        ly: f64,
+        lz: f64,
+        ax: f64,
+        ay: f64,
+        az: f64,
+    ) -> i32;
 
     // foxglove_msgs::FoxglovePointAnnotation
     fn foxglove_msgs_point_annotation_set_type(buf: *mut u8, len: usize, v: u8) -> i32;
@@ -912,6 +1006,11 @@ fn edgefirst_msgs_costmap_status_in_place_setters() {
         .stamp(Time::new(1, 2))
         .frame_id("map")
         .reset_stamp(Time::new(3, 4))
+        .last_change(ReasonView {
+            code: reason::CODE_POSES_LOST,
+            label: "odometry",
+            ..ReasonView::default()
+        })
         .build()
         .unwrap();
     let mut buf = msg.into_cdr();
@@ -968,6 +1067,19 @@ fn edgefirst_msgs_costmap_status_in_place_setters() {
             edgefirst_msgs_costmap_status_set_imu_health(p, len, cs::HEALTH_MISSING),
             0
         );
+        assert_eq!(
+            edgefirst_msgs_costmap_status_set_map_stamp(p, len, 50, 60),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_costmap_status_set_last_change_stamp(p, len, 70, 80),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_costmap_status_set_blind_range(p, len, 0.75),
+            0
+        );
+        assert_eq!(edgefirst_msgs_costmap_status_set_tracks(p, len, 106), 0);
     }
     let decoded = edgefirst_msgs::CostmapStatus::from_cdr(&buf[..]).unwrap();
     assert_eq!(decoded.stamp(), Time::new(10, 20));
@@ -985,6 +1097,12 @@ fn edgefirst_msgs_costmap_status_in_place_setters() {
     assert_eq!(decoded.lidar_health(), cs::HEALTH_OK);
     assert_eq!(decoded.camera_health(), cs::HEALTH_STALE);
     assert_eq!(decoded.imu_health(), cs::HEALTH_MISSING);
+    assert_eq!(decoded.map_stamp(), Time::new(50, 60));
+    assert_eq!(decoded.last_change().code, reason::CODE_POSES_LOST);
+    assert_eq!(decoded.last_change().label, "odometry");
+    assert_eq!(decoded.last_change_stamp(), Time::new(70, 80));
+    assert_eq!(decoded.blind_range(), 0.75);
+    assert_eq!(decoded.tracks(), 106);
 }
 
 #[test]
@@ -1001,6 +1119,13 @@ fn edgefirst_msgs_costmap_status_in_place_errors() {
     let rc = unsafe { edgefirst_msgs_costmap_status_set_imu_health(buf.as_mut_ptr(), short, 1) };
     assert_eq!(rc, -1);
     assert_eq!(errno(), libc::EBADMSG);
+
+    let rc = unsafe { edgefirst_msgs_costmap_status_set_tracks(std::ptr::null_mut(), 0, 1) };
+    assert_eq!(rc, -1);
+    assert_eq!(errno(), libc::EINVAL);
+    let rc = unsafe { edgefirst_msgs_costmap_status_set_tracks(buf.as_mut_ptr(), short, 1) };
+    assert_eq!(rc, -1);
+    assert_eq!(errno(), libc::EBADMSG);
 }
 
 // ----- edgefirst_msgs::PlannerStatus -----
@@ -1008,10 +1133,31 @@ fn edgefirst_msgs_costmap_status_in_place_errors() {
 #[test]
 fn edgefirst_msgs_planner_status_in_place_setters() {
     use edgefirst_msgs::planner_status as ps;
+    let advisories = [
+        ReasonView {
+            code: reason::CODE_HELD,
+            ..ReasonView::default()
+        },
+        ReasonView {
+            code: reason::CODE_SURFACE_COST,
+            label: "grass",
+            ..ReasonView::default()
+        },
+    ];
     let msg = edgefirst_msgs::PlannerStatus::builder()
         .stamp(Time::new(1, 2))
         .frame_id("odom")
         .reset_stamp(Time::new(3, 4))
+        .cause(ReasonView {
+            code: reason::CODE_PATH_BLOCKED,
+            label: "person",
+            ..ReasonView::default()
+        })
+        .last_change(ReasonView {
+            code: reason::CODE_REROUTED,
+            ..ReasonView::default()
+        })
+        .advisories(&advisories)
         .build()
         .unwrap();
     let mut buf = msg.into_cdr();
@@ -1052,6 +1198,19 @@ fn edgefirst_msgs_planner_status_in_place_setters() {
             edgefirst_msgs_planner_status_set_speed_limit_term(p, len, ps::TERM_STOPPING_DISTANCE),
             0
         );
+        assert_eq!(edgefirst_msgs_planner_status_set_changes(p, len, 204), 0);
+        assert_eq!(edgefirst_msgs_planner_status_set_reroutes(p, len, 205), 0);
+        assert_eq!(edgefirst_msgs_planner_status_set_holds(p, len, 206), 0);
+        assert_eq!(edgefirst_msgs_planner_status_set_length(p, len, 12.5), 0);
+        assert_eq!(edgefirst_msgs_planner_status_set_cost(p, len, 14.25), 0);
+        assert_eq!(
+            edgefirst_msgs_planner_status_set_last_change_stamp(p, len, 50, 60),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_planner_status_set_suggested_goal(p, len, 1.5, -2.5, 0.25),
+            0
+        );
     }
     let decoded = edgefirst_msgs::PlannerStatus::from_cdr(&buf[..]).unwrap();
     assert_eq!(decoded.stamp(), Time::new(10, 20));
@@ -1065,6 +1224,25 @@ fn edgefirst_msgs_planner_status_in_place_setters() {
     assert_eq!(decoded.time_to_collision(), 9.0);
     assert_eq!(decoded.state(), ps::STATE_NO_PATH);
     assert_eq!(decoded.speed_limit_term(), ps::TERM_STOPPING_DISTANCE);
+    assert_eq!(decoded.changes(), 204);
+    assert_eq!(decoded.reroutes(), 205);
+    assert_eq!(decoded.holds(), 206);
+    assert_eq!(decoded.length(), 12.5);
+    assert_eq!(decoded.cost(), 14.25);
+    assert_eq!(decoded.cause().code, reason::CODE_PATH_BLOCKED);
+    assert_eq!(decoded.cause().label, "person");
+    assert_eq!(decoded.last_change().code, reason::CODE_REROUTED);
+    assert_eq!(decoded.last_change_stamp(), Time::new(50, 60));
+    assert_eq!(decoded.advisories().len(), 2);
+    assert_eq!(decoded.advisories()[1].label, "grass");
+    assert_eq!(
+        decoded.suggested_goal(),
+        Point {
+            x: 1.5,
+            y: -2.5,
+            z: 0.25
+        }
+    );
 }
 
 #[test]
@@ -1079,6 +1257,194 @@ fn edgefirst_msgs_planner_status_in_place_errors() {
         .into_cdr();
     let short = buf.len() - 1;
     let rc = unsafe { edgefirst_msgs_planner_status_set_plans(buf.as_mut_ptr(), short, 1) };
+    assert_eq!(rc, -1);
+    assert_eq!(errno(), libc::EBADMSG);
+
+    let rc = unsafe {
+        edgefirst_msgs_planner_status_set_suggested_goal(std::ptr::null_mut(), 0, 1.0, 2.0, 3.0)
+    };
+    assert_eq!(rc, -1);
+    assert_eq!(errno(), libc::EINVAL);
+    let rc = unsafe {
+        edgefirst_msgs_planner_status_set_suggested_goal(buf.as_mut_ptr(), short, 1.0, 2.0, 3.0)
+    };
+    assert_eq!(rc, -1);
+    assert_eq!(errno(), libc::EBADMSG);
+}
+
+// ----- edgefirst_msgs::ControllerStatus -----
+
+#[test]
+fn edgefirst_msgs_controller_status_in_place_setters() {
+    use edgefirst_msgs::controller_status as cs;
+    let twist = |lx, ly, lz, ax, ay, az| Twist {
+        linear: Vector3 {
+            x: lx,
+            y: ly,
+            z: lz,
+        },
+        angular: Vector3 {
+            x: ax,
+            y: ay,
+            z: az,
+        },
+    };
+    let msg = edgefirst_msgs::ControllerStatus::builder()
+        .stamp(Time::new(1, 2))
+        .frame_id("base")
+        .reset_stamp(Time::new(3, 4))
+        .reason(ReasonView {
+            code: reason::CODE_OBSTACLE_AHEAD,
+            label: "person",
+            track_id: 17,
+            ..ReasonView::default()
+        })
+        .build()
+        .unwrap();
+    let mut buf = msg.into_cdr();
+    let len = buf.len();
+    let p = buf.as_mut_ptr();
+    unsafe {
+        assert_eq!(
+            edgefirst_msgs_controller_status_set_stamp(p, len, 10, 20),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_controller_status_set_reset_stamp(p, len, 30, 40),
+            0
+        );
+        assert_eq!(edgefirst_msgs_controller_status_set_stops(p, len, 301), 0);
+        assert_eq!(
+            edgefirst_msgs_controller_status_set_slowdowns(p, len, 302),
+            0
+        );
+        assert_eq!(edgefirst_msgs_controller_status_set_waits(p, len, 303), 0);
+        assert_eq!(edgefirst_msgs_controller_status_set_blocks(p, len, 304), 0);
+        assert_eq!(
+            edgefirst_msgs_controller_status_set_mode(p, len, cs::MODE_WATCH),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_controller_status_set_state(p, len, cs::STATE_YIELDING),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_controller_status_set_owner(p, len, cs::OWNER_TELEOP),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_controller_status_set_robot_mode(p, len, cs::ROBOT_MODE_HOLD),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_controller_status_set_verdict(p, len, cs::VERDICT_SLOWED),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_controller_status_set_speed_cap_term(p, len, cs::TERM_APPROACH),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_controller_status_set_speed_cap(p, len, 0.25),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_controller_status_set_free_distance(p, len, 3.5),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_controller_status_set_cross_track_error(p, len, -0.125),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_controller_status_set_goal_distance(p, len, 6.75),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_controller_status_set_requested(p, len, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_controller_status_set_sent(p, len, -1.0, -2.0, -3.0, -4.0, -5.0, -6.0),
+            0
+        );
+        assert_eq!(
+            edgefirst_msgs_controller_status_set_measured(
+                p, len, 0.5, 0.25, 0.125, -0.5, -0.25, -0.125
+            ),
+            0
+        );
+    }
+    let decoded = edgefirst_msgs::ControllerStatus::from_cdr(&buf[..]).unwrap();
+    assert_eq!(decoded.stamp(), Time::new(10, 20));
+    assert_eq!(decoded.frame_id(), "base");
+    assert_eq!(decoded.reset_stamp(), Time::new(30, 40));
+    assert_eq!(decoded.stops(), 301);
+    assert_eq!(decoded.slowdowns(), 302);
+    assert_eq!(decoded.waits(), 303);
+    assert_eq!(decoded.blocks(), 304);
+    assert_eq!(decoded.mode(), cs::MODE_WATCH);
+    assert_eq!(decoded.state(), cs::STATE_YIELDING);
+    assert_eq!(decoded.owner(), cs::OWNER_TELEOP);
+    assert_eq!(decoded.robot_mode(), cs::ROBOT_MODE_HOLD);
+    assert_eq!(decoded.verdict(), cs::VERDICT_SLOWED);
+    assert_eq!(decoded.speed_cap_term(), cs::TERM_APPROACH);
+    assert_eq!(decoded.speed_cap(), 0.25);
+    assert_eq!(decoded.free_distance(), 3.5);
+    assert_eq!(decoded.cross_track_error(), -0.125);
+    assert_eq!(decoded.goal_distance(), 6.75);
+    assert_eq!(decoded.requested(), twist(1.0, 2.0, 3.0, 4.0, 5.0, 6.0));
+    assert_eq!(decoded.sent(), twist(-1.0, -2.0, -3.0, -4.0, -5.0, -6.0));
+    assert_eq!(
+        decoded.measured(),
+        twist(0.5, 0.25, 0.125, -0.5, -0.25, -0.125)
+    );
+    assert_eq!(decoded.reason().code, reason::CODE_OBSTACLE_AHEAD);
+    assert_eq!(decoded.reason().label, "person");
+    assert_eq!(decoded.reason().track_id, 17);
+}
+
+#[test]
+fn edgefirst_msgs_controller_status_in_place_errors() {
+    let rc = unsafe { edgefirst_msgs_controller_status_set_state(std::ptr::null_mut(), 0, 1) };
+    assert_eq!(rc, -1);
+    assert_eq!(errno(), libc::EINVAL);
+
+    let mut buf = edgefirst_msgs::ControllerStatus::builder()
+        .build()
+        .unwrap()
+        .into_cdr();
+    let short = buf.len() - 1;
+    let rc = unsafe { edgefirst_msgs_controller_status_set_stops(buf.as_mut_ptr(), short, 1) };
+    assert_eq!(rc, -1);
+    assert_eq!(errno(), libc::EBADMSG);
+
+    let rc = unsafe {
+        edgefirst_msgs_controller_status_set_measured(
+            std::ptr::null_mut(),
+            0,
+            1.0,
+            2.0,
+            3.0,
+            4.0,
+            5.0,
+            6.0,
+        )
+    };
+    assert_eq!(rc, -1);
+    assert_eq!(errno(), libc::EINVAL);
+    let rc = unsafe {
+        edgefirst_msgs_controller_status_set_measured(
+            buf.as_mut_ptr(),
+            short,
+            1.0,
+            2.0,
+            3.0,
+            4.0,
+            5.0,
+            6.0,
+        )
+    };
     assert_eq!(rc, -1);
     assert_eq!(errno(), libc::EBADMSG);
 }

@@ -46,7 +46,8 @@ from legacy import edgefirst_msgs as _legacy_edgefirst_msgs  # noqa: E402
 from legacy import default_field  # noqa: E402  (removed from edgefirst.schemas in 3.2.0)
 
 from pycdr2 import IdlStruct
-from pycdr2.types import float32, float64, int16, int32, sequence, uint8, uint32
+from pycdr2.types import (array, float32, float64, int16, int32, sequence,
+                          uint8, uint16, uint32)
 
 from edgefirst.schemas import (
     builtin_interfaces,
@@ -135,39 +136,190 @@ class _ModelInfo(IdlStruct, typename="edgefirst_msgs/ModelInfo"):
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# edgefirst_msgs/CostmapStatus and PlannerStatus — not in the legacy module
+# edgefirst_msgs navigation types — not in the legacy module
 # ═══════════════════════════════════════════════════════════════════════════
+
+_NAN = float("nan")
+_NAN_POINT = _legacy_geometry_msgs.Point(x=_NAN, y=_NAN, z=_NAN)
+_NAN_VECTOR3 = _legacy_geometry_msgs.Vector3(x=_NAN, y=_NAN, z=_NAN)
+_NAN_TWIST = _legacy_geometry_msgs.Twist(
+    linear=_NAN_VECTOR3, angular=_NAN_VECTOR3)
+_ZERO_TIME = _legacy_builtin_interfaces.Time(sec=0, nanosec=0)
+_ZERO_MAP_META_DATA = _legacy_nav_msgs.MapMetaData(
+    map_load_time=_ZERO_TIME,
+    resolution=0.0, width=0, height=0,
+    origin=_legacy_geometry_msgs.Pose(
+        position=_legacy_geometry_msgs.Point(x=0.0, y=0.0, z=0.0),
+        orientation=_legacy_geometry_msgs.Quaternion(x=0.0, y=0.0, z=0.0, w=0.0)))
+
+
+@dataclass
+class _Reason(IdlStruct, typename="edgefirst_msgs/Reason"):
+    code: uint16 = 0
+    subject: uint8 = 0
+    motion: uint8 = 0
+    side: uint8 = 0
+    label: str = ""
+    track_id: uint32 = 0
+    position: _legacy_geometry_msgs.Point = default_field(_NAN_POINT)
+    distance: float32 = _NAN
+    along: float32 = _NAN
+    time_in: float32 = _NAN
+    time_out: float32 = _NAN
+    eta: float32 = _NAN
+    value: float32 = _NAN
+    limit: float32 = _NAN
+
 
 @dataclass
 class _CostmapStatus(IdlStruct, typename="edgefirst_msgs/CostmapStatus"):
     header: _legacy_edgefirst_msgs.Header
-    reset_stamp: _legacy_builtin_interfaces.Time
-    scans_processed: uint32
-    scans_skipped: uint32
-    scans_dropped: uint32
-    class_misses: uint32
-    conflicts: uint32
-    flags: uint32
-    trusted_range: float32
-    pose_source: uint8
-    source_mode: uint8
-    lidar_health: uint8
-    camera_health: uint8
-    imu_health: uint8
+    reset_stamp: _legacy_builtin_interfaces.Time = default_field(_ZERO_TIME)
+    scans_processed: uint32 = 0
+    scans_skipped: uint32 = 0
+    scans_dropped: uint32 = 0
+    class_misses: uint32 = 0
+    conflicts: uint32 = 0
+    flags: uint32 = 0
+    trusted_range: float32 = _NAN
+    pose_source: uint8 = 0
+    source_mode: uint8 = 0
+    lidar_health: uint8 = 0
+    camera_health: uint8 = 0
+    imu_health: uint8 = 0
+    map_stamp: _legacy_builtin_interfaces.Time = default_field(_ZERO_TIME)
+    last_change: _Reason = default_field(_Reason())
+    last_change_stamp: _legacy_builtin_interfaces.Time = default_field(_ZERO_TIME)
+    blind_range: float32 = _NAN
+    tracks: uint32 = 0
 
 
 @dataclass
 class _PlannerStatus(IdlStruct, typename="edgefirst_msgs/PlannerStatus"):
     header: _legacy_edgefirst_msgs.Header
-    reset_stamp: _legacy_builtin_interfaces.Time
-    plans: uint32
-    failed_checks: uint32
-    inputs_skipped: uint32
-    known_free_length: float32
-    speed_limit: float32
-    time_to_collision: float32
-    state: uint8
-    speed_limit_term: uint8
+    reset_stamp: _legacy_builtin_interfaces.Time = default_field(_ZERO_TIME)
+    plans: uint32 = 0
+    failed_checks: uint32 = 0
+    inputs_skipped: uint32 = 0
+    changes: uint32 = 0
+    reroutes: uint32 = 0
+    holds: uint32 = 0
+    state: uint8 = 0
+    length: float32 = _NAN
+    cost: float32 = _NAN
+    known_free_length: float32 = _NAN
+    speed_limit: float32 = _NAN
+    speed_limit_term: uint8 = 0
+    time_to_collision: float32 = _NAN
+    cause: _Reason = default_field(_Reason())
+    last_change: _Reason = default_field(_Reason())
+    last_change_stamp: _legacy_builtin_interfaces.Time = default_field(_ZERO_TIME)
+    advisories: sequence[_Reason] = default_field([])
+    suggested_goal: _legacy_geometry_msgs.Point = default_field(_NAN_POINT)
+
+
+@dataclass
+class _ObstacleTrack(IdlStruct, typename="edgefirst_msgs/ObstacleTrack"):
+    id: uint32 = 0
+    camera_track_id: uint32 = 0
+    state: uint8 = 0
+    sources: uint8 = 0
+    dynamic: bool = False
+    label: str = ""
+    confidence: float32 = _NAN
+    position: _legacy_geometry_msgs.Point = default_field(_NAN_POINT)
+    velocity: _legacy_geometry_msgs.Vector3 = default_field(_NAN_VECTOR3)
+    position_covariance: array[float32, 4] = default_field([_NAN] * 4)
+    velocity_covariance: array[float32, 4] = default_field([_NAN] * 4)
+    radius: float32 = _NAN
+    expected_radius: float32 = _NAN
+    height: float32 = _NAN
+    points: uint32 = 0
+    age: float32 = _NAN
+    unseen: float32 = _NAN
+    prediction_step: float32 = 0.0
+    prediction: sequence[_legacy_geometry_msgs.Point] = default_field([])
+    prediction_sigma: sequence[float32] = default_field([])
+
+
+@dataclass
+class _ObstacleTrackArray(IdlStruct, typename="edgefirst_msgs/ObstacleTrackArray"):
+    header: _legacy_edgefirst_msgs.Header
+    tracks: sequence[_ObstacleTrack] = default_field([])
+
+
+@dataclass
+class _SurfaceGrid(IdlStruct, typename="edgefirst_msgs/SurfaceGrid"):
+    header: _legacy_edgefirst_msgs.Header
+    info: _legacy_nav_msgs.MapMetaData = default_field(_ZERO_MAP_META_DATA)
+    labels: sequence[str] = default_field([])
+    cost: sequence[uint8] = default_field([])
+    data: sequence[uint8] = default_field([])
+
+
+@dataclass
+class _LidarInfo(IdlStruct, typename="edgefirst_msgs/LidarInfo"):
+    header: _legacy_edgefirst_msgs.Header
+    family: str = ""
+    model: str = ""
+    serial: str = ""
+    firmware: str = ""
+    parameter_names: sequence[str] = default_field([])
+    parameter_values: sequence[str] = default_field([])
+    time_sync: uint8 = 0
+    scan_rate: float32 = _NAN
+    scan_duration: float32 = _NAN
+    points: uint32 = 0
+    columns: uint32 = 0
+    rows: uint32 = 0
+    returns: uint8 = 0
+    range_min: float32 = _NAN
+    range_max: float32 = _NAN
+    azimuth_min: float32 = _NAN
+    azimuth_max: float32 = _NAN
+    elevation_min: float32 = _NAN
+    elevation_max: float32 = _NAN
+    azimuth_step: float32 = _NAN
+    elevation_low: sequence[float32] = default_field([])
+    elevation_high: sequence[float32] = default_field([])
+
+
+@dataclass
+class _ControllerStatus(IdlStruct, typename="edgefirst_msgs/ControllerStatus"):
+    header: _legacy_edgefirst_msgs.Header
+    reset_stamp: _legacy_builtin_interfaces.Time = default_field(_ZERO_TIME)
+    stops: uint32 = 0
+    slowdowns: uint32 = 0
+    waits: uint32 = 0
+    blocks: uint32 = 0
+    mode: uint8 = 0
+    state: uint8 = 0
+    owner: uint8 = 0
+    robot_mode: uint8 = 0
+    verdict: uint8 = 0
+    speed_cap_term: uint8 = 0
+    speed_cap: float32 = _NAN
+    free_distance: float32 = _NAN
+    cross_track_error: float32 = _NAN
+    goal_distance: float32 = _NAN
+    requested: _legacy_geometry_msgs.Twist = default_field(_NAN_TWIST)
+    sent: _legacy_geometry_msgs.Twist = default_field(_NAN_TWIST)
+    measured: _legacy_geometry_msgs.Twist = default_field(_NAN_TWIST)
+    reason: _Reason = default_field(_Reason())
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# std_msgs/Bool and UInt8 — not in the legacy module
+# ═══════════════════════════════════════════════════════════════════════════
+
+@dataclass
+class _Bool(IdlStruct, typename="std_msgs/Bool"):
+    data: bool = False
+
+
+@dataclass
+class _UInt8(IdlStruct, typename="std_msgs/UInt8"):
+    data: uint8 = 0
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -483,6 +635,9 @@ def gen_std_msgs():
 
     write_cdr("std_msgs", "Header",
               std_msgs.Header(stamp=STAMP, frame_id=FRAME_ID))
+
+    write_cdr("std_msgs", "Bool", _Bool(data=True))
+    write_cdr("std_msgs", "UInt8", _UInt8(data=200))
 
 
 def gen_sensor_msgs():
@@ -827,7 +982,24 @@ def gen_edgefirst_msgs():
 
     _ns_header = _le.Header(
         stamp=_le.Time(sec=STAMP.sec, nanosec=STAMP.nanosec), frame_id=FRAME_ID)
+    _ns_empty_header = _le.Header(stamp=_le.Time(sec=0, nanosec=0), frame_id="")
     _ns_reset = _legacy_builtin_interfaces.Time(sec=1234567000, nanosec=500)
+    _ns_change = _legacy_builtin_interfaces.Time(sec=1234567800, nanosec=250)
+    _lg_geo = _legacy_geometry_msgs
+
+    # Reason — every field set; the label leaves one byte of padding.
+    _blocked = _Reason(
+        code=20,     # CODE_PATH_BLOCKED
+        subject=1,   # SUBJECT_OBSTACLE
+        motion=4,    # MOTION_CROSSING
+        side=1,      # SIDE_LEFT
+        label="person",
+        track_id=17,
+        position=_lg_geo.Point(x=1.25, y=-0.5, z=0.0),
+        distance=2.5, along=1.75, time_in=0.5, time_out=3.25, eta=2.0,
+        value=0.125, limit=0.375)
+    write_cdr("edgefirst_msgs", "Reason", _blocked)
+    write_cdr("edgefirst_msgs", "Reason_empty", _Reason())
 
     write_cdr("edgefirst_msgs", "CostmapStatus",
               _CostmapStatus(
@@ -844,7 +1016,19 @@ def gen_edgefirst_msgs():
                   source_mode=1,    # SOURCE_LIDAR_CAMERA
                   lidar_health=1,   # HEALTH_OK
                   camera_health=2,  # HEALTH_STALE
-                  imu_health=3))    # HEALTH_MISSING
+                  imu_health=3,     # HEALTH_MISSING
+                  map_stamp=_legacy_builtin_interfaces.Time(
+                      sec=1234567100, nanosec=750),
+                  last_change=_Reason(
+                      code=102,   # CODE_POSES_LOST
+                      subject=7,  # SUBJECT_SENSOR
+                      label="odometry",
+                      value=1.5, limit=1.0),
+                  last_change_stamp=_ns_change,
+                  blind_range=0.875,
+                  tracks=5))
+    write_cdr("edgefirst_msgs", "CostmapStatus_empty",
+              _CostmapStatus(header=_ns_empty_header))
 
     write_cdr("edgefirst_msgs", "PlannerStatus",
               _PlannerStatus(
@@ -853,11 +1037,179 @@ def gen_edgefirst_msgs():
                   plans=345,
                   failed_checks=12,
                   inputs_skipped=4,
+                  changes=9,
+                  reroutes=3,
+                  holds=6,
+                  state=4,             # STATE_REPLANNING
+                  length=7.5,
+                  cost=9.25,
                   known_free_length=3.25,
                   speed_limit=0.75,
+                  speed_limit_term=2,  # TERM_TIME_TO_COLLISION
                   time_to_collision=2.5,
-                  state=4,             # STATE_REPLANNING
-                  speed_limit_term=2))  # TERM_TIME_TO_COLLISION
+                  cause=_blocked,
+                  last_change=_Reason(
+                      code=41,     # CODE_REROUTED
+                      subject=1,   # SUBJECT_OBSTACLE
+                      motion=1,    # MOTION_STATIONARY
+                      side=2,      # SIDE_RIGHT
+                      label="car",
+                      position=_lg_geo.Point(x=3.0, y=1.5, z=0.0),
+                      distance=3.5, along=3.0, value=0.625),
+                  last_change_stamp=_ns_change,
+                  advisories=[
+                      _Reason(
+                          code=60,     # CODE_WILL_ENTER
+                          subject=1,   # SUBJECT_OBSTACLE
+                          motion=2,    # MOTION_TOWARDS
+                          side=2,      # SIDE_RIGHT
+                          label="forklift",
+                          track_id=23,
+                          position=_lg_geo.Point(x=5.5, y=-2.0, z=0.0),
+                          distance=5.75, along=5.0, time_in=4.5, time_out=7.0,
+                          eta=6.25),
+                      _Reason(
+                          code=63,     # CODE_HELD
+                          value=2.5, limit=10.0),
+                      _Reason(
+                          code=64,     # CODE_SURFACE_COST
+                          subject=2,   # SUBJECT_SURFACE
+                          side=3,      # SIDE_AHEAD
+                          label="grass",
+                          along=6.5, value=40.0, limit=1.0),
+                  ],
+                  suggested_goal=_lg_geo.Point(x=4.5, y=-2.25, z=0.0)))
+    write_cdr("edgefirst_msgs", "PlannerStatus_empty",
+              _PlannerStatus(header=_ns_empty_header))
+
+    # ObstacleTrack — three tracks whose labels and predictions differ in
+    # length; the last has no label and no prediction.
+    _person = _ObstacleTrack(
+        id=17, camera_track_id=42,
+        state=2,       # STATE_CONFIRMED
+        sources=3,     # SOURCE_LIDAR | SOURCE_CAMERA
+        dynamic=True,
+        label="person",
+        confidence=0.875,
+        position=_lg_geo.Point(x=2.5, y=-1.25, z=0.0),
+        velocity=_lg_geo.Vector3(x=0.5, y=0.25, z=0.0),
+        position_covariance=[0.5, 0.125, 0.125, 0.25],
+        velocity_covariance=[1.0, -0.0625, -0.0625, 2.0],
+        radius=0.375, expected_radius=0.25, height=1.75,
+        points=57, age=12.5, unseen=0.0, prediction_step=0.5,
+        prediction=[
+            _lg_geo.Point(x=2.75, y=-1.125, z=0.0),
+            _lg_geo.Point(x=3.0, y=-1.0, z=0.0),
+            _lg_geo.Point(x=3.25, y=-0.875, z=0.0),
+        ],
+        prediction_sigma=[0.125, 0.25, 0.5])
+    _forklift = _ObstacleTrack(
+        id=23, camera_track_id=0,
+        state=3,       # STATE_COASTING
+        sources=1,     # SOURCE_LIDAR
+        dynamic=True,
+        label="forklift",
+        confidence=0.5,
+        position=_lg_geo.Point(x=5.5, y=-2.0, z=0.0),
+        velocity=_lg_geo.Vector3(x=-1.5, y=0.0, z=0.0),
+        position_covariance=[0.25, 0.0, 0.0, 0.25],
+        velocity_covariance=[0.5, 0.0, 0.0, 0.5],
+        radius=1.25, expected_radius=1.5, height=2.25,
+        points=0, age=3.5, unseen=0.75, prediction_step=1.0,
+        prediction=[_lg_geo.Point(x=4.0, y=-2.0, z=0.0)],
+        prediction_sigma=[0.75])
+    _unlabelled = _ObstacleTrack(
+        id=24,
+        state=1,       # STATE_TENTATIVE
+        sources=4,     # SOURCE_RADAR
+        position=_lg_geo.Point(x=-1.0, y=0.5, z=0.0),
+        radius=0.125, points=3, age=0.25, unseen=0.0)
+    write_cdr("edgefirst_msgs", "ObstacleTrack", _person)
+    write_cdr("edgefirst_msgs", "ObstacleTrack_empty", _ObstacleTrack())
+    write_cdr("edgefirst_msgs", "ObstacleTrackArray",
+              _ObstacleTrackArray(
+                  header=_ns_header,
+                  tracks=[_person, _forklift, _unlabelled]))
+    write_cdr("edgefirst_msgs", "ObstacleTrackArray_empty",
+              _ObstacleTrackArray(header=_ns_empty_header))
+
+    # SurfaceGrid — 4 x 3 cells over four classes.
+    _sg_info = _legacy_nav_msgs.MapMetaData(
+        map_load_time=_ns_reset,
+        resolution=0.25, width=4, height=3,
+        origin=_lg_geo.Pose(
+            position=_lg_geo.Point(x=-0.5, y=-0.375, z=0.0),
+            orientation=_lg_geo.Quaternion(x=0.0, y=0.0, z=0.0, w=1.0)))
+    _sg_labels = ["floor", "carpet", "grass", "a"]
+    _sg_cost = [0, 10, 100, 55]
+    _sg_data = [0, 0, 1, 1, 0, 2, 2, 255, 3, 0, 255, 255]
+    write_cdr("edgefirst_msgs", "SurfaceGrid",
+              _SurfaceGrid(
+                  header=_ns_header, info=_sg_info,
+                  labels=_sg_labels, cost=_sg_cost, data=_sg_data))
+    # A five-byte frame_id string leaves info at an offset where its origin
+    # needs no padding, so info takes 76 bytes instead of 80.
+    write_cdr("edgefirst_msgs", "SurfaceGrid_short_frame_id",
+              _SurfaceGrid(
+                  header=_le.Header(
+                      stamp=_le.Time(sec=STAMP.sec, nanosec=STAMP.nanosec),
+                      frame_id="odom"),
+                  info=_sg_info,
+                  labels=_sg_labels, cost=_sg_cost, data=_sg_data))
+    write_cdr("edgefirst_msgs", "SurfaceGrid_empty",
+              _SurfaceGrid(header=_ns_empty_header))
+
+    # LidarInfo — a device with an elevation profile over five azimuths.
+    write_cdr("edgefirst_msgs", "LidarInfo",
+              _LidarInfo(
+                  header=_ns_header,
+                  family="robosense", model="E1R",
+                  serial="1A2B3C4D5E", firmware="1.2.3",
+                  parameter_names=["return_mode", "fps", "sync"],
+                  parameter_values=["dual", "10", "gptp"],
+                  time_sync=3,  # TIME_SYNC_GPTP
+                  scan_rate=10.0, scan_duration=0.09375,
+                  points=26000, columns=0, rows=0, returns=2,
+                  range_min=0.25, range_max=30.0,
+                  azimuth_min=-1.0, azimuth_max=1.0,
+                  elevation_min=-0.75, elevation_max=0.75,
+                  azimuth_step=0.5,
+                  elevation_low=[-0.5, -0.625, -0.75, -0.625, -0.5],
+                  elevation_high=[0.5, 0.625, 0.75, 0.625, 0.5]))
+    write_cdr("edgefirst_msgs", "LidarInfo_empty",
+              _LidarInfo(header=_ns_empty_header))
+
+    # ControllerStatus — the four-byte frame_id leaves three bytes of
+    # padding after it and four before the twists.
+    write_cdr("edgefirst_msgs", "ControllerStatus",
+              _ControllerStatus(
+                  header=_le.Header(stamp=_le.Time(sec=STAMP.sec,
+                                                   nanosec=STAMP.nanosec),
+                                    frame_id="base"),
+                  reset_stamp=_ns_reset,
+                  stops=14, slowdowns=27, waits=5, blocks=2,
+                  mode=2, state=5, owner=1, robot_mode=4,
+                  verdict=3, speed_cap_term=6,
+                  speed_cap=0.375, free_distance=1.25,
+                  cross_track_error=-0.0625, goal_distance=8.5,
+                  requested=_lg_geo.Twist(
+                      linear=_lg_geo.Vector3(x=0.75, y=0.125, z=0.0),
+                      angular=_lg_geo.Vector3(x=0.0, y=0.0, z=0.25)),
+                  sent=_lg_geo.Twist(
+                      linear=_lg_geo.Vector3(x=0.375, y=0.0625, z=0.0),
+                      angular=_lg_geo.Vector3(x=0.0, y=0.0, z=0.125)),
+                  measured=_lg_geo.Twist(
+                      linear=_lg_geo.Vector3(x=0.5, y=-0.03125, z=0.015625),
+                      angular=_lg_geo.Vector3(x=-0.25, y=0.5, z=0.1875)),
+                  reason=_Reason(
+                      code=80, subject=1, motion=2, side=3,
+                      label="person", track_id=17,
+                      position=_lg_geo.Point(x=1.5, y=0.25, z=0.0),
+                      distance=1.75, along=1.5,
+                      time_in=1.25, time_out=3.5, eta=2.25,
+                      value=0.875, limit=0.625)))
+    write_cdr("edgefirst_msgs", "ControllerStatus_empty",
+              _ControllerStatus(header=_ns_empty_header))
 
     # ── Tensor family ────────────────────────────────────────────────────
     #

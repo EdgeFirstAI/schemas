@@ -8,27 +8,34 @@ endif()
 find_package(ament_cmake REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
+find_package(nav_msgs REQUIRED)
 find_package(rosidl_default_generators REQUIRED)
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   msg/Box.msg
   msg/CameraFrame.msg
+  msg/ControllerStatus.msg
   msg/CostmapStatus.msg
   msg/Date.msg
   msg/Detect.msg
+  msg/LidarInfo.msg
   msg/LocalTime.msg
   msg/Mask.msg
   msg/Model.msg
   msg/ModelInfo.msg
+  msg/ObstacleTrack.msg
+  msg/ObstacleTrackArray.msg
   msg/PlannerStatus.msg
   msg/RadarCube.msg
   msg/RadarInfo.msg
+  msg/Reason.msg
+  msg/SurfaceGrid.msg
   msg/Tensor.msg
   msg/TensorPlane.msg
   msg/TensorStamped.msg
   msg/Track.msg
   msg/Vibration.msg
-  DEPENDENCIES std_msgs geometry_msgs)
+  DEPENDENCIES std_msgs geometry_msgs nav_msgs)
 
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
