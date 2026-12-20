@@ -29,6 +29,8 @@ __all__ = [
     "ModelInfo",
     "ObstacleTrack",
     "ObstacleTrackArray",
+    "Passage",
+    "PassageArray",
     "PlannerStatus",
     "RadarCube",
     "RadarInfo",
@@ -594,9 +596,13 @@ class Reason:
     field is then unset.
     ``subject``, ``motion`` and ``side`` take the ``SUBJECT_*``, ``MOTION_*``
     and ``SIDE_*`` class attributes. Unset text is empty, unset scalars and
-    ``position`` are NaN, unset enums and ``track_id`` are 0.
+    ``position`` are NaN, unset enums and ``subject_id`` are 0.
 
-    ``position`` is in the frame of the message that carries the reason.
+    ``subject_id`` is the ``id`` of the subject: of an
+    :class:`ObstacleTrack` for ``SUBJECT_OBSTACLE``, of a :class:`Target`
+    for ``SUBJECT_TARGET`` and of a :class:`Passage` among the costmap's
+    passages for ``SUBJECT_PASSAGE``. ``position`` is in the frame of the
+    message that carries the reason.
     ``distance`` and ``along`` are in metres; ``time_in``, ``time_out`` and
     ``eta`` are in seconds; ``value`` and ``limit`` are in the unit the code
     names.
@@ -618,6 +624,7 @@ class Reason:
     CODE_NO_GRID: ClassVar[int]
     CODE_GRID_REFUSED: ClassVar[int]
     CODE_COLLISION_PREDICTED: ClassVar[int]
+    CODE_PASSAGE_CLOSED: ClassVar[int]
     CODE_NEW_GOAL: ClassVar[int]
     CODE_REROUTED: ClassVar[int]
     CODE_SHORTER_FOUND: ClassVar[int]
@@ -629,6 +636,7 @@ class Reason:
     CODE_EXTENDED: ClassVar[int]
     CODE_TARGET_SET: ClassVar[int]
     CODE_TARGET_MOVED: ClassVar[int]
+    CODE_PASSAGE_OPENED: ClassVar[int]
     CODE_WILL_ENTER: ClassVar[int]
     CODE_IN_CORRIDOR: ClassVar[int]
     CODE_WILL_CLEAR: ClassVar[int]
@@ -640,6 +648,7 @@ class Reason:
     CODE_TARGET_SILENT: ClassVar[int]
     CODE_UNSEEN_AHEAD: ClassVar[int]
     CODE_KEEPING_VIEW: ClassVar[int]
+    CODE_PASSAGE_AHEAD: ClassVar[int]
     CODE_OBSTACLE_AHEAD: ClassVar[int]
     CODE_TURN_BLOCKED: ClassVar[int]
     CODE_DYNAMIC_MARGIN: ClassVar[int]
@@ -656,6 +665,7 @@ class Reason:
     CODE_YIELDING: ClassVar[int]
     CODE_TURN_LIMITED: ClassVar[int]
     CODE_HOLDING: ClassVar[int]
+    CODE_AT_PASSAGE: ClassVar[int]
     CODE_MAP_STARTED: ClassVar[int]
     CODE_POSES_STARTED: ClassVar[int]
     CODE_POSES_LOST: ClassVar[int]
@@ -669,6 +679,7 @@ class Reason:
     SUBJECT_GRID_EDGE: ClassVar[int]
     SUBJECT_SENSOR: ClassVar[int]
     SUBJECT_TARGET: ClassVar[int]
+    SUBJECT_PASSAGE: ClassVar[int]
     MOTION_UNKNOWN: ClassVar[int]
     MOTION_STATIONARY: ClassVar[int]
     MOTION_TOWARDS: ClassVar[int]
@@ -688,7 +699,7 @@ class Reason:
         motion: int = 0,
         side: int = 0,
         label: str = "",
-        track_id: int = 0,
+        subject_id: int = 0,
         position: Optional[Point] = None,
         distance: float = ...,
         along: float = ...,
@@ -714,7 +725,7 @@ class Reason:
     @property
     def label(self) -> str: ...
     @property
-    def track_id(self) -> int: ...
+    def subject_id(self) -> int: ...
     @property
     def position(self) -> Point: ...
     @property
@@ -982,6 +993,7 @@ class PlannerStatus:
     TERM_YIELD: ClassVar[int]
     TERM_SEEN_FLOOR: ClassVar[int]
     TERM_TARGET: ClassVar[int]
+    TERM_PASSAGE: ClassVar[int]
 
     def __init__(
         self,
@@ -1099,6 +1111,7 @@ class ControllerStatus:
     STATE_ARRIVED: ClassVar[int]
     STATE_PAUSED: ClassVar[int]
     STATE_HOLDING: ClassVar[int]
+    STATE_AT_PASSAGE: ClassVar[int]
     OWNER_NONE: ClassVar[int]
     OWNER_NAVIGATION: ClassVar[int]
     OWNER_FOLLOW: ClassVar[int]
@@ -1122,6 +1135,7 @@ class ControllerStatus:
     TERM_GUARD: ClassVar[int]
     TERM_TARGET: ClassVar[int]
     TERM_SEEN_FLOOR: ClassVar[int]
+    TERM_PASSAGE: ClassVar[int]
 
     def __init__(
         self,
@@ -1223,7 +1237,11 @@ class ObstacleTrack:
     frame of the array that carries the track. ``velocity`` is in m/s.
     ``position_covariance`` and ``velocity_covariance`` hold the 2 by 2
     covariance in x and y, row-major, in m² and (m/s)². ``radius``,
-    ``expected_radius`` and ``height`` are in metres; ``age``, ``unseen``
+    ``expected_radius``, ``length``, ``width`` and ``height`` are in metres.
+    ``length`` and ``width`` are the box on the floor that holds the object,
+    centred on ``position`` and within the circle of ``radius``: ``length``
+    along ``heading`` and ``width`` across it. ``heading`` is in radians
+    about z from the frame's x axis towards its y axis. ``age``, ``unseen``
     and ``prediction_step`` are in seconds. ``prediction`` holds the
     positions after 1, 2, 3 … steps of ``prediction_step`` and
     ``prediction_sigma`` the standard deviation in metres of each.
@@ -1252,6 +1270,9 @@ class ObstacleTrack:
         velocity_covariance: Optional[Sequence[float]] = None,
         radius: float = ...,
         expected_radius: float = ...,
+        length: float = ...,
+        width: float = ...,
+        heading: float = ...,
         height: float = ...,
         points: int = 0,
         age: float = ...,
@@ -1260,10 +1281,11 @@ class ObstacleTrack:
         prediction: Optional[Sequence[Point]] = None,
         prediction_sigma: Optional[Sequence[float]] = None,
     ) -> None:
-        """``confidence``, ``radius``, ``expected_radius``, ``height``,
-        ``age`` and ``unseen`` default to NaN; ``position`` and ``velocity``
-        default to NaN in every component; the covariances default to four
-        NaN; ``prediction`` and ``prediction_sigma`` default to empty.
+        """``confidence``, ``radius``, ``expected_radius``, ``length``,
+        ``width``, ``heading``, ``height``, ``age`` and ``unseen`` default
+        to NaN; ``position`` and ``velocity`` default to NaN in every
+        component; the covariances default to four NaN; ``prediction`` and
+        ``prediction_sigma`` default to empty.
 
         Raises ``ValueError`` when a covariance does not have 4 elements.
         """
@@ -1294,6 +1316,12 @@ class ObstacleTrack:
     def radius(self) -> float: ...
     @property
     def expected_radius(self) -> float: ...
+    @property
+    def length(self) -> float: ...
+    @property
+    def width(self) -> float: ...
+    @property
+    def heading(self) -> float: ...
     @property
     def height(self) -> float: ...
     @property
@@ -1346,6 +1374,154 @@ class ObstacleTrackArray:
     def to_bytes(self) -> bytes: ...
     @classmethod
     def from_cdr(cls, buf: BufferLike) -> ObstacleTrackArray: ...
+
+
+class Passage:
+    """``edgefirst_msgs.Passage`` — a way through that can be open or
+    closed: a door, a gate, a lift door or a barrier.
+
+    **Experimental:** draft schema for testing the navigation prototype;
+    fields, constants and the CDR layout are likely to change, including
+    breaking changes, until the schema is finalized.
+
+    Carried inside :class:`PassageArray`, and encodable on its own.
+    ``kind``, ``state`` and ``opens`` take the ``KIND_*``, ``STATE_*`` and
+    ``OPENS_*`` class attributes and ``sources`` is a bitmask of the
+    ``SOURCE_*`` class attributes. Unknown scalars and positions are NaN;
+    unknown enums are 0; an unknown label is empty.
+
+    ``start`` and ``end`` are the ends of the opening on the floor, in the
+    frame of the array that carries the passage. ``clear_width`` is the
+    width in metres open now. ``swing`` is the angle in radians a leaf turns
+    about its hinge from closed to fully open, positive when the leaf at
+    ``start`` opens to the left of the line from ``start`` to ``end``, and 0
+    when no leaf swings; ``angle`` is the angle a leaf is turned from closed
+    now, signed as ``swing``. ``unseen`` is the seconds since the passage
+    was last observed and ``since_change`` the seconds since ``state`` last
+    changed.
+    """
+
+    KIND_UNKNOWN: ClassVar[int]
+    KIND_OPENING: ClassVar[int]
+    KIND_SWING: ClassVar[int]
+    KIND_DOUBLE_SWING: ClassVar[int]
+    KIND_SLIDING: ClassVar[int]
+    KIND_DOUBLE_SLIDING: ClassVar[int]
+    KIND_RISING: ClassVar[int]
+    KIND_REVOLVING: ClassVar[int]
+    STATE_UNKNOWN: ClassVar[int]
+    STATE_CLOSED: ClassVar[int]
+    STATE_OPENING: ClassVar[int]
+    STATE_OPEN: ClassVar[int]
+    STATE_CLOSING: ClassVar[int]
+    STATE_PARTLY_OPEN: ClassVar[int]
+    SOURCE_LIDAR: ClassVar[int]
+    SOURCE_CAMERA: ClassVar[int]
+    SOURCE_RADAR: ClassVar[int]
+    SOURCE_MARKER: ClassVar[int]
+    SOURCE_RADIO: ClassVar[int]
+    SOURCE_OPERATOR: ClassVar[int]
+    SOURCE_MAP: ClassVar[int]
+    SOURCE_CONTROLLER: ClassVar[int]
+    OPENS_UNKNOWN: ClassVar[int]
+    OPENS_ON_APPROACH: ClassVar[int]
+    OPENS_ON_REQUEST: ClassVar[int]
+    OPENS_BY_PUSH: ClassVar[int]
+    OPENS_BY_PERSON: ClassVar[int]
+    OPENS_NEVER: ClassVar[int]
+
+    def __init__(
+        self,
+        id: int = 0,
+        kind: int = 0,
+        state: int = 0,
+        sources: int = 0,
+        opens: int = 0,
+        label: str = "",
+        confidence: float = ...,
+        start: Optional[Point] = None,
+        end: Optional[Point] = None,
+        clear_width: float = ...,
+        swing: float = ...,
+        angle: float = ...,
+        unseen: float = ...,
+        since_change: float = ...,
+    ) -> None:
+        """``confidence``, ``clear_width``, ``swing``, ``angle``, ``unseen``
+        and ``since_change`` default to NaN; ``start`` and ``end`` default
+        to NaN in every component.
+        """
+
+    @property
+    def id(self) -> int: ...
+    @property
+    def kind(self) -> int: ...
+    @property
+    def state(self) -> int: ...
+    @property
+    def sources(self) -> int: ...
+    @property
+    def opens(self) -> int: ...
+    @property
+    def label(self) -> str: ...
+    @property
+    def confidence(self) -> float: ...
+    @property
+    def start(self) -> Point: ...
+    @property
+    def end(self) -> Point: ...
+    @property
+    def clear_width(self) -> float: ...
+    @property
+    def swing(self) -> float: ...
+    @property
+    def angle(self) -> float: ...
+    @property
+    def unseen(self) -> float: ...
+    @property
+    def since_change(self) -> float: ...
+    @property
+    def cdr_size(self) -> int: ...
+
+    def to_bytes(self) -> bytes: ...
+    @classmethod
+    def from_cdr(cls, buf: BufferLike) -> Passage: ...
+
+
+class PassageArray:
+    """``edgefirst_msgs.PassageArray`` — every passage one source knows.
+
+    **Experimental:** draft schema for testing the navigation prototype;
+    fields, constants and the CDR layout are likely to change, including
+    breaking changes, until the schema is finalized.
+
+    ``stamp`` is the time the states are for and ``frame_id`` the frame the
+    passages are expressed in. ``source`` is the name of the publisher; the
+    ``id`` of a passage is unique within it. A passage absent from a later
+    array of the same source is no longer known to it.
+    """
+
+    def __init__(
+        self,
+        header: Header,
+        source: str = "",
+        passages: Optional[Sequence[Passage]] = None,
+    ) -> None: ...
+
+    @property
+    def stamp(self) -> Time: ...
+    @property
+    def frame_id(self) -> str: ...
+    @property
+    def source(self) -> str: ...
+    @property
+    def passages(self) -> List[Passage]: ...
+    @property
+    def cdr_size(self) -> int: ...
+
+    def to_bytes(self) -> bytes: ...
+    @classmethod
+    def from_cdr(cls, buf: BufferLike) -> PassageArray: ...
 
 
 class SurfaceGrid:

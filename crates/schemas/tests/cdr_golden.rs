@@ -22,9 +22,9 @@ use std::path::PathBuf;
 use edgefirst_schemas::builtin_interfaces::{Duration, Time};
 use edgefirst_schemas::cdr::{decode_fixed, encode_fixed};
 use edgefirst_schemas::edgefirst_msgs::{
-    self, controller_status, costmap_status, lidar_info, model_info, obstacle_track,
+    self, controller_status, costmap_status, lidar_info, model_info, obstacle_track, passage,
     planner_status, reason, surface_grid, target, Date, DetectBoxView, MaskView, ObstacleTrackView,
-    PointSeq, ReasonView, TargetView,
+    PassageView, PointSeq, ReasonView, TargetView,
 };
 use edgefirst_schemas::foxglove_msgs::{
     self, FoxgloveCircleAnnotations, FoxgloveColor, FoxglovePoint2, FoxglovePointAnnotationView,
@@ -2753,7 +2753,7 @@ fn assert_reason(got: &ReasonView<'_>, want: &ReasonView<'_>, what: &str) {
     assert_eq!(got.motion, want.motion, "{what}.motion");
     assert_eq!(got.side, want.side, "{what}.side");
     assert_eq!(got.label, want.label, "{what}.label");
-    assert_eq!(got.track_id, want.track_id, "{what}.track_id");
+    assert_eq!(got.subject_id, want.subject_id, "{what}.subject_id");
     assert_point_bits(got.position, want.position, &format!("{what}.position"));
     assert_f32_bits(got.distance, want.distance, &format!("{what}.distance"));
     assert_f32_bits(got.along, want.along, &format!("{what}.along"));
@@ -2771,7 +2771,7 @@ fn assert_reason_unset(got: &ReasonView<'_>, what: &str) {
     assert_eq!(got.motion, reason::MOTION_UNKNOWN, "{what}.motion");
     assert_eq!(got.side, reason::SIDE_UNKNOWN, "{what}.side");
     assert_eq!(got.label, "", "{what}.label");
-    assert_eq!(got.track_id, 0, "{what}.track_id");
+    assert_eq!(got.subject_id, 0, "{what}.subject_id");
     assert!(got.position.x.is_nan(), "{what}.position.x");
     assert!(got.position.y.is_nan(), "{what}.position.y");
     assert!(got.position.z.is_nan(), "{what}.position.z");
@@ -2791,7 +2791,7 @@ fn reason_path_blocked() -> ReasonView<'static> {
         motion: reason::MOTION_CROSSING,
         side: reason::SIDE_LEFT,
         label: "person",
-        track_id: 17,
+        subject_id: 17,
         position: point(1.25, -0.5, 0.0),
         distance: 2.5,
         along: 1.75,
@@ -2837,7 +2837,7 @@ fn planner_advisories() -> [ReasonView<'static>; 3] {
             motion: reason::MOTION_TOWARDS,
             side: reason::SIDE_RIGHT,
             label: "forklift",
-            track_id: 23,
+            subject_id: 23,
             position: point(5.5, -2.0, 0.0),
             distance: 5.75,
             along: 5.0,
@@ -2888,7 +2888,7 @@ fn golden_edgefirst_msgs_reason() {
     assert_eq!(msg.motion(), reason::MOTION_CROSSING);
     assert_eq!(msg.side(), reason::SIDE_LEFT);
     assert_eq!(msg.label(), "person");
-    assert_eq!(msg.track_id(), 17);
+    assert_eq!(msg.subject_id(), 17);
     assert_eq!(msg.position(), point(1.25, -0.5, 0.0));
     assert_eq!(msg.distance(), 2.5);
     assert_eq!(msg.along(), 1.75);
@@ -2907,7 +2907,7 @@ fn golden_edgefirst_msgs_reason() {
         .motion(reason::MOTION_CROSSING)
         .side(reason::SIDE_LEFT)
         .label("person")
-        .track_id(17)
+        .subject_id(17)
         .position(point(1.25, -0.5, 0.0))
         .distance(2.5)
         .along(1.75)
@@ -2928,7 +2928,7 @@ fn golden_edgefirst_msgs_reason_empty() {
     assert_reason_unset(&msg.as_view(), "as_view");
     assert_eq!(msg.code(), reason::CODE_NONE);
     assert_eq!(msg.label(), "");
-    assert_eq!(msg.track_id(), 0);
+    assert_eq!(msg.subject_id(), 0);
     assert!(msg.position().x.is_nan());
     assert!(msg.limit().is_nan());
     assert_reason_unset(&ReasonView::default(), "default");
@@ -3418,6 +3418,9 @@ fn track_person() -> ObstacleTrackView<'static> {
         velocity_covariance: [1.0, -0.0625, -0.0625, 2.0],
         radius: 0.375,
         expected_radius: 0.25,
+        length: 0.625,
+        width: 0.3125,
+        heading: -2.5,
         height: 1.75,
         points: 57,
         age: 12.5,
@@ -3447,6 +3450,9 @@ fn track_forklift() -> ObstacleTrackView<'static> {
         velocity_covariance: [0.5, 0.0, 0.0, 0.5],
         radius: 1.25,
         expected_radius: 1.5,
+        length: 2.0,
+        width: 1.125,
+        heading: 3.0,
         height: 2.25,
         points: 0,
         age: 3.5,
@@ -3509,6 +3515,9 @@ fn assert_track(got: &ObstacleTrackView<'_>, want: &ObstacleTrackView<'_>, what:
         want.expected_radius,
         &format!("{what}.expected_radius"),
     );
+    assert_f32_bits(got.length, want.length, &format!("{what}.length"));
+    assert_f32_bits(got.width, want.width, &format!("{what}.width"));
+    assert_f32_bits(got.heading, want.heading, &format!("{what}.heading"));
     assert_f32_bits(got.height, want.height, &format!("{what}.height"));
     assert_eq!(got.points, want.points, "{what}.points");
     assert_f32_bits(got.age, want.age, &format!("{what}.age"));
@@ -3558,6 +3567,9 @@ fn golden_edgefirst_msgs_obstacle_track() {
     assert_eq!(msg.velocity_covariance(), [1.0, -0.0625, -0.0625, 2.0]);
     assert_eq!(msg.radius(), 0.375);
     assert_eq!(msg.expected_radius(), 0.25);
+    assert_eq!(msg.length(), 0.625);
+    assert_eq!(msg.width(), 0.3125);
+    assert_eq!(msg.heading(), -2.5);
     assert_eq!(msg.height(), 1.75);
     assert_eq!(msg.points(), 57);
     assert_eq!(msg.age(), 12.5);
@@ -3594,6 +3606,9 @@ fn golden_edgefirst_msgs_obstacle_track() {
         .velocity_covariance([1.0, -0.0625, -0.0625, 2.0])
         .radius(0.375)
         .expected_radius(0.25)
+        .length(0.625)
+        .width(0.3125)
+        .heading(-2.5)
         .height(1.75)
         .points(57)
         .age(12.5)
@@ -3625,6 +3640,9 @@ fn golden_edgefirst_msgs_obstacle_track_empty() {
     assert!(msg.velocity_covariance().iter().all(|x| x.is_nan()));
     assert!(msg.radius().is_nan());
     assert!(msg.expected_radius().is_nan());
+    assert!(msg.length().is_nan());
+    assert!(msg.width().is_nan());
+    assert!(msg.heading().is_nan());
     assert!(msg.height().is_nan());
     assert_eq!(msg.points(), 0);
     assert!(msg.age().is_nan());
@@ -3707,6 +3725,256 @@ fn obstacle_track_array_rejects_truncated_buffer() {
     assert_rejects_every_truncation(&golden, |b| {
         edgefirst_msgs::ObstacleTrackArray::from_cdr(b).is_ok()
     });
+}
+
+// ── edgefirst_msgs/Passage ──────────────────────────────────────────────
+
+fn passage_door() -> PassageView<'static> {
+    PassageView {
+        id: 3,
+        kind: passage::KIND_SWING,
+        state: passage::STATE_PARTLY_OPEN,
+        sources: passage::SOURCE_LIDAR | passage::SOURCE_CAMERA | passage::SOURCE_MAP,
+        opens: passage::OPENS_BY_PERSON,
+        label: "door",
+        confidence: 0.875,
+        start: point(4.0, 1.5, 0.0),
+        end: point(4.0, 2.375, 0.0),
+        clear_width: 0.375,
+        swing: 1.5,
+        angle: 0.5,
+        unseen: 0.25,
+        since_change: 12.5,
+    }
+}
+
+fn passage_barrier() -> PassageView<'static> {
+    PassageView {
+        id: 4,
+        kind: passage::KIND_RISING,
+        state: passage::STATE_OPENING,
+        sources: passage::SOURCE_MARKER | passage::SOURCE_CONTROLLER,
+        opens: passage::OPENS_ON_APPROACH,
+        label: "barrier",
+        confidence: 1.0,
+        start: point(-2.0, 6.0, 0.125),
+        end: point(1.0, 6.5, 0.25),
+        clear_width: 1.25,
+        swing: 0.0,
+        angle: -0.75,
+        unseen: 0.0625,
+        since_change: 1.75,
+    }
+}
+
+fn passage_unnamed() -> PassageView<'static> {
+    PassageView {
+        id: 5,
+        ..Default::default()
+    }
+}
+
+/// Compares every field of two passages, treating NaN as equal to NaN.
+fn assert_passage(got: &PassageView<'_>, want: &PassageView<'_>, what: &str) {
+    assert_eq!(got.id, want.id, "{what}.id");
+    assert_eq!(got.kind, want.kind, "{what}.kind");
+    assert_eq!(got.state, want.state, "{what}.state");
+    assert_eq!(got.sources, want.sources, "{what}.sources");
+    assert_eq!(got.opens, want.opens, "{what}.opens");
+    assert_eq!(got.label, want.label, "{what}.label");
+    assert_f32_bits(
+        got.confidence,
+        want.confidence,
+        &format!("{what}.confidence"),
+    );
+    assert_point_bits(got.start, want.start, &format!("{what}.start"));
+    assert_point_bits(got.end, want.end, &format!("{what}.end"));
+    assert_f32_bits(
+        got.clear_width,
+        want.clear_width,
+        &format!("{what}.clear_width"),
+    );
+    assert_f32_bits(got.swing, want.swing, &format!("{what}.swing"));
+    assert_f32_bits(got.angle, want.angle, &format!("{what}.angle"));
+    assert_f32_bits(got.unseen, want.unseen, &format!("{what}.unseen"));
+    assert_f32_bits(
+        got.since_change,
+        want.since_change,
+        &format!("{what}.since_change"),
+    );
+}
+
+/// Checks that a passage is the unknown passage, field by field.
+fn assert_passage_unset(got: &PassageView<'_>, what: &str) {
+    assert_eq!(got.id, 0, "{what}.id");
+    assert_eq!(got.kind, passage::KIND_UNKNOWN, "{what}.kind");
+    assert_eq!(got.state, passage::STATE_UNKNOWN, "{what}.state");
+    assert_eq!(got.sources, 0, "{what}.sources");
+    assert_eq!(got.opens, passage::OPENS_UNKNOWN, "{what}.opens");
+    assert_eq!(got.label, "", "{what}.label");
+    assert!(got.confidence.is_nan(), "{what}.confidence");
+    assert!(got.start.x.is_nan(), "{what}.start.x");
+    assert!(got.start.y.is_nan(), "{what}.start.y");
+    assert!(got.start.z.is_nan(), "{what}.start.z");
+    assert!(got.end.x.is_nan(), "{what}.end.x");
+    assert!(got.end.y.is_nan(), "{what}.end.y");
+    assert!(got.end.z.is_nan(), "{what}.end.z");
+    assert!(got.clear_width.is_nan(), "{what}.clear_width");
+    assert!(got.swing.is_nan(), "{what}.swing");
+    assert!(got.angle.is_nan(), "{what}.angle");
+    assert!(got.unseen.is_nan(), "{what}.unseen");
+    assert!(got.since_change.is_nan(), "{what}.since_change");
+}
+
+#[test]
+fn golden_edgefirst_msgs_passage() {
+    let golden = read_golden("edgefirst_msgs", "Passage");
+    let want = passage_door();
+    let msg = edgefirst_msgs::Passage::from_cdr(&golden[..]).unwrap();
+    assert_eq!(msg.id(), 3);
+    assert_eq!(msg.kind(), passage::KIND_SWING);
+    assert_eq!(msg.state(), passage::STATE_PARTLY_OPEN);
+    assert_eq!(
+        msg.sources(),
+        passage::SOURCE_LIDAR | passage::SOURCE_CAMERA | passage::SOURCE_MAP
+    );
+    assert_eq!(msg.opens(), passage::OPENS_BY_PERSON);
+    assert_eq!(msg.label(), "door");
+    assert_eq!(msg.confidence(), 0.875);
+    assert_eq!(msg.start(), point(4.0, 1.5, 0.0));
+    assert_eq!(msg.end(), point(4.0, 2.375, 0.0));
+    assert_eq!(msg.clear_width(), 0.375);
+    assert_eq!(msg.swing(), 1.5);
+    assert_eq!(msg.angle(), 0.5);
+    assert_eq!(msg.unseen(), 0.25);
+    assert_eq!(msg.since_change(), 12.5);
+    assert_passage(&msg.as_view(), &want, "as_view");
+    let view = edgefirst_msgs::Passage::from_cdr_as_view(&golden[..]).unwrap();
+    assert_passage(&view, &want, "from_cdr_as_view");
+
+    let mut builder = edgefirst_msgs::Passage::builder();
+    builder
+        .id(3)
+        .kind(passage::KIND_SWING)
+        .state(passage::STATE_PARTLY_OPEN)
+        .sources(passage::SOURCE_LIDAR | passage::SOURCE_CAMERA | passage::SOURCE_MAP)
+        .opens(passage::OPENS_BY_PERSON)
+        .label("door")
+        .confidence(0.875)
+        .start(point(4.0, 1.5, 0.0))
+        .end(point(4.0, 2.375, 0.0))
+        .clear_width(0.375)
+        .swing(1.5)
+        .angle(0.5)
+        .unseen(0.25)
+        .since_change(12.5);
+    assert_passage(&builder.as_view(), &want, "builder.as_view");
+    assert_eq!(builder.build().unwrap().to_cdr(), golden);
+}
+
+#[test]
+fn golden_edgefirst_msgs_passage_empty() {
+    let golden = read_golden("edgefirst_msgs", "Passage_empty");
+    let msg = edgefirst_msgs::Passage::from_cdr(&golden[..]).unwrap();
+    assert_eq!(msg.id(), 0);
+    assert_eq!(msg.kind(), passage::KIND_UNKNOWN);
+    assert_eq!(msg.state(), passage::STATE_UNKNOWN);
+    assert_eq!(msg.sources(), 0);
+    assert_eq!(msg.opens(), passage::OPENS_UNKNOWN);
+    assert_eq!(msg.label(), "");
+    assert!(msg.confidence().is_nan());
+    let s = msg.start();
+    assert!(s.x.is_nan() && s.y.is_nan() && s.z.is_nan());
+    let e = msg.end();
+    assert!(e.x.is_nan() && e.y.is_nan() && e.z.is_nan());
+    assert!(msg.clear_width().is_nan());
+    assert!(msg.swing().is_nan());
+    assert!(msg.angle().is_nan());
+    assert!(msg.unseen().is_nan());
+    assert!(msg.since_change().is_nan());
+    assert_passage_unset(&msg.as_view(), "as_view");
+    assert_passage_unset(&PassageView::default(), "default");
+    let built = edgefirst_msgs::Passage::builder().build().unwrap();
+    assert_eq!(built.to_cdr(), golden);
+}
+
+#[test]
+fn passage_rejects_truncated_buffer() {
+    for fixture in ["Passage", "Passage_empty"] {
+        let golden = read_golden("edgefirst_msgs", fixture);
+        assert_rejects_every_truncation(&golden, |b| edgefirst_msgs::Passage::from_cdr(b).is_ok());
+        assert_rejects_every_truncation(&golden, |b| {
+            edgefirst_msgs::Passage::from_cdr_as_view(b).is_ok()
+        });
+    }
+}
+
+// ── edgefirst_msgs/PassageArray ─────────────────────────────────────────
+
+const PASSAGE_SOURCE: &str = "costmap";
+
+#[test]
+fn golden_edgefirst_msgs_passage_array() {
+    let golden = read_golden("edgefirst_msgs", "PassageArray");
+    let want = [passage_door(), passage_barrier(), passage_unnamed()];
+    let msg = edgefirst_msgs::PassageArray::from_cdr(&golden[..]).unwrap();
+    assert_eq!(msg.stamp(), STAMP);
+    assert_eq!(msg.frame_id(), FRAME_ID);
+    assert_eq!(msg.header().stamp(), STAMP);
+    assert_eq!(msg.header().frame_id(), FRAME_ID);
+    assert_eq!(msg.source(), PASSAGE_SOURCE);
+    assert_eq!(msg.passages_len(), 3);
+    let got = msg.passages();
+    assert_eq!(got.len(), want.len());
+    for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+        assert_passage(g, w, &format!("passages[{i}]"));
+    }
+    let borrowed = msg.passages_borrowed();
+    assert_eq!(borrowed.len(), want.len());
+    for (i, (g, w)) in borrowed.iter().zip(&want).enumerate() {
+        assert_passage(g, w, &format!("passages_borrowed[{i}]"));
+    }
+
+    let built = edgefirst_msgs::PassageArray::builder()
+        .stamp(STAMP)
+        .frame_id(FRAME_ID)
+        .source(PASSAGE_SOURCE)
+        .passages(&want)
+        .build()
+        .unwrap();
+    assert_eq!(built.to_cdr(), golden);
+
+    let reencoded = edgefirst_msgs::PassageArray::builder()
+        .stamp(msg.stamp())
+        .frame_id(msg.frame_id())
+        .source(msg.source())
+        .passages(&got)
+        .build()
+        .unwrap();
+    assert_eq!(reencoded.to_cdr(), golden);
+}
+
+#[test]
+fn golden_edgefirst_msgs_passage_array_empty() {
+    let golden = read_golden("edgefirst_msgs", "PassageArray_empty");
+    let msg = edgefirst_msgs::PassageArray::from_cdr(&golden[..]).unwrap();
+    assert_eq!(msg.stamp(), ZERO_STAMP);
+    assert_eq!(msg.frame_id(), "");
+    assert_eq!(msg.source(), "");
+    assert_eq!(msg.passages_len(), 0);
+    assert!(msg.passages().is_empty());
+    let built = edgefirst_msgs::PassageArray::builder().build().unwrap();
+    assert_eq!(built.to_cdr(), golden);
+}
+
+#[test]
+fn passage_array_rejects_truncated_buffer() {
+    for fixture in ["PassageArray", "PassageArray_empty"] {
+        let golden = read_golden("edgefirst_msgs", fixture);
+        assert_rejects_every_truncation(&golden, |b| {
+            edgefirst_msgs::PassageArray::from_cdr(b).is_ok()
+        });
+    }
 }
 
 // ── edgefirst_msgs/SurfaceGrid ──────────────────────────────────────────
@@ -3981,7 +4249,7 @@ fn reason_obstacle_ahead() -> ReasonView<'static> {
         motion: reason::MOTION_TOWARDS,
         side: reason::SIDE_AHEAD,
         label: "person",
-        track_id: 17,
+        subject_id: 17,
         position: point(1.5, 0.25, 0.0),
         distance: 1.75,
         along: 1.5,
@@ -4564,6 +4832,90 @@ fn frame_id_alignment_sweep_obstacle_track_array() {
                 }
             }
         }
+    }
+}
+
+#[test]
+fn frame_id_alignment_sweep_passage_array() {
+    let door = passage_door();
+    for len in 0..=16_usize {
+        let fid: String = "q".repeat(len);
+        for text_len in 0..=8_usize {
+            let text: String = "l".repeat(text_len);
+            let first = PassageView {
+                label: &text,
+                ..door
+            };
+            let want = [first, passage_barrier(), passage_unnamed(), door];
+            for count in 0..=want.len() {
+                let built = edgefirst_msgs::PassageArray::builder()
+                    .stamp(STAMP)
+                    .frame_id(&fid)
+                    .source(&text[..text_len / 2])
+                    .passages(&want[..count])
+                    .build()
+                    .unwrap();
+                let bytes = built.to_cdr();
+                let view = edgefirst_msgs::PassageArray::from_cdr(&bytes[..]).unwrap();
+                let at = format!("at len={len} text_len={text_len} count={count}");
+                assert_eq!(view.stamp(), STAMP, "stamp {at}");
+                assert_eq!(view.frame_id(), fid, "frame_id {at}");
+                assert_eq!(view.source(), &text[..text_len / 2], "source {at}");
+                assert_eq!(view.passages_len() as usize, count, "passages_len {at}");
+                let got = view.passages();
+                assert_eq!(got.len(), count, "passages {at}");
+                for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+                    assert_passage(g, w, &format!("passages[{i}] {at}"));
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn label_alignment_sweep_passage() {
+    for label_len in 0..=16_usize {
+        let label: String = "l".repeat(label_len);
+        let want = PassageView {
+            label: &label,
+            ..passage_barrier()
+        };
+        let built = edgefirst_msgs::Passage::builder()
+            .id(want.id)
+            .kind(want.kind)
+            .state(want.state)
+            .sources(want.sources)
+            .opens(want.opens)
+            .label(want.label)
+            .confidence(want.confidence)
+            .start(want.start)
+            .end(want.end)
+            .clear_width(want.clear_width)
+            .swing(want.swing)
+            .angle(want.angle)
+            .unseen(want.unseen)
+            .since_change(want.since_change)
+            .build()
+            .unwrap();
+        let bytes = built.to_cdr();
+        let at = format!("at label_len={label_len}");
+        assert_eq!(bytes.len() % 4, 0, "length {at}");
+        let msg = edgefirst_msgs::Passage::from_cdr(&bytes[..]).unwrap();
+        assert_eq!(msg.id(), want.id, "id {at}");
+        assert_eq!(msg.kind(), want.kind, "kind {at}");
+        assert_eq!(msg.state(), want.state, "state {at}");
+        assert_eq!(msg.sources(), want.sources, "sources {at}");
+        assert_eq!(msg.opens(), want.opens, "opens {at}");
+        assert_eq!(msg.label(), label, "label {at}");
+        assert_eq!(msg.confidence(), want.confidence, "confidence {at}");
+        assert_eq!(msg.start(), want.start, "start {at}");
+        assert_eq!(msg.end(), want.end, "end {at}");
+        assert_eq!(msg.clear_width(), want.clear_width, "clear_width {at}");
+        assert_eq!(msg.swing(), want.swing, "swing {at}");
+        assert_eq!(msg.angle(), want.angle, "angle {at}");
+        assert_eq!(msg.unseen(), want.unseen, "unseen {at}");
+        assert_eq!(msg.since_change(), want.since_change, "since_change {at}");
+        assert_passage(&msg.as_view(), &want, &format!("as_view {at}"));
     }
 }
 

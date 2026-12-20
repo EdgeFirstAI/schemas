@@ -16,7 +16,7 @@
 #   - The number of a code never changes. A consumer that meets a code it
 #     does not know uses the other fields as they are.
 #   - Unset text: "". Unset scalars: NaN. Unset enums: the *_UNKNOWN or
-#     *_NONE value (0). Unset track_id: 0.
+#     *_NONE value (0). Unset subject_id: 0.
 #   - position is in the frame of the header of the message that carries
 #     the reason.
 
@@ -41,6 +41,7 @@ uint16 CODE_UNSEEN_FLOOR        = 24  # The path stops short of the goal at floo
 uint16 CODE_NO_GRID             = 25  # No grid, or the last is past its deadline; value = its age in seconds
 uint16 CODE_GRID_REFUSED        = 26  # The grid cannot be planned on; value = cells, limit = cells allowed
 uint16 CODE_COLLISION_PREDICTED = 27  # A tracked obstacle is predicted in the corridor when the base reaches it; value = overlap, limit = margin, seconds
+uint16 CODE_PASSAGE_CLOSED      = 28  # The path stops at a passage that is not open; value = time waited at it, limit = the wait limit, seconds
 
 # Planner: why the published path changed.
 uint16 CODE_NEW_GOAL      = 40  # The goal was set or moved
@@ -54,6 +55,7 @@ uint16 CODE_OFF_PATH      = 47  # The base left the path and a path was planned 
 uint16 CODE_EXTENDED      = 48  # With no goal, the path was renewed as the base neared its end
 uint16 CODE_TARGET_SET    = 49  # A target was taken, or one with another id replaced it
 uint16 CODE_TARGET_MOVED  = 50  # The path was planned again because the target moved; value = metres moved, limit = tolerance
+uint16 CODE_PASSAGE_OPENED = 51  # A passage on the way opened and the path leads through it
 
 # Planner: what may affect the path and has not changed it.
 uint16 CODE_WILL_ENTER   = 60  # A tracked obstacle is predicted to reach the corridor
@@ -67,6 +69,7 @@ uint16 CODE_TARGET_LOST   = 67  # The target is no longer estimated and the path
 uint16 CODE_TARGET_SILENT = 68  # No message about the target has arrived; value = seconds since the last
 uint16 CODE_UNSEEN_AHEAD  = 69  # The path crosses floor not seen; value = metres of the path before it
 uint16 CODE_KEEPING_VIEW  = 70  # The path is longer than the cheapest so the target's position stays in view; value = extra metres
+uint16 CODE_PASSAGE_AHEAD = 71  # The path leads through a passage; value = width open, limit = width needed, metres
 
 # Controller.
 uint16 CODE_OBSTACLE_AHEAD   = 80  # The swept footprint reaches an obstacle; value = free distance, limit = stopping distance, metres
@@ -85,6 +88,7 @@ uint16 CODE_SPEED_CAPPED     = 92  # The follower is below its top speed; value 
 uint16 CODE_YIELDING         = 93  # Slowing so a tracked obstacle has left the path first; value = delay, limit = yield limit, seconds
 uint16 CODE_TURN_LIMITED     = 94  # The turn is limited so the target's position stays in the sensors' view; value = its bearing, limit = half the view, degrees
 uint16 CODE_HOLDING          = 95  # At the standoff from the target; value = distance to the target, limit = standoff, metres
+uint16 CODE_AT_PASSAGE       = 96  # Stopped short of a passage that is not open; value = time stopped, limit = the wait limit, seconds
 
 # Costmap: why the map began again.
 uint16 CODE_MAP_STARTED     = 100  # The service started or was reset
@@ -103,6 +107,7 @@ uint8 SUBJECT_HIDDEN    = 5  # Floor hidden behind an obstacle
 uint8 SUBJECT_GRID_EDGE = 6  # The edge of the grid
 uint8 SUBJECT_SENSOR    = 7  # An input: missing, late or obstructed
 uint8 SUBJECT_TARGET    = 8  # The target the planner holds
+uint8 SUBJECT_PASSAGE   = 9  # A door, a gate or another passage
 uint8 subject
 
 # How the subject moves relative to the path.
@@ -125,8 +130,10 @@ uint8 side
 # Label of the subject's class.
 string label
 
-# ObstacleTrack.id of the subject.
-uint32 track_id
+# Identity of the subject: ObstacleTrack.id for SUBJECT_OBSTACLE, Target.id
+# for SUBJECT_TARGET, and Passage.id among the costmap's passages for
+# SUBJECT_PASSAGE.
+uint32 subject_id
 
 # Position of the subject.
 geometry_msgs/Point position

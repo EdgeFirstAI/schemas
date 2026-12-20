@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use edgefirst_schemas::edgefirst_msgs::{
-    controller_status, costmap_status, lidar_info, obstacle_track, planner_status, reason,
+    controller_status, costmap_status, lidar_info, obstacle_track, passage, planner_status, reason,
     surface_grid, target,
 };
 
@@ -104,6 +104,11 @@ fn reason_constants_keep_their_numbers() {
                 reason::CODE_COLLISION_PREDICTED.into(),
                 27,
             ),
+            (
+                "CODE_PASSAGE_CLOSED",
+                reason::CODE_PASSAGE_CLOSED.into(),
+                28,
+            ),
             ("CODE_NEW_GOAL", reason::CODE_NEW_GOAL.into(), 40),
             ("CODE_REROUTED", reason::CODE_REROUTED.into(), 41),
             ("CODE_SHORTER_FOUND", reason::CODE_SHORTER_FOUND.into(), 42),
@@ -115,6 +120,11 @@ fn reason_constants_keep_their_numbers() {
             ("CODE_EXTENDED", reason::CODE_EXTENDED.into(), 48),
             ("CODE_TARGET_SET", reason::CODE_TARGET_SET.into(), 49),
             ("CODE_TARGET_MOVED", reason::CODE_TARGET_MOVED.into(), 50),
+            (
+                "CODE_PASSAGE_OPENED",
+                reason::CODE_PASSAGE_OPENED.into(),
+                51,
+            ),
             ("CODE_WILL_ENTER", reason::CODE_WILL_ENTER.into(), 60),
             ("CODE_IN_CORRIDOR", reason::CODE_IN_CORRIDOR.into(), 61),
             ("CODE_WILL_CLEAR", reason::CODE_WILL_CLEAR.into(), 62),
@@ -126,6 +136,7 @@ fn reason_constants_keep_their_numbers() {
             ("CODE_TARGET_SILENT", reason::CODE_TARGET_SILENT.into(), 68),
             ("CODE_UNSEEN_AHEAD", reason::CODE_UNSEEN_AHEAD.into(), 69),
             ("CODE_KEEPING_VIEW", reason::CODE_KEEPING_VIEW.into(), 70),
+            ("CODE_PASSAGE_AHEAD", reason::CODE_PASSAGE_AHEAD.into(), 71),
             (
                 "CODE_OBSTACLE_AHEAD",
                 reason::CODE_OBSTACLE_AHEAD.into(),
@@ -154,6 +165,7 @@ fn reason_constants_keep_their_numbers() {
             ("CODE_YIELDING", reason::CODE_YIELDING.into(), 93),
             ("CODE_TURN_LIMITED", reason::CODE_TURN_LIMITED.into(), 94),
             ("CODE_HOLDING", reason::CODE_HOLDING.into(), 95),
+            ("CODE_AT_PASSAGE", reason::CODE_AT_PASSAGE.into(), 96),
             ("CODE_MAP_STARTED", reason::CODE_MAP_STARTED.into(), 100),
             ("CODE_POSES_STARTED", reason::CODE_POSES_STARTED.into(), 101),
             ("CODE_POSES_LOST", reason::CODE_POSES_LOST.into(), 102),
@@ -171,6 +183,7 @@ fn reason_constants_keep_their_numbers() {
             ("SUBJECT_GRID_EDGE", reason::SUBJECT_GRID_EDGE.into(), 6),
             ("SUBJECT_SENSOR", reason::SUBJECT_SENSOR.into(), 7),
             ("SUBJECT_TARGET", reason::SUBJECT_TARGET.into(), 8),
+            ("SUBJECT_PASSAGE", reason::SUBJECT_PASSAGE.into(), 9),
             ("MOTION_UNKNOWN", reason::MOTION_UNKNOWN.into(), 0),
             ("MOTION_STATIONARY", reason::MOTION_STATIONARY.into(), 1),
             ("MOTION_TOWARDS", reason::MOTION_TOWARDS.into(), 2),
@@ -306,6 +319,7 @@ fn planner_status_constants_keep_their_numbers() {
             ("TERM_YIELD", planner_status::TERM_YIELD.into(), 5),
             ("TERM_SEEN_FLOOR", planner_status::TERM_SEEN_FLOOR.into(), 6),
             ("TERM_TARGET", planner_status::TERM_TARGET.into(), 7),
+            ("TERM_PASSAGE", planner_status::TERM_PASSAGE.into(), 8),
         ],
     );
 }
@@ -334,6 +348,11 @@ fn controller_status_constants_keep_their_numbers() {
             ("STATE_ARRIVED", controller_status::STATE_ARRIVED.into(), 5),
             ("STATE_PAUSED", controller_status::STATE_PAUSED.into(), 6),
             ("STATE_HOLDING", controller_status::STATE_HOLDING.into(), 7),
+            (
+                "STATE_AT_PASSAGE",
+                controller_status::STATE_AT_PASSAGE.into(),
+                8,
+            ),
             ("OWNER_NONE", controller_status::OWNER_NONE.into(), 0),
             (
                 "OWNER_NAVIGATION",
@@ -413,6 +432,7 @@ fn controller_status_constants_keep_their_numbers() {
                 controller_status::TERM_SEEN_FLOOR.into(),
                 8,
             ),
+            ("TERM_PASSAGE", controller_status::TERM_PASSAGE.into(), 9),
         ],
     );
 }
@@ -432,6 +452,48 @@ fn obstacle_track_constants_keep_their_numbers() {
         ],
     );
     check("ObstacleTrackArray", &[]);
+}
+
+#[test]
+fn passage_constants_keep_their_numbers() {
+    check(
+        "Passage",
+        &[
+            ("KIND_UNKNOWN", passage::KIND_UNKNOWN.into(), 0),
+            ("KIND_OPENING", passage::KIND_OPENING.into(), 1),
+            ("KIND_SWING", passage::KIND_SWING.into(), 2),
+            ("KIND_DOUBLE_SWING", passage::KIND_DOUBLE_SWING.into(), 3),
+            ("KIND_SLIDING", passage::KIND_SLIDING.into(), 4),
+            (
+                "KIND_DOUBLE_SLIDING",
+                passage::KIND_DOUBLE_SLIDING.into(),
+                5,
+            ),
+            ("KIND_RISING", passage::KIND_RISING.into(), 6),
+            ("KIND_REVOLVING", passage::KIND_REVOLVING.into(), 7),
+            ("STATE_UNKNOWN", passage::STATE_UNKNOWN.into(), 0),
+            ("STATE_CLOSED", passage::STATE_CLOSED.into(), 1),
+            ("STATE_OPENING", passage::STATE_OPENING.into(), 2),
+            ("STATE_OPEN", passage::STATE_OPEN.into(), 3),
+            ("STATE_CLOSING", passage::STATE_CLOSING.into(), 4),
+            ("STATE_PARTLY_OPEN", passage::STATE_PARTLY_OPEN.into(), 5),
+            ("SOURCE_LIDAR", passage::SOURCE_LIDAR.into(), 1),
+            ("SOURCE_CAMERA", passage::SOURCE_CAMERA.into(), 2),
+            ("SOURCE_RADAR", passage::SOURCE_RADAR.into(), 4),
+            ("SOURCE_MARKER", passage::SOURCE_MARKER.into(), 8),
+            ("SOURCE_RADIO", passage::SOURCE_RADIO.into(), 16),
+            ("SOURCE_OPERATOR", passage::SOURCE_OPERATOR.into(), 32),
+            ("SOURCE_MAP", passage::SOURCE_MAP.into(), 64),
+            ("SOURCE_CONTROLLER", passage::SOURCE_CONTROLLER.into(), 128),
+            ("OPENS_UNKNOWN", passage::OPENS_UNKNOWN.into(), 0),
+            ("OPENS_ON_APPROACH", passage::OPENS_ON_APPROACH.into(), 1),
+            ("OPENS_ON_REQUEST", passage::OPENS_ON_REQUEST.into(), 2),
+            ("OPENS_BY_PUSH", passage::OPENS_BY_PUSH.into(), 3),
+            ("OPENS_BY_PERSON", passage::OPENS_BY_PERSON.into(), 4),
+            ("OPENS_NEVER", passage::OPENS_NEVER.into(), 5),
+        ],
+    );
+    check("PassageArray", &[]);
 }
 
 #[test]

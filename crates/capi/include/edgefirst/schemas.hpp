@@ -2074,6 +2074,21 @@ struct ObstacleTrackArrayTraits {
     static constexpr std::string_view name = "edgefirst_msgs_obstacle_track_array";
 };
 
+struct PassageTraits {
+    using handle_type = edgefirst_msgs_passage_t;
+    static constexpr auto from_cdr = edgefirst_msgs_passage_from_cdr;
+    static constexpr auto free     = edgefirst_msgs_passage_free;
+    static constexpr std::string_view name = "edgefirst_msgs_passage";
+};
+
+struct PassageArrayTraits {
+    using handle_type = edgefirst_msgs_passage_array_t;
+    static constexpr auto from_cdr = edgefirst_msgs_passage_array_from_cdr;
+    static constexpr auto free     = edgefirst_msgs_passage_array_free;
+    static constexpr auto as_cdr   = edgefirst_msgs_passage_array_as_cdr;
+    static constexpr std::string_view name = "edgefirst_msgs_passage_array";
+};
+
 struct SurfaceGridTraits {
     using handle_type = edgefirst_msgs_surface_grid_t;
     static constexpr auto from_cdr = edgefirst_msgs_surface_grid_from_cdr;
@@ -2522,6 +2537,28 @@ struct ObstacleTrackArrayBuilderTraits {
     static constexpr std::string_view name = "edgefirst_msgs_obstacle_track_array_builder";
     static constexpr std::string_view build_name = "edgefirst_msgs_obstacle_track_array_builder_build";
     static constexpr std::string_view encode_into_name = "edgefirst_msgs_obstacle_track_array_builder_encode_into";
+};
+
+struct PassageBuilderTraits {
+    using builder_type = edgefirst_msgs_passage_builder_t;
+    static constexpr auto new_fn = edgefirst_msgs_passage_builder_new;
+    static constexpr auto free_fn = edgefirst_msgs_passage_builder_free;
+    static constexpr auto build_fn = edgefirst_msgs_passage_builder_build;
+    static constexpr auto encode_into_fn = edgefirst_msgs_passage_builder_encode_into;
+    static constexpr std::string_view name = "edgefirst_msgs_passage_builder";
+    static constexpr std::string_view build_name = "edgefirst_msgs_passage_builder_build";
+    static constexpr std::string_view encode_into_name = "edgefirst_msgs_passage_builder_encode_into";
+};
+
+struct PassageArrayBuilderTraits {
+    using builder_type = edgefirst_msgs_passage_array_builder_t;
+    static constexpr auto new_fn = edgefirst_msgs_passage_array_builder_new;
+    static constexpr auto free_fn = edgefirst_msgs_passage_array_builder_free;
+    static constexpr auto build_fn = edgefirst_msgs_passage_array_builder_build;
+    static constexpr auto encode_into_fn = edgefirst_msgs_passage_array_builder_encode_into;
+    static constexpr std::string_view name = "edgefirst_msgs_passage_array_builder";
+    static constexpr std::string_view build_name = "edgefirst_msgs_passage_array_builder_build";
+    static constexpr std::string_view encode_into_name = "edgefirst_msgs_passage_array_builder_encode_into";
 };
 
 struct SurfaceGridBuilderTraits {
@@ -7201,6 +7238,7 @@ struct ReasonConstants {
     static constexpr std::uint16_t CODE_NO_GRID             = 25;
     static constexpr std::uint16_t CODE_GRID_REFUSED        = 26;
     static constexpr std::uint16_t CODE_COLLISION_PREDICTED = 27;
+    static constexpr std::uint16_t CODE_PASSAGE_CLOSED      = 28;
     static constexpr std::uint16_t CODE_NEW_GOAL            = 40;
     static constexpr std::uint16_t CODE_REROUTED            = 41;
     static constexpr std::uint16_t CODE_SHORTER_FOUND       = 42;
@@ -7212,6 +7250,7 @@ struct ReasonConstants {
     static constexpr std::uint16_t CODE_EXTENDED            = 48;
     static constexpr std::uint16_t CODE_TARGET_SET          = 49;
     static constexpr std::uint16_t CODE_TARGET_MOVED        = 50;
+    static constexpr std::uint16_t CODE_PASSAGE_OPENED      = 51;
     static constexpr std::uint16_t CODE_WILL_ENTER          = 60;
     static constexpr std::uint16_t CODE_IN_CORRIDOR         = 61;
     static constexpr std::uint16_t CODE_WILL_CLEAR          = 62;
@@ -7223,6 +7262,7 @@ struct ReasonConstants {
     static constexpr std::uint16_t CODE_TARGET_SILENT       = 68;
     static constexpr std::uint16_t CODE_UNSEEN_AHEAD        = 69;
     static constexpr std::uint16_t CODE_KEEPING_VIEW        = 70;
+    static constexpr std::uint16_t CODE_PASSAGE_AHEAD       = 71;
     static constexpr std::uint16_t CODE_OBSTACLE_AHEAD      = 80;
     static constexpr std::uint16_t CODE_TURN_BLOCKED        = 81;
     static constexpr std::uint16_t CODE_DYNAMIC_MARGIN      = 82;
@@ -7239,6 +7279,7 @@ struct ReasonConstants {
     static constexpr std::uint16_t CODE_YIELDING            = 93;
     static constexpr std::uint16_t CODE_TURN_LIMITED        = 94;
     static constexpr std::uint16_t CODE_HOLDING             = 95;
+    static constexpr std::uint16_t CODE_AT_PASSAGE          = 96;
     static constexpr std::uint16_t CODE_MAP_STARTED         = 100;
     static constexpr std::uint16_t CODE_POSES_STARTED       = 101;
     static constexpr std::uint16_t CODE_POSES_LOST          = 102;
@@ -7254,6 +7295,7 @@ struct ReasonConstants {
     static constexpr std::uint8_t SUBJECT_GRID_EDGE = 6;
     static constexpr std::uint8_t SUBJECT_SENSOR    = 7;
     static constexpr std::uint8_t SUBJECT_TARGET    = 8;
+    static constexpr std::uint8_t SUBJECT_PASSAGE   = 9;
 
     // motion
     static constexpr std::uint8_t MOTION_UNKNOWN    = 0;
@@ -7297,8 +7339,12 @@ public:
     /// @brief Label of the subject's class; empty when unset.
     /// @warning Borrows the CDR buffer.
     [[nodiscard]] std::string_view label() const noexcept { return edgefirst_msgs_reason_get_label(h()); }
-    /// @brief `ObstacleTrack.id` of the subject; 0 when unset.
-    [[nodiscard]] std::uint32_t track_id() const noexcept { return edgefirst_msgs_reason_get_track_id(h()); }
+    /// @brief Identity of the subject; 0 when unset.
+    ///
+    /// `ObstacleTrack.id` for `SUBJECT_OBSTACLE`, `Target.id` for
+    /// `SUBJECT_TARGET`, and `Passage.id` among the costmap's passages for
+    /// `SUBJECT_PASSAGE`.
+    [[nodiscard]] std::uint32_t subject_id() const noexcept { return edgefirst_msgs_reason_get_subject_id(h()); }
     /// @brief Position of the subject; NaN components when unset.
     [[nodiscard]] geometry_msgs::Point position() const noexcept {
         geometry_msgs::Point p;
@@ -7670,6 +7716,7 @@ public:
     static constexpr std::uint8_t TERM_YIELD             = 5;
     static constexpr std::uint8_t TERM_SEEN_FLOOR        = 6;
     static constexpr std::uint8_t TERM_TARGET            = 7;
+    static constexpr std::uint8_t TERM_PASSAGE           = 8;
 
     [[nodiscard]] Time stamp() const noexcept {
         return {edgefirst_msgs_planner_status_get_stamp_sec(handle()),
@@ -7845,10 +7892,16 @@ public:
         edgefirst_msgs_obstacle_track_get_velocity_covariance(h(), cov.data());
         return cov;
     }
-    /// @brief Radius in metres on the floor; NaN when unknown.
+    /// @brief Radius in metres of the circle on the floor that holds the object; NaN when unknown.
     [[nodiscard]] float radius() const noexcept { return edgefirst_msgs_obstacle_track_get_radius(h()); }
     /// @brief Radius in metres the object's class is expected to have; NaN when unknown.
     [[nodiscard]] float expected_radius() const noexcept { return edgefirst_msgs_obstacle_track_get_expected_radius(h()); }
+    /// @brief Length in metres, along heading, of the box on the floor that holds the object; NaN when unknown.
+    [[nodiscard]] float length() const noexcept { return edgefirst_msgs_obstacle_track_get_length(h()); }
+    /// @brief Width in metres, across heading, of the box on the floor that holds the object; NaN when unknown.
+    [[nodiscard]] float width() const noexcept { return edgefirst_msgs_obstacle_track_get_width(h()); }
+    /// @brief Direction of the box's length, in radians about z from the frame's x axis towards its y axis; NaN when unknown.
+    [[nodiscard]] float heading() const noexcept { return edgefirst_msgs_obstacle_track_get_heading(h()); }
     /// @brief Height in metres of the top of the object above the floor; NaN when unknown.
     [[nodiscard]] float height() const noexcept { return edgefirst_msgs_obstacle_track_get_height(h()); }
     /// @brief Obstacle points of this scan within the radius.
@@ -7974,6 +8027,216 @@ public:
             handle(),
             edgefirst_msgs_obstacle_track_array_get_tracks_len(handle()),
             edgefirst_msgs_obstacle_track_array_get_track
+        };
+    }
+};
+} // namespace edgefirst_msgs
+
+// ---------------------------------------------------------------------------
+// edgefirst_msgs - Passage (view; construct via PassageBuilder)
+// ---------------------------------------------------------------------------
+
+namespace detail {
+
+/**
+ * @internal
+ * @brief Constants of `edgefirst_msgs/Passage`.
+ */
+struct PassageConstants {
+    // kind
+    static constexpr std::uint8_t KIND_UNKNOWN        = 0;
+    static constexpr std::uint8_t KIND_OPENING        = 1;
+    static constexpr std::uint8_t KIND_SWING          = 2;
+    static constexpr std::uint8_t KIND_DOUBLE_SWING   = 3;
+    static constexpr std::uint8_t KIND_SLIDING        = 4;
+    static constexpr std::uint8_t KIND_DOUBLE_SLIDING = 5;
+    static constexpr std::uint8_t KIND_RISING         = 6;
+    static constexpr std::uint8_t KIND_REVOLVING      = 7;
+
+    // state
+    static constexpr std::uint8_t STATE_UNKNOWN     = 0;
+    static constexpr std::uint8_t STATE_CLOSED      = 1;
+    static constexpr std::uint8_t STATE_OPENING     = 2;
+    static constexpr std::uint8_t STATE_OPEN        = 3;
+    static constexpr std::uint8_t STATE_CLOSING     = 4;
+    static constexpr std::uint8_t STATE_PARTLY_OPEN = 5;
+
+    // sources bitmask
+    static constexpr std::uint8_t SOURCE_LIDAR      = 1;
+    static constexpr std::uint8_t SOURCE_CAMERA     = 2;
+    static constexpr std::uint8_t SOURCE_RADAR      = 4;
+    static constexpr std::uint8_t SOURCE_MARKER     = 8;
+    static constexpr std::uint8_t SOURCE_RADIO      = 16;
+    static constexpr std::uint8_t SOURCE_OPERATOR   = 32;
+    static constexpr std::uint8_t SOURCE_MAP        = 64;
+    static constexpr std::uint8_t SOURCE_CONTROLLER = 128;
+
+    // opens
+    static constexpr std::uint8_t OPENS_UNKNOWN     = 0;
+    static constexpr std::uint8_t OPENS_ON_APPROACH = 1;
+    static constexpr std::uint8_t OPENS_ON_REQUEST  = 2;
+    static constexpr std::uint8_t OPENS_BY_PUSH     = 3;
+    static constexpr std::uint8_t OPENS_BY_PERSON   = 4;
+    static constexpr std::uint8_t OPENS_NEVER       = 5;
+};
+
+/**
+ * @internal
+ * @brief CRTP mixin providing every Passage field accessor.
+ *
+ * Shared by the owning `PassageView` and the parent-borrowed
+ * `BorrowedPassageView`. `Derived` supplies `passage_handle()` returning
+ * `const edgefirst_msgs_passage_t*`.
+ */
+template <typename Derived>
+class PassageAccessors : public PassageConstants {
+    [[nodiscard]] const edgefirst_msgs_passage_t* h() const noexcept {
+        return static_cast<const Derived*>(this)->passage_handle();
+    }
+
+public:
+    /// @brief Identity of the passage, chosen by its publisher.
+    [[nodiscard]] std::uint32_t id() const noexcept { return edgefirst_msgs_passage_get_id(h()); }
+    /// @brief One of the `KIND_*` values.
+    [[nodiscard]] std::uint8_t kind() const noexcept { return edgefirst_msgs_passage_get_kind(h()); }
+    /// @brief One of the `STATE_*` values.
+    [[nodiscard]] std::uint8_t state() const noexcept { return edgefirst_msgs_passage_get_state(h()); }
+    /// @brief Bitmask of `SOURCE_*` values.
+    [[nodiscard]] std::uint8_t sources() const noexcept { return edgefirst_msgs_passage_get_sources(h()); }
+    /// @brief One of the `OPENS_*` values.
+    [[nodiscard]] std::uint8_t opens() const noexcept { return edgefirst_msgs_passage_get_opens(h()); }
+    /// @brief Label of the passage's class; empty when unknown.
+    /// @warning Borrows the CDR buffer.
+    [[nodiscard]] std::string_view label() const noexcept { return edgefirst_msgs_passage_get_label(h()); }
+    /// @brief Confidence from 0 to 1 that there is a passage here; NaN when unknown.
+    [[nodiscard]] float confidence() const noexcept { return edgefirst_msgs_passage_get_confidence(h()); }
+    /// @brief First end of the opening; NaN components when unknown.
+    [[nodiscard]] geometry_msgs::Point start() const noexcept {
+        geometry_msgs::Point p;
+        edgefirst_msgs_passage_get_start(h(), &p.x, &p.y, &p.z);
+        return p;
+    }
+    /// @brief Second end of the opening; NaN components when unknown.
+    [[nodiscard]] geometry_msgs::Point end() const noexcept {
+        geometry_msgs::Point p;
+        edgefirst_msgs_passage_get_end(h(), &p.x, &p.y, &p.z);
+        return p;
+    }
+    /// @brief Width in metres open now; NaN when unknown.
+    [[nodiscard]] float clear_width() const noexcept { return edgefirst_msgs_passage_get_clear_width(h()); }
+    /// @brief Angle in radians a leaf turns about its hinge from closed to fully open; NaN when unknown.
+    ///
+    /// Positive when the leaf at start opens to the left of the line from
+    /// start to end. 0 when no leaf swings.
+    [[nodiscard]] float swing() const noexcept { return edgefirst_msgs_passage_get_swing(h()); }
+    /// @brief Angle in radians a leaf is turned from closed now, signed as swing; NaN when unknown.
+    [[nodiscard]] float angle() const noexcept { return edgefirst_msgs_passage_get_angle(h()); }
+    /// @brief Seconds since the passage was last observed; NaN when unknown.
+    [[nodiscard]] float unseen() const noexcept { return edgefirst_msgs_passage_get_unseen(h()); }
+    /// @brief Seconds since state last changed; NaN when unknown.
+    [[nodiscard]] float since_change() const noexcept { return edgefirst_msgs_passage_get_since_change(h()); }
+};
+
+} // namespace detail
+
+/**
+ * @brief A Passage borrowed from its PassageArray.
+ *
+ * Yielded by `PassageArrayView::passages()`. The handle is owned by the
+ * array view; it must NOT be freed and must not outlive that view.
+ *
+ * @warning Do not store past the lifetime of the parent view.
+ */
+class BorrowedPassageView : public detail::PassageAccessors<BorrowedPassageView> {
+    friend class detail::PassageAccessors<BorrowedPassageView>;
+    [[nodiscard]] const edgefirst_msgs_passage_t* passage_handle() const noexcept { return handle_; }
+
+public:
+    BorrowedPassageView() = delete;                                    ///< @brief Deleted: requires a valid handle.
+    BorrowedPassageView(const BorrowedPassageView&) = default;          ///< @brief Trivial copy constructor.
+    BorrowedPassageView& operator=(const BorrowedPassageView&) = delete;  ///< @brief Deleted: prevents storing past parent lifetime.
+    BorrowedPassageView(BorrowedPassageView&&) = default;               ///< @brief Trivial move constructor.
+    BorrowedPassageView& operator=(BorrowedPassageView&&) = delete;     ///< @brief Deleted: prevents reassignment.
+
+    /// @brief Wrap a borrowed child handle.
+    /// @param h Non-null borrowed `edgefirst_msgs_passage_t*` owned by the array view.
+    explicit BorrowedPassageView(const edgefirst_msgs_passage_t* h) noexcept : handle_(h) {}
+
+private:
+    const edgefirst_msgs_passage_t* handle_;
+};
+
+namespace edgefirst_msgs {
+/// @brief Owning view over a standalone `edgefirst_msgs/Passage` message.
+///
+/// A way through that can be open or closed: a door, a gate, a lift door or
+/// a barrier.
+///
+/// Experimental: draft schema for testing the navigation prototype; fields,
+/// constants and the CDR layout are likely to change, including breaking
+/// changes, until the schema is finalized.
+class PassageView : public detail::ViewBaseNoCdr<PassageView, detail::PassageTraits>,
+                    public detail::PassageAccessors<PassageView> {
+    using Base = detail::ViewBaseNoCdr<PassageView, detail::PassageTraits>;
+    friend Base;
+    friend class detail::PassageAccessors<PassageView>;
+    using Base::Base;
+
+    [[nodiscard]] const edgefirst_msgs_passage_t* passage_handle() const noexcept { return handle(); }
+
+public:
+    using Base::from_cdr;
+};
+} // namespace edgefirst_msgs
+
+// ---------------------------------------------------------------------------
+// edgefirst_msgs - PassageArray (view; construct via PassageArrayBuilder)
+// ---------------------------------------------------------------------------
+
+namespace edgefirst_msgs {
+/// @brief Zero-copy view over an `edgefirst_msgs/PassageArray` CDR buffer.
+///
+/// Every passage one source knows.
+///
+/// Experimental: draft schema for testing the navigation prototype; fields,
+/// constants and the CDR layout are likely to change, including breaking
+/// changes, until the schema is finalized.
+class PassageArrayView
+    : public detail::ViewBase<PassageArrayView, detail::PassageArrayTraits> {
+    using Base = detail::ViewBase<PassageArrayView, detail::PassageArrayTraits>;
+    friend Base;
+    using Base::Base;
+public:
+    using Base::from_cdr;
+    using Base::as_cdr;
+
+    [[nodiscard]] Time stamp() const noexcept {
+        return {edgefirst_msgs_passage_array_get_stamp_sec(handle()),
+                edgefirst_msgs_passage_array_get_stamp_nanosec(handle())};
+    }
+    [[nodiscard]] std::string_view frame_id() const noexcept {
+        return edgefirst_msgs_passage_array_get_frame_id(handle());
+    }
+    /// @brief Name of the publisher.
+    /// @warning Borrows the CDR buffer.
+    [[nodiscard]] std::string_view source() const noexcept {
+        return edgefirst_msgs_passage_array_get_source(handle());
+    }
+    /// @brief Number of passages in this message.
+    [[nodiscard]] std::uint32_t passages_len() const noexcept {
+        return edgefirst_msgs_passage_array_get_passages_len(handle());
+    }
+    /// @brief Range adaptor over the passages.
+    /// @return A `detail::ChildRange` yielding `BorrowedPassageView`
+    ///         elements; each yielded child borrows into this view's CDR
+    ///         buffer and is only valid while this view is alive.
+    [[nodiscard]] auto passages() const noexcept {
+        return detail::ChildRange<edgefirst_msgs_passage_array_t,
+                                  BorrowedPassageView,
+                                  decltype(&edgefirst_msgs_passage_array_get_passage)>{
+            handle(),
+            edgefirst_msgs_passage_array_get_passages_len(handle()),
+            edgefirst_msgs_passage_array_get_passage
         };
     }
 };
@@ -8237,14 +8500,15 @@ public:
     static constexpr std::uint8_t MODE_DRIVE   = 2;
 
     // state
-    static constexpr std::uint8_t STATE_UNKNOWN   = 0;
-    static constexpr std::uint8_t STATE_IDLE      = 1;
-    static constexpr std::uint8_t STATE_FOLLOWING = 2;
-    static constexpr std::uint8_t STATE_YIELDING  = 3;
-    static constexpr std::uint8_t STATE_BLOCKED   = 4;
-    static constexpr std::uint8_t STATE_ARRIVED   = 5;
-    static constexpr std::uint8_t STATE_PAUSED    = 6;
-    static constexpr std::uint8_t STATE_HOLDING   = 7;
+    static constexpr std::uint8_t STATE_UNKNOWN    = 0;
+    static constexpr std::uint8_t STATE_IDLE       = 1;
+    static constexpr std::uint8_t STATE_FOLLOWING  = 2;
+    static constexpr std::uint8_t STATE_YIELDING   = 3;
+    static constexpr std::uint8_t STATE_BLOCKED    = 4;
+    static constexpr std::uint8_t STATE_ARRIVED    = 5;
+    static constexpr std::uint8_t STATE_PAUSED     = 6;
+    static constexpr std::uint8_t STATE_HOLDING    = 7;
+    static constexpr std::uint8_t STATE_AT_PASSAGE = 8;
 
     // owner
     static constexpr std::uint8_t OWNER_NONE          = 0;
@@ -8276,6 +8540,7 @@ public:
     static constexpr std::uint8_t TERM_GUARD       = 6;
     static constexpr std::uint8_t TERM_TARGET      = 7;
     static constexpr std::uint8_t TERM_SEEN_FLOOR  = 8;
+    static constexpr std::uint8_t TERM_PASSAGE     = 9;
     [[nodiscard]] Time stamp() const noexcept {
         return {edgefirst_msgs_controller_status_get_stamp_sec(handle()),
                 edgefirst_msgs_controller_status_get_stamp_nanosec(handle())};
@@ -9589,8 +9854,8 @@ public:
             return unexpected<Error>(Error::from_errno("edgefirst_msgs_reason_builder_set_label"));
         return {};
     }
-    ReasonBuilder& track_id(std::uint32_t v) noexcept {
-        edgefirst_msgs_reason_builder_set_track_id(ptr(), v); return *this;
+    ReasonBuilder& subject_id(std::uint32_t v) noexcept {
+        edgefirst_msgs_reason_builder_set_subject_id(ptr(), v); return *this;
     }
     ReasonBuilder& position(const geometry_msgs::Point& v) noexcept {
         edgefirst_msgs_reason_builder_set_position(ptr(), v.x, v.y, v.z);
@@ -9969,6 +10234,15 @@ public:
     ObstacleTrackBuilder& expected_radius(float v) noexcept {
         edgefirst_msgs_obstacle_track_builder_set_expected_radius(ptr(), v); return *this;
     }
+    ObstacleTrackBuilder& length(float v) noexcept {
+        edgefirst_msgs_obstacle_track_builder_set_length(ptr(), v); return *this;
+    }
+    ObstacleTrackBuilder& width(float v) noexcept {
+        edgefirst_msgs_obstacle_track_builder_set_width(ptr(), v); return *this;
+    }
+    ObstacleTrackBuilder& heading(float v) noexcept {
+        edgefirst_msgs_obstacle_track_builder_set_heading(ptr(), v); return *this;
+    }
     ObstacleTrackBuilder& height(float v) noexcept {
         edgefirst_msgs_obstacle_track_builder_set_height(ptr(), v); return *this;
     }
@@ -10039,6 +10313,116 @@ public:
     tracks(span<const edgefirst_msgs_obstacle_track_elem_t> t) noexcept {
         if (edgefirst_msgs_obstacle_track_array_builder_set_tracks(ptr(), t.data(), t.size()) != 0)
             return unexpected<Error>(Error::from_errno("edgefirst_msgs_obstacle_track_array_builder_set_tracks"));
+        return {};
+    }
+};
+} // namespace edgefirst_msgs
+
+// ---------------------------------------------------------------------------
+// edgefirst_msgs - PassageBuilder
+// ---------------------------------------------------------------------------
+
+namespace edgefirst_msgs {
+/// @brief Fluent builder for `edgefirst_msgs::Passage` messages.
+class PassageBuilder
+    : public detail::BuilderBase<PassageBuilder,
+                                 detail::PassageBuilderTraits> {
+    using Base = detail::BuilderBase<PassageBuilder,
+                                     detail::PassageBuilderTraits>;
+    friend Base;
+    using Base::Base;
+public:
+    using Base::create;
+    using Base::build;
+    using Base::encode_into;
+
+    PassageBuilder& id(std::uint32_t v) noexcept {
+        edgefirst_msgs_passage_builder_set_id(ptr(), v); return *this;
+    }
+    PassageBuilder& kind(std::uint8_t v) noexcept {
+        edgefirst_msgs_passage_builder_set_kind(ptr(), v); return *this;
+    }
+    PassageBuilder& state(std::uint8_t v) noexcept {
+        edgefirst_msgs_passage_builder_set_state(ptr(), v); return *this;
+    }
+    PassageBuilder& sources(std::uint8_t v) noexcept {
+        edgefirst_msgs_passage_builder_set_sources(ptr(), v); return *this;
+    }
+    PassageBuilder& opens(std::uint8_t v) noexcept {
+        edgefirst_msgs_passage_builder_set_opens(ptr(), v); return *this;
+    }
+    [[nodiscard]] expected<void, Error> label(const char* s) noexcept {
+        if (edgefirst_msgs_passage_builder_set_label(ptr(), s) != 0)
+            return unexpected<Error>(Error::from_errno("edgefirst_msgs_passage_builder_set_label"));
+        return {};
+    }
+    PassageBuilder& confidence(float v) noexcept {
+        edgefirst_msgs_passage_builder_set_confidence(ptr(), v); return *this;
+    }
+    PassageBuilder& start(const geometry_msgs::Point& v) noexcept {
+        edgefirst_msgs_passage_builder_set_start(ptr(), v.x, v.y, v.z);
+        return *this;
+    }
+    PassageBuilder& end(const geometry_msgs::Point& v) noexcept {
+        edgefirst_msgs_passage_builder_set_end(ptr(), v.x, v.y, v.z);
+        return *this;
+    }
+    PassageBuilder& clear_width(float v) noexcept {
+        edgefirst_msgs_passage_builder_set_clear_width(ptr(), v); return *this;
+    }
+    PassageBuilder& swing(float v) noexcept {
+        edgefirst_msgs_passage_builder_set_swing(ptr(), v); return *this;
+    }
+    PassageBuilder& angle(float v) noexcept {
+        edgefirst_msgs_passage_builder_set_angle(ptr(), v); return *this;
+    }
+    PassageBuilder& unseen(float v) noexcept {
+        edgefirst_msgs_passage_builder_set_unseen(ptr(), v); return *this;
+    }
+    PassageBuilder& since_change(float v) noexcept {
+        edgefirst_msgs_passage_builder_set_since_change(ptr(), v); return *this;
+    }
+};
+} // namespace edgefirst_msgs
+
+// ---------------------------------------------------------------------------
+// edgefirst_msgs - PassageArrayBuilder
+// ---------------------------------------------------------------------------
+
+namespace edgefirst_msgs {
+/// @brief Fluent builder for `edgefirst_msgs::PassageArray` messages.
+class PassageArrayBuilder
+    : public detail::BuilderBase<PassageArrayBuilder,
+                                 detail::PassageArrayBuilderTraits> {
+    using Base = detail::BuilderBase<PassageArrayBuilder,
+                                     detail::PassageArrayBuilderTraits>;
+    friend Base;
+    using Base::Base;
+public:
+    using Base::create;
+    using Base::build;
+    using Base::encode_into;
+
+    PassageArrayBuilder& stamp(Time t) noexcept {
+        edgefirst_msgs_passage_array_builder_set_stamp(ptr(), t.sec, t.nanosec);
+        return *this;
+    }
+    [[nodiscard]] expected<void, Error> frame_id(const char* s) noexcept {
+        if (edgefirst_msgs_passage_array_builder_set_frame_id(ptr(), s) != 0)
+            return unexpected<Error>(Error::from_errno("edgefirst_msgs_passage_array_builder_set_frame_id"));
+        return {};
+    }
+    [[nodiscard]] expected<void, Error> source(const char* s) noexcept {
+        if (edgefirst_msgs_passage_array_builder_set_source(ptr(), s) != 0)
+            return unexpected<Error>(Error::from_errno("edgefirst_msgs_passage_array_builder_set_source"));
+        return {};
+    }
+    /// @brief Set the passages array (BORROWED — each element's label
+    ///        pointer must remain valid until next setter/build/free).
+    [[nodiscard]] expected<void, Error>
+    passages(span<const edgefirst_msgs_passage_elem_t> p) noexcept {
+        if (edgefirst_msgs_passage_array_builder_set_passages(ptr(), p.data(), p.size()) != 0)
+            return unexpected<Error>(Error::from_errno("edgefirst_msgs_passage_array_builder_set_passages"));
         return {};
     }
 };

@@ -162,7 +162,7 @@ class _Reason(IdlStruct, typename="edgefirst_msgs/Reason"):
     motion: uint8 = 0
     side: uint8 = 0
     label: str = ""
-    track_id: uint32 = 0
+    subject_id: uint32 = 0
     position: _legacy_geometry_msgs.Point = default_field(_NAN_POINT)
     distance: float32 = _NAN
     along: float32 = _NAN
@@ -253,6 +253,9 @@ class _ObstacleTrack(IdlStruct, typename="edgefirst_msgs/ObstacleTrack"):
     velocity_covariance: array[float32, 4] = default_field([_NAN] * 4)
     radius: float32 = _NAN
     expected_radius: float32 = _NAN
+    length: float32 = _NAN
+    width: float32 = _NAN
+    heading: float32 = _NAN
     height: float32 = _NAN
     points: uint32 = 0
     age: float32 = _NAN
@@ -266,6 +269,31 @@ class _ObstacleTrack(IdlStruct, typename="edgefirst_msgs/ObstacleTrack"):
 class _ObstacleTrackArray(IdlStruct, typename="edgefirst_msgs/ObstacleTrackArray"):
     header: _legacy_edgefirst_msgs.Header
     tracks: sequence[_ObstacleTrack] = default_field([])
+
+
+@dataclass
+class _Passage(IdlStruct, typename="edgefirst_msgs/Passage"):
+    id: uint32 = 0
+    kind: uint8 = 0
+    state: uint8 = 0
+    sources: uint8 = 0
+    opens: uint8 = 0
+    label: str = ""
+    confidence: float32 = _NAN
+    start: _legacy_geometry_msgs.Point = default_field(_NAN_POINT)
+    end: _legacy_geometry_msgs.Point = default_field(_NAN_POINT)
+    clear_width: float32 = _NAN
+    swing: float32 = _NAN
+    angle: float32 = _NAN
+    unseen: float32 = _NAN
+    since_change: float32 = _NAN
+
+
+@dataclass
+class _PassageArray(IdlStruct, typename="edgefirst_msgs/PassageArray"):
+    header: _legacy_edgefirst_msgs.Header
+    source: str = ""
+    passages: sequence[_Passage] = default_field([])
 
 
 @dataclass
@@ -1015,7 +1043,7 @@ def gen_edgefirst_msgs():
         motion=4,    # MOTION_CROSSING
         side=1,      # SIDE_LEFT
         label="person",
-        track_id=17,
+        subject_id=17,
         position=_lg_geo.Point(x=1.25, y=-0.5, z=0.0),
         distance=2.5, along=1.75, time_in=0.5, time_out=3.25, eta=2.0,
         value=0.125, limit=0.375)
@@ -1104,7 +1132,7 @@ def gen_edgefirst_msgs():
                           motion=2,    # MOTION_TOWARDS
                           side=2,      # SIDE_RIGHT
                           label="forklift",
-                          track_id=23,
+                          subject_id=23,
                           position=_lg_geo.Point(x=5.5, y=-2.0, z=0.0),
                           distance=5.75, along=5.0, time_in=4.5, time_out=7.0,
                           eta=6.25),
@@ -1136,7 +1164,8 @@ def gen_edgefirst_msgs():
         velocity=_lg_geo.Vector3(x=0.5, y=0.25, z=0.0),
         position_covariance=[0.5, 0.125, 0.125, 0.25],
         velocity_covariance=[1.0, -0.0625, -0.0625, 2.0],
-        radius=0.375, expected_radius=0.25, height=1.75,
+        radius=0.375, expected_radius=0.25,
+        length=0.625, width=0.3125, heading=-2.5, height=1.75,
         points=57, age=12.5, unseen=0.0, prediction_step=0.5,
         prediction=[
             _lg_geo.Point(x=2.75, y=-1.125, z=0.0),
@@ -1155,7 +1184,8 @@ def gen_edgefirst_msgs():
         velocity=_lg_geo.Vector3(x=-1.5, y=0.0, z=0.0),
         position_covariance=[0.25, 0.0, 0.0, 0.25],
         velocity_covariance=[0.5, 0.0, 0.0, 0.5],
-        radius=1.25, expected_radius=1.5, height=2.25,
+        radius=1.25, expected_radius=1.5,
+        length=2.0, width=1.125, heading=3.0, height=2.25,
         points=0, age=3.5, unseen=0.75, prediction_step=1.0,
         prediction=[_lg_geo.Point(x=4.0, y=-2.0, z=0.0)],
         prediction_sigma=[0.75])
@@ -1173,6 +1203,42 @@ def gen_edgefirst_msgs():
                   tracks=[_person, _forklift, _unlabelled]))
     write_cdr("edgefirst_msgs", "ObstacleTrackArray_empty",
               _ObstacleTrackArray(header=_ns_empty_header))
+
+    # Passage — three passages whose labels differ in length; the last has
+    # only an id.
+    _door = _Passage(
+        id=3,
+        kind=2,        # KIND_SWING
+        state=5,       # STATE_PARTLY_OPEN
+        sources=67,    # SOURCE_LIDAR | SOURCE_CAMERA | SOURCE_MAP
+        opens=4,       # OPENS_BY_PERSON
+        label="door",
+        confidence=0.875,
+        start=_lg_geo.Point(x=4.0, y=1.5, z=0.0),
+        end=_lg_geo.Point(x=4.0, y=2.375, z=0.0),
+        clear_width=0.375, swing=1.5, angle=0.5,
+        unseen=0.25, since_change=12.5)
+    _barrier = _Passage(
+        id=4,
+        kind=6,        # KIND_RISING
+        state=2,       # STATE_OPENING
+        sources=136,   # SOURCE_MARKER | SOURCE_CONTROLLER
+        opens=1,       # OPENS_ON_APPROACH
+        label="barrier",
+        confidence=1.0,
+        start=_lg_geo.Point(x=-2.0, y=6.0, z=0.125),
+        end=_lg_geo.Point(x=1.0, y=6.5, z=0.25),
+        clear_width=1.25, swing=0.0, angle=-0.75,
+        unseen=0.0625, since_change=1.75)
+    _unnamed = _Passage(id=5)
+    write_cdr("edgefirst_msgs", "Passage", _door)
+    write_cdr("edgefirst_msgs", "Passage_empty", _Passage())
+    write_cdr("edgefirst_msgs", "PassageArray",
+              _PassageArray(
+                  header=_ns_header, source="costmap",
+                  passages=[_door, _barrier, _unnamed]))
+    write_cdr("edgefirst_msgs", "PassageArray_empty",
+              _PassageArray(header=_ns_empty_header))
 
     # SurfaceGrid — 4 x 3 cells over four classes.
     _sg_info = _legacy_nav_msgs.MapMetaData(
@@ -1245,7 +1311,7 @@ def gen_edgefirst_msgs():
                       angular=_lg_geo.Vector3(x=-0.25, y=0.5, z=0.1875)),
                   reason=_Reason(
                       code=80, subject=1, motion=2, side=3,
-                      label="person", track_id=17,
+                      label="person", subject_id=17,
                       position=_lg_geo.Point(x=1.5, y=0.25, z=0.0),
                       distance=1.75, along=1.5,
                       time_in=1.25, time_out=3.5, eta=2.25,

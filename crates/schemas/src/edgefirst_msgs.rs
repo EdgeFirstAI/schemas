@@ -12,7 +12,8 @@
 //! Experimental (navigation prototype; may change incompatibly):
 //! `Reason` (`ReasonView`), `Target` (`TargetView`), `CostmapStatus`,
 //! `PlannerStatus`, `ControllerStatus`, `ObstacleTrack`
-//! (`ObstacleTrackView`), `ObstacleTrackArray`, `SurfaceGrid`, `LidarInfo`
+//! (`ObstacleTrackView`), `ObstacleTrackArray`, `Passage` (`PassageView`),
+//! `PassageArray`, `SurfaceGrid`, `LidarInfo`
 
 use crate::builtin_interfaces::{Duration, Time};
 use crate::cdr::*;
@@ -3652,22 +3653,22 @@ fn size_string_seq(s: &mut CdrSizer, values: &[&str]) {
 //
 // CDR layout, standalone:
 //
-//   code      CDR_HEADER_SIZE + 0  (u16)
-//   subject   CDR_HEADER_SIZE + 2  (u8)
-//   motion    CDR_HEADER_SIZE + 3  (u8)
-//   side      CDR_HEADER_SIZE + 4  (u8)
-//   label     CDR_HEADER_SIZE + 8  (string)
+//   code        CDR_HEADER_SIZE + 0  (u16)
+//   subject     CDR_HEADER_SIZE + 2  (u8)
+//   motion      CDR_HEADER_SIZE + 3  (u8)
+//   side        CDR_HEADER_SIZE + 4  (u8)
+//   label       CDR_HEADER_SIZE + 8  (string)
 //   → pad to 4 → offsets[0]:
-//   track_id  offsets[0]           (u32)
+//   subject_id  offsets[0]           (u32)
 //   → pad to 8 → offsets[1]:
-//   position  offsets[1] + 0       (Point, 24 B)
-//   distance  offsets[1] + 24      (f32)
-//   along     offsets[1] + 28      (f32)
-//   time_in   offsets[1] + 32      (f32)
-//   time_out  offsets[1] + 36      (f32)
-//   eta       offsets[1] + 40      (f32)
-//   value     offsets[1] + 44      (f32)
-//   limit     offsets[1] + 48      (f32)
+//   position    offsets[1] + 0       (Point, 24 B)
+//   distance    offsets[1] + 24      (f32)
+//   along       offsets[1] + 28      (f32)
+//   time_in     offsets[1] + 32      (f32)
+//   time_out    offsets[1] + 36      (f32)
+//   eta         offsets[1] + 40      (f32)
+//   value       offsets[1] + 44      (f32)
+//   limit       offsets[1] + 48      (f32)
 //
 // Nested in another message the same fields follow one another from the
 // position the parent gives, with the same padding rules. A Reason ends on
@@ -3724,6 +3725,9 @@ pub mod reason {
     /// base reaches it. `value` is the overlap and `limit` the margin, in
     /// seconds.
     pub const CODE_COLLISION_PREDICTED: u16 = 27;
+    /// Planner: the path stops at a passage that is not open. `value` is
+    /// the time waited at it and `limit` the wait limit, in seconds.
+    pub const CODE_PASSAGE_CLOSED: u16 = 28;
 
     /// Planner: the goal was set or moved.
     pub const CODE_NEW_GOAL: u16 = 40;
@@ -3754,6 +3758,8 @@ pub mod reason {
     /// Planner: the path was planned again because the target moved.
     /// `value` is the distance moved and `limit` the tolerance, in metres.
     pub const CODE_TARGET_MOVED: u16 = 50;
+    /// Planner: a passage on the way opened and the path leads through it.
+    pub const CODE_PASSAGE_OPENED: u16 = 51;
 
     /// Planner: a tracked obstacle is predicted to reach the corridor.
     pub const CODE_WILL_ENTER: u16 = 60;
@@ -3788,6 +3794,9 @@ pub mod reason {
     /// Planner: the path is longer than the cheapest so the target's
     /// position stays in view. `value` is the extra length in metres.
     pub const CODE_KEEPING_VIEW: u16 = 70;
+    /// Planner: the path leads through a passage. `value` is the width open
+    /// and `limit` the width needed, in metres.
+    pub const CODE_PASSAGE_AHEAD: u16 = 71;
 
     /// Controller: the swept footprint reaches an obstacle. `value` is the
     /// free distance and `limit` the stopping distance, in metres.
@@ -3832,6 +3841,9 @@ pub mod reason {
     /// Controller: at the standoff from the target. `value` is the distance
     /// to the target and `limit` the standoff, in metres.
     pub const CODE_HOLDING: u16 = 95;
+    /// Controller: stopped short of a passage that is not open. `value` is
+    /// the time stopped and `limit` the wait limit, in seconds.
+    pub const CODE_AT_PASSAGE: u16 = 96;
 
     /// Costmap: the service started or was reset.
     pub const CODE_MAP_STARTED: u16 = 100;
@@ -3861,6 +3873,8 @@ pub mod reason {
     pub const SUBJECT_SENSOR: u8 = 7;
     /// The target the planner holds.
     pub const SUBJECT_TARGET: u8 = 8;
+    /// A door, a gate or another passage.
+    pub const SUBJECT_PASSAGE: u8 = 9;
 
     pub const MOTION_UNKNOWN: u8 = 0;
     pub const MOTION_STATIONARY: u8 = 1;
@@ -3895,7 +3909,7 @@ const REASON_TAIL_LEN: usize = 52;
 /// breaking changes, until the schema is finalized.
 ///
 /// A `code()` of [`reason::CODE_NONE`] is no reason. Unset text is `""`,
-/// unset scalars are NaN, unset enums and `track_id()` are 0. `position()`
+/// unset scalars are NaN, unset enums and `subject_id()` are 0. `position()`
 /// is in the frame of the header of the message that carries the reason.
 pub struct Reason<B> {
     buf: B,
@@ -3917,7 +3931,7 @@ impl<B> Reason<B> {
 ///
 /// Also the input the builders of those messages take. `Default` is the
 /// unset reason: [`reason::CODE_NONE`], empty label, zero enums and
-/// `track_id`, NaN position and scalars.
+/// `subject_id`, NaN position and scalars.
 #[derive(Copy, Clone, Debug)]
 pub struct ReasonView<'a> {
     /// One of the [`reason`] `CODE_*` values.
@@ -3930,8 +3944,11 @@ pub struct ReasonView<'a> {
     pub side: u8,
     /// Label of the subject's class.
     pub label: &'a str,
-    /// `ObstacleTrack` id of the subject; 0 when unset.
-    pub track_id: u32,
+    /// Identity of the subject: the `ObstacleTrack` id for
+    /// [`reason::SUBJECT_OBSTACLE`], the `Target` id for
+    /// [`reason::SUBJECT_TARGET`], the `Passage` id for
+    /// [`reason::SUBJECT_PASSAGE`]; 0 when unset.
+    pub subject_id: u32,
     /// Position of the subject.
     pub position: Point,
     /// Distance in metres from the base to the subject along the floor.
@@ -3958,7 +3975,7 @@ impl Default for ReasonView<'_> {
             motion: reason::MOTION_UNKNOWN,
             side: reason::SIDE_UNKNOWN,
             label: "",
-            track_id: 0,
+            subject_id: 0,
             position: NAN_POINT,
             distance: f32::NAN,
             along: f32::NAN,
@@ -3977,7 +3994,7 @@ pub(crate) fn scan_reason_element<'a>(c: &mut CdrCursor<'a>) -> Result<ReasonVie
     let motion = c.read_u8()?;
     let side = c.read_u8()?;
     let label = c.read_string()?;
-    let track_id = c.read_u32()?;
+    let subject_id = c.read_u32()?;
     let position = Point::read_cdr(c)?;
     let distance = c.read_f32()?;
     let along = c.read_f32()?;
@@ -3992,7 +4009,7 @@ pub(crate) fn scan_reason_element<'a>(c: &mut CdrCursor<'a>) -> Result<ReasonVie
         motion,
         side,
         label,
-        track_id,
+        subject_id,
         position,
         distance,
         along,
@@ -4010,7 +4027,7 @@ pub(crate) fn write_reason_element(w: &mut CdrWriter<'_>, r: &ReasonView<'_>) {
     w.write_u8(r.motion);
     w.write_u8(r.side);
     w.write_string(r.label);
-    w.write_u32(r.track_id);
+    w.write_u32(r.subject_id);
     r.position.write_cdr(w);
     w.write_f32(r.distance);
     w.write_f32(r.along);
@@ -4096,8 +4113,11 @@ impl<B: AsRef<[u8]>> Reason<B> {
     pub fn label(&self) -> &str {
         rd_string(self.buf.as_ref(), CDR_HEADER_SIZE + 8).0
     }
-    /// `ObstacleTrack` id of the subject; 0 when unset.
-    pub fn track_id(&self) -> u32 {
+    /// Identity of the subject: the `ObstacleTrack` id for
+    /// [`reason::SUBJECT_OBSTACLE`], the `Target` id for
+    /// [`reason::SUBJECT_TARGET`], the `Passage` id for
+    /// [`reason::SUBJECT_PASSAGE`]; 0 when unset.
+    pub fn subject_id(&self) -> u32 {
         rd_u32(self.buf.as_ref(), self.offsets[0])
     }
     /// Position of the subject; NaN when unset.
@@ -4170,7 +4190,7 @@ pub struct ReasonBuilder<'a> {
     motion: u8,
     side: u8,
     label: std::borrow::Cow<'a, str>,
-    track_id: u32,
+    subject_id: u32,
     position: Point,
     distance: f32,
     along: f32,
@@ -4189,7 +4209,7 @@ impl<'a> Default for ReasonBuilder<'a> {
             motion: reason::MOTION_UNKNOWN,
             side: reason::SIDE_UNKNOWN,
             label: std::borrow::Cow::Borrowed(""),
-            track_id: 0,
+            subject_id: 0,
             position: NAN_POINT,
             distance: f32::NAN,
             along: f32::NAN,
@@ -4227,8 +4247,8 @@ impl<'a> ReasonBuilder<'a> {
         self.label = s.into();
         self
     }
-    pub fn track_id(&mut self, v: u32) -> &mut Self {
-        self.track_id = v;
+    pub fn subject_id(&mut self, v: u32) -> &mut Self {
+        self.subject_id = v;
         self
     }
     pub fn position(&mut self, p: Point) -> &mut Self {
@@ -4272,7 +4292,7 @@ impl<'a> ReasonBuilder<'a> {
             motion: self.motion,
             side: self.side,
             label: &self.label,
-            track_id: self.track_id,
+            subject_id: self.subject_id,
             position: self.position,
             distance: self.distance,
             along: self.along,
@@ -4333,7 +4353,7 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Reason<B> {
     pub fn set_side(&mut self, v: u8) -> Result<(), CdrError> {
         wr_u8(self.buf.as_mut(), CDR_HEADER_SIZE + 4, v)
     }
-    pub fn set_track_id(&mut self, v: u32) -> Result<(), CdrError> {
+    pub fn set_subject_id(&mut self, v: u32) -> Result<(), CdrError> {
         wr_u32(self.buf.as_mut(), self.offsets[0], v)
     }
     pub fn set_position(&mut self, p: Point) -> Result<(), CdrError> {
@@ -5438,6 +5458,8 @@ pub mod planner_status {
     pub const TERM_SEEN_FLOOR: u8 = 6;
     /// The target's speed, near the standoff.
     pub const TERM_TARGET: u8 = 7;
+    /// Passing through a passage.
+    pub const TERM_PASSAGE: u8 = 8;
 }
 
 /// `edgefirst_msgs/msg/PlannerStatus`: counters and state published by the
@@ -5994,6 +6016,8 @@ pub mod controller_status {
     pub const STATE_PAUSED: u8 = 6;
     /// At the standoff from the target, until it moves.
     pub const STATE_HOLDING: u8 = 7;
+    /// Stopped short of a passage until it opens.
+    pub const STATE_AT_PASSAGE: u8 = 8;
 
     pub const OWNER_NONE: u8 = 0;
     /// The path follower.
@@ -6038,6 +6062,8 @@ pub mod controller_status {
     pub const TERM_TARGET: u8 = 7;
     /// Stopping within the part of the path on floor known to be free.
     pub const TERM_SEEN_FLOOR: u8 = 8;
+    /// Passing through a passage.
+    pub const TERM_PASSAGE: u8 = 9;
 }
 
 /// `edgefirst_msgs/msg/ControllerStatus`: counters and state published by
@@ -6521,12 +6547,15 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> ControllerStatus<B> {
 //   velocity_covariance  offsets[1] + 64       (f32[4])
 //   radius               offsets[1] + 80       (f32)
 //   expected_radius      offsets[1] + 84       (f32)
-//   height               offsets[1] + 88       (f32)
-//   points               offsets[1] + 92       (u32)
-//   age                  offsets[1] + 96       (f32)
-//   unseen               offsets[1] + 100      (f32)
-//   prediction_step      offsets[1] + 104      (f32)
-//   prediction           offsets[1] + 108      (u32 count, then Point elements at +112)
+//   length               offsets[1] + 88       (f32)
+//   width                offsets[1] + 92       (f32)
+//   heading              offsets[1] + 96       (f32)
+//   height               offsets[1] + 100      (f32)
+//   points               offsets[1] + 104      (u32)
+//   age                  offsets[1] + 108      (f32)
+//   unseen               offsets[1] + 112      (f32)
+//   prediction_step      offsets[1] + 116      (f32)
+//   prediction           offsets[1] + 120      (u32 count, pad to 8, then Point elements at +128)
 //   → offsets[2]:
 //   prediction_sigma     offsets[2]            (u32 count, then f32 elements)
 //
@@ -6553,10 +6582,10 @@ pub mod obstacle_track {
 }
 
 /// Smallest encoded size of an ObstacleTrack, used to bound sequence counts.
-const OBSTACLE_TRACK_MIN_LEN: usize = 136;
+const OBSTACLE_TRACK_MIN_LEN: usize = 152;
 
 /// Bytes from the start of `position` to the count of `prediction`.
-const OBSTACLE_TRACK_FIXED_LEN: usize = 108;
+const OBSTACLE_TRACK_FIXED_LEN: usize = 120;
 
 /// `edgefirst_msgs/msg/ObstacleTrack`: one object on the floor followed from
 /// scan to scan.
@@ -6565,9 +6594,10 @@ const OBSTACLE_TRACK_FIXED_LEN: usize = 108;
 /// Fields, constants and the CDR layout are likely to change, including
 /// breaking changes, until the schema is finalized.
 ///
-/// Positions and velocities are on the floor, in the frame of the header of
-/// the [`ObstacleTrackArray`] that carries the track. Unknown scalars are
-/// NaN; unknown enums are 0; an unknown label is `""`.
+/// Positions and velocities are in the frame of the header of the
+/// [`ObstacleTrackArray`] that carries the track; the z of a position is the
+/// height of the floor there. Unknown scalars are NaN; unknown enums are 0;
+/// an unknown label is `""`.
 pub struct ObstacleTrack<B> {
     buf: B,
     offsets: [usize; 3],
@@ -6613,10 +6643,19 @@ pub struct ObstacleTrackView<'a> {
     pub position_covariance: [f32; 4],
     /// Covariance of velocity in x and y, 2 by 2, row-major, in (m/s)².
     pub velocity_covariance: [f32; 4],
-    /// Radius in metres on the floor.
+    /// Radius in metres of the circle on the floor that holds the object.
     pub radius: f32,
     /// Radius in metres the object's class is expected to have.
     pub expected_radius: f32,
+    /// Length in metres, along `heading`, of the box on the floor that
+    /// holds the object; NaN when unknown.
+    pub length: f32,
+    /// Width in metres, across `heading`, of the box on the floor that
+    /// holds the object; NaN when unknown.
+    pub width: f32,
+    /// Direction of the box's length, in radians about z from the frame's
+    /// x axis towards its y axis; NaN when unknown.
+    pub heading: f32,
     /// Height in metres of the top of the object above the floor.
     pub height: f32,
     /// Obstacle points of this scan within the radius.
@@ -6650,6 +6689,9 @@ impl Default for ObstacleTrackView<'_> {
             velocity_covariance: [f32::NAN; 4],
             radius: f32::NAN,
             expected_radius: f32::NAN,
+            length: f32::NAN,
+            width: f32::NAN,
+            heading: f32::NAN,
             height: f32::NAN,
             points: 0,
             age: f32::NAN,
@@ -6681,6 +6723,9 @@ pub(crate) fn scan_obstacle_track_element<'a>(
     let velocity_covariance = scan_f32x4(c)?;
     let radius = c.read_f32()?;
     let expected_radius = c.read_f32()?;
+    let length = c.read_f32()?;
+    let width = c.read_f32()?;
+    let heading = c.read_f32()?;
     let height = c.read_f32()?;
     let points = c.read_u32()?;
     let age = c.read_f32()?;
@@ -6702,6 +6747,9 @@ pub(crate) fn scan_obstacle_track_element<'a>(
         velocity_covariance,
         radius,
         expected_radius,
+        length,
+        width,
+        heading,
         height,
         points,
         age,
@@ -6730,6 +6778,9 @@ pub(crate) fn write_obstacle_track_element(w: &mut CdrWriter<'_>, t: &ObstacleTr
     }
     w.write_f32(t.radius);
     w.write_f32(t.expected_radius);
+    w.write_f32(t.length);
+    w.write_f32(t.width);
+    w.write_f32(t.heading);
     w.write_f32(t.height);
     w.write_u32(t.points);
     w.write_f32(t.age);
@@ -6851,7 +6902,7 @@ impl<B: AsRef<[u8]>> ObstacleTrack<B> {
     pub fn velocity_covariance(&self) -> [f32; 4] {
         rd_f32x4(self.buf.as_ref(), self.offsets[1] + 64)
     }
-    /// Radius in metres on the floor.
+    /// Radius in metres of the circle on the floor that holds the object.
     pub fn radius(&self) -> f32 {
         rd_f32(self.buf.as_ref(), self.offsets[1] + 80)
     }
@@ -6859,35 +6910,53 @@ impl<B: AsRef<[u8]>> ObstacleTrack<B> {
     pub fn expected_radius(&self) -> f32 {
         rd_f32(self.buf.as_ref(), self.offsets[1] + 84)
     }
+    /// Length in metres, along `heading()`, of the box on the floor that
+    /// holds the object; NaN when unknown.
+    pub fn length(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 88)
+    }
+    /// Width in metres, across `heading()`, of the box on the floor that
+    /// holds the object; NaN when unknown.
+    pub fn width(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 92)
+    }
+    /// Direction of the box's length, in radians about z from the frame's
+    /// x axis towards its y axis; NaN when unknown.
+    pub fn heading(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 96)
+    }
     /// Height in metres of the top of the object above the floor.
     pub fn height(&self) -> f32 {
-        rd_f32(self.buf.as_ref(), self.offsets[1] + 88)
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 100)
     }
     /// Obstacle points of this scan within the radius.
     pub fn points(&self) -> u32 {
-        rd_u32(self.buf.as_ref(), self.offsets[1] + 92)
+        rd_u32(self.buf.as_ref(), self.offsets[1] + 104)
     }
     /// Seconds since the track began.
     pub fn age(&self) -> f32 {
-        rd_f32(self.buf.as_ref(), self.offsets[1] + 96)
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 108)
     }
     /// Seconds since the track was last matched to a measurement.
     pub fn unseen(&self) -> f32 {
-        rd_f32(self.buf.as_ref(), self.offsets[1] + 100)
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 112)
     }
     /// Seconds between the entries of `prediction()`; 0 when there is none.
     pub fn prediction_step(&self) -> f32 {
-        rd_f32(self.buf.as_ref(), self.offsets[1] + 104)
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 116)
     }
     /// Number of entries in `prediction()`.
     pub fn prediction_len(&self) -> u32 {
-        rd_u32(self.buf.as_ref(), self.offsets[1] + 108)
+        rd_u32(
+            self.buf.as_ref(),
+            self.offsets[1] + OBSTACLE_TRACK_FIXED_LEN,
+        )
     }
     /// Predicted positions after 1, 2, 3 … steps.
     pub fn prediction(&self) -> PointSeq<'_> {
         let b = self.buf.as_ref();
-        let start = self.offsets[1] + 112;
-        let count = rd_u32(b, self.offsets[1] + 108) as usize;
+        let start = self.offsets[1] + OBSTACLE_TRACK_FIXED_LEN + 8;
+        let count = rd_u32(b, self.offsets[1] + OBSTACLE_TRACK_FIXED_LEN) as usize;
         PointSeq(PointSeqRepr::Cdr(
             &b[start..start + count * Point::CDR_SIZE],
         ))
@@ -6947,6 +7016,9 @@ pub struct ObstacleTrackBuilder<'a> {
     velocity_covariance: [f32; 4],
     radius: f32,
     expected_radius: f32,
+    length: f32,
+    width: f32,
+    heading: f32,
     height: f32,
     points: u32,
     age: f32,
@@ -6972,6 +7044,9 @@ impl<'a> Default for ObstacleTrackBuilder<'a> {
             velocity_covariance: [f32::NAN; 4],
             radius: f32::NAN,
             expected_radius: f32::NAN,
+            length: f32::NAN,
+            width: f32::NAN,
+            heading: f32::NAN,
             height: f32::NAN,
             points: 0,
             age: f32::NAN,
@@ -7040,6 +7115,18 @@ impl<'a> ObstacleTrackBuilder<'a> {
         self.expected_radius = v;
         self
     }
+    pub fn length(&mut self, v: f32) -> &mut Self {
+        self.length = v;
+        self
+    }
+    pub fn width(&mut self, v: f32) -> &mut Self {
+        self.width = v;
+        self
+    }
+    pub fn heading(&mut self, v: f32) -> &mut Self {
+        self.heading = v;
+        self
+    }
     pub fn height(&mut self, v: f32) -> &mut Self {
         self.height = v;
         self
@@ -7088,6 +7175,9 @@ impl<'a> ObstacleTrackBuilder<'a> {
             velocity_covariance: self.velocity_covariance,
             radius: self.radius,
             expected_radius: self.expected_radius,
+            length: self.length,
+            width: self.width,
+            heading: self.heading,
             height: self.height,
             points: self.points,
             age: self.age,
@@ -7176,20 +7266,29 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> ObstacleTrack<B> {
     pub fn set_expected_radius(&mut self, v: f32) -> Result<(), CdrError> {
         wr_f32(self.buf.as_mut(), self.offsets[1] + 84, v)
     }
-    pub fn set_height(&mut self, v: f32) -> Result<(), CdrError> {
+    pub fn set_length(&mut self, v: f32) -> Result<(), CdrError> {
         wr_f32(self.buf.as_mut(), self.offsets[1] + 88, v)
     }
-    pub fn set_points(&mut self, v: u32) -> Result<(), CdrError> {
-        wr_u32(self.buf.as_mut(), self.offsets[1] + 92, v)
+    pub fn set_width(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 92, v)
     }
-    pub fn set_age(&mut self, v: f32) -> Result<(), CdrError> {
+    pub fn set_heading(&mut self, v: f32) -> Result<(), CdrError> {
         wr_f32(self.buf.as_mut(), self.offsets[1] + 96, v)
     }
-    pub fn set_unseen(&mut self, v: f32) -> Result<(), CdrError> {
+    pub fn set_height(&mut self, v: f32) -> Result<(), CdrError> {
         wr_f32(self.buf.as_mut(), self.offsets[1] + 100, v)
     }
+    pub fn set_points(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), self.offsets[1] + 104, v)
+    }
+    pub fn set_age(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 108, v)
+    }
+    pub fn set_unseen(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 112, v)
+    }
     pub fn set_prediction_step(&mut self, v: f32) -> Result<(), CdrError> {
-        wr_f32(self.buf.as_mut(), self.offsets[1] + 104, v)
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 116, v)
     }
 }
 
@@ -7392,6 +7491,792 @@ impl<'a> ObstacleTrackArrayBuilder<'a> {
 }
 
 impl<B: AsRef<[u8]> + AsMut<[u8]>> ObstacleTrackArray<B> {
+    pub fn set_stamp(&mut self, t: Time) -> Result<(), CdrError> {
+        wr_time(self.buf.as_mut(), CDR_HEADER_SIZE, t)
+    }
+}
+
+// ── Passage<B> — edgefirst_msgs/msg/Passage ─────────────────────────
+//
+// CDR layout, standalone:
+//
+//   id            CDR_HEADER_SIZE + 0   (u32)
+//   kind          CDR_HEADER_SIZE + 4   (u8)
+//   state         CDR_HEADER_SIZE + 5   (u8)
+//   sources       CDR_HEADER_SIZE + 6   (u8)
+//   opens         CDR_HEADER_SIZE + 7   (u8)
+//   label         CDR_HEADER_SIZE + 8   (string)
+//   → pad to 4 → offsets[0]:
+//   confidence    offsets[0]            (f32)
+//   → pad to 8 → offsets[1]:
+//   start         offsets[1] + 0        (Point, 24 B)
+//   end           offsets[1] + 24       (Point, 24 B)
+//   clear_width   offsets[1] + 48       (f32)
+//   swing         offsets[1] + 52       (f32)
+//   angle         offsets[1] + 56       (f32)
+//   unseen        offsets[1] + 60       (f32)
+//   since_change  offsets[1] + 64       (f32)
+//
+// Nested in a sequence the same fields follow one another from a 4-byte
+// boundary, with the same padding rules.
+
+/// Constants for [`Passage`] fields.
+///
+/// **Experimental:** values may change until the schema is finalized.
+pub mod passage {
+    pub const KIND_UNKNOWN: u8 = 0;
+    /// Nothing closes it.
+    pub const KIND_OPENING: u8 = 1;
+    /// One leaf hinged at `start`.
+    pub const KIND_SWING: u8 = 2;
+    /// Leaves hinged at `start` and at `end`.
+    pub const KIND_DOUBLE_SWING: u8 = 3;
+    /// One panel slides from `end` towards `start`.
+    pub const KIND_SLIDING: u8 = 4;
+    /// Panels slide apart from the middle.
+    pub const KIND_DOUBLE_SLIDING: u8 = 5;
+    /// Rises clear of the floor: a shutter, an overhead door or a barrier
+    /// arm.
+    pub const KIND_RISING: u8 = 6;
+    pub const KIND_REVOLVING: u8 = 7;
+
+    pub const STATE_UNKNOWN: u8 = 0;
+    pub const STATE_CLOSED: u8 = 1;
+    pub const STATE_OPENING: u8 = 2;
+    pub const STATE_OPEN: u8 = 3;
+    pub const STATE_CLOSING: u8 = 4;
+    /// At rest, neither closed nor fully open.
+    pub const STATE_PARTLY_OPEN: u8 = 5;
+
+    /// `sources` bit: LiDAR.
+    pub const SOURCE_LIDAR: u8 = 1;
+    /// `sources` bit: camera.
+    pub const SOURCE_CAMERA: u8 = 2;
+    /// `sources` bit: radar.
+    pub const SOURCE_RADAR: u8 = 4;
+    /// `sources` bit: a fiducial marker.
+    pub const SOURCE_MARKER: u8 = 8;
+    /// `sources` bit: a radio tag.
+    pub const SOURCE_RADIO: u8 = 16;
+    /// `sources` bit: given by a person.
+    pub const SOURCE_OPERATOR: u8 = 32;
+    /// `sources` bit: a map of the site.
+    pub const SOURCE_MAP: u8 = 64;
+    /// `sources` bit: the passage's own controller.
+    pub const SOURCE_CONTROLLER: u8 = 128;
+
+    pub const OPENS_UNKNOWN: u8 = 0;
+    /// By itself when something nears it.
+    pub const OPENS_ON_APPROACH: u8 = 1;
+    /// When a service asks its controller.
+    pub const OPENS_ON_REQUEST: u8 = 2;
+    /// The robot pushes it open.
+    pub const OPENS_BY_PUSH: u8 = 3;
+    /// A person opens it.
+    pub const OPENS_BY_PERSON: u8 = 4;
+    /// Not to be used.
+    pub const OPENS_NEVER: u8 = 5;
+}
+
+/// Smallest encoded size of a Passage, used to bound sequence counts.
+const PASSAGE_MIN_LEN: usize = 88;
+
+/// Bytes from the start of `start` to the end of a Passage.
+const PASSAGE_TAIL_LEN: usize = 68;
+
+/// `edgefirst_msgs/msg/Passage`: a way through that can be open or closed.
+///
+/// **Experimental:** a draft schema for testing the navigation prototype.
+/// Fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `start()` and `end()` are on the floor, in the frame of the header of the
+/// [`PassageArray`] that carries the passage. Unknown scalars are NaN;
+/// unknown enums are 0; an unknown label is `""`.
+pub struct Passage<B> {
+    buf: B,
+    offsets: [usize; 2],
+}
+
+impl<B> Passage<B> {
+    /// Convert the buffer type without re-parsing the offset table.
+    #[inline]
+    pub fn map_buffer<C>(self, f: impl FnOnce(B) -> C) -> Passage<C> {
+        Passage {
+            buf: f(self.buf),
+            offsets: self.offsets,
+        }
+    }
+}
+
+/// Zero-copy view of a Passage element within a CDR sequence.
+///
+/// Also the input [`PassageArrayBuilder`] takes. `Default` is the unknown
+/// passage: zero `id`, enums and `sources`, empty label, NaN for every
+/// other scalar.
+#[derive(Copy, Clone, Debug)]
+pub struct PassageView<'a> {
+    /// Identity of the passage, chosen by its publisher.
+    pub id: u32,
+    /// One of the [`passage`] `KIND_*` values.
+    pub kind: u8,
+    /// One of the [`passage`] `STATE_*` values.
+    pub state: u8,
+    /// Bitmask of [`passage`] `SOURCE_*` values.
+    pub sources: u8,
+    /// One of the [`passage`] `OPENS_*` values.
+    pub opens: u8,
+    /// Label of the passage's class.
+    pub label: &'a str,
+    /// Confidence from 0 to 1 that there is a passage here.
+    pub confidence: f32,
+    /// One end of the opening.
+    pub start: Point,
+    /// The other end of the opening.
+    pub end: Point,
+    /// Width in metres open now.
+    pub clear_width: f32,
+    /// Angle in radians a leaf turns about its hinge from closed to fully
+    /// open, positive when the leaf at `start` opens to the left of the
+    /// line from `start` to `end`; 0 when no leaf swings.
+    pub swing: f32,
+    /// Angle in radians a leaf is turned from closed now, signed as
+    /// `swing`.
+    pub angle: f32,
+    /// Seconds since the passage was last observed.
+    pub unseen: f32,
+    /// Seconds since `state` last changed.
+    pub since_change: f32,
+}
+
+impl Default for PassageView<'_> {
+    fn default() -> Self {
+        PassageView {
+            id: 0,
+            kind: passage::KIND_UNKNOWN,
+            state: passage::STATE_UNKNOWN,
+            sources: 0,
+            opens: passage::OPENS_UNKNOWN,
+            label: "",
+            confidence: f32::NAN,
+            start: NAN_POINT,
+            end: NAN_POINT,
+            clear_width: f32::NAN,
+            swing: f32::NAN,
+            angle: f32::NAN,
+            unseen: f32::NAN,
+            since_change: f32::NAN,
+        }
+    }
+}
+
+pub(crate) fn scan_passage_element<'a>(c: &mut CdrCursor<'a>) -> Result<PassageView<'a>, CdrError> {
+    let id = c.read_u32()?;
+    let kind = c.read_u8()?;
+    let state = c.read_u8()?;
+    let sources = c.read_u8()?;
+    let opens = c.read_u8()?;
+    let label = c.read_string()?;
+    let confidence = c.read_f32()?;
+    let start = Point::read_cdr(c)?;
+    let end = Point::read_cdr(c)?;
+    let clear_width = c.read_f32()?;
+    let swing = c.read_f32()?;
+    let angle = c.read_f32()?;
+    let unseen = c.read_f32()?;
+    let since_change = c.read_f32()?;
+    Ok(PassageView {
+        id,
+        kind,
+        state,
+        sources,
+        opens,
+        label,
+        confidence,
+        start,
+        end,
+        clear_width,
+        swing,
+        angle,
+        unseen,
+        since_change,
+    })
+}
+
+pub(crate) fn write_passage_element(w: &mut CdrWriter<'_>, p: &PassageView<'_>) {
+    w.write_u32(p.id);
+    w.write_u8(p.kind);
+    w.write_u8(p.state);
+    w.write_u8(p.sources);
+    w.write_u8(p.opens);
+    w.write_string(p.label);
+    w.write_f32(p.confidence);
+    p.start.write_cdr(w);
+    p.end.write_cdr(w);
+    w.write_f32(p.clear_width);
+    w.write_f32(p.swing);
+    w.write_f32(p.angle);
+    w.write_f32(p.unseen);
+    w.write_f32(p.since_change);
+}
+
+pub(crate) fn size_passage_element(s: &mut CdrSizer, label: &str) {
+    s.size_u32();
+    s.size_u8();
+    s.size_u8();
+    s.size_u8();
+    s.size_u8();
+    s.size_string(label);
+    s.size_f32();
+    Point::size_cdr(s);
+    s.size_raw(PASSAGE_TAIL_LEN - Point::CDR_SIZE);
+}
+
+impl<'a> Passage<&'a [u8]> {
+    /// Parse a standalone Passage CDR buffer into a view that borrows `buf`.
+    ///
+    /// # Errors
+    /// Returns a [`CdrError`] if the buffer is truncated or malformed.
+    pub fn from_cdr_as_view(buf: &'a [u8]) -> Result<PassageView<'a>, CdrError> {
+        let mut c = CdrCursor::new(buf)?;
+        scan_passage_element(&mut c)
+    }
+}
+
+impl<B: AsRef<[u8]>> Passage<B> {
+    /// Wraps a CDR buffer, validating that every field is present.
+    ///
+    /// # Errors
+    /// Returns a [`CdrError`] if the buffer is truncated or malformed.
+    pub fn from_cdr(buf: B) -> Result<Self, CdrError> {
+        let mut c = CdrCursor::new(buf.as_ref())?;
+        c.read_u32()?;
+        c.read_u8()?;
+        c.read_u8()?;
+        c.read_u8()?;
+        c.read_u8()?;
+        let _ = c.read_string()?;
+        c.align(4);
+        let o0 = c.offset();
+        c.read_f32()?;
+        c.align(8);
+        let o1 = c.offset();
+        c.skip(PASSAGE_TAIL_LEN)?;
+        Ok(Passage {
+            offsets: [o0, o1],
+            buf,
+        })
+    }
+
+    /// Identity of the passage, chosen by its publisher.
+    #[inline]
+    pub fn id(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), CDR_HEADER_SIZE)
+    }
+    /// One of the [`passage`] `KIND_*` values.
+    #[inline]
+    pub fn kind(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), CDR_HEADER_SIZE + 4)
+    }
+    /// One of the [`passage`] `STATE_*` values.
+    #[inline]
+    pub fn state(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), CDR_HEADER_SIZE + 5)
+    }
+    /// Bitmask of [`passage`] `SOURCE_*` values.
+    #[inline]
+    pub fn sources(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), CDR_HEADER_SIZE + 6)
+    }
+    /// One of the [`passage`] `OPENS_*` values.
+    #[inline]
+    pub fn opens(&self) -> u8 {
+        rd_u8(self.buf.as_ref(), CDR_HEADER_SIZE + 7)
+    }
+    /// Label of the passage's class; `""` when unknown.
+    pub fn label(&self) -> &str {
+        rd_string(self.buf.as_ref(), CDR_HEADER_SIZE + 8).0
+    }
+    /// Confidence from 0 to 1 that there is a passage here.
+    pub fn confidence(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[0])
+    }
+    /// One end of the opening.
+    pub fn start(&self) -> Point {
+        let (x, y, z) = rd_xyz(self.buf.as_ref(), self.offsets[1]);
+        Point { x, y, z }
+    }
+    /// The other end of the opening.
+    pub fn end(&self) -> Point {
+        let (x, y, z) = rd_xyz(self.buf.as_ref(), self.offsets[1] + 24);
+        Point { x, y, z }
+    }
+    /// Width in metres open now.
+    pub fn clear_width(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 48)
+    }
+    /// Angle in radians a leaf turns about its hinge from closed to fully
+    /// open, positive when the leaf at `start()` opens to the left of the
+    /// line from `start()` to `end()`; 0 when no leaf swings.
+    pub fn swing(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 52)
+    }
+    /// Angle in radians a leaf is turned from closed now, signed as
+    /// `swing()`.
+    pub fn angle(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 56)
+    }
+    /// Seconds since the passage was last observed.
+    pub fn unseen(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 60)
+    }
+    /// Seconds since `state()` last changed.
+    pub fn since_change(&self) -> f32 {
+        rd_f32(self.buf.as_ref(), self.offsets[1] + 64)
+    }
+
+    /// Every field as a [`PassageView`] borrowing this message.
+    pub fn as_view(&self) -> PassageView<'_> {
+        scan_passage_element(&mut CdrCursor::resume(self.buf.as_ref(), CDR_HEADER_SIZE))
+            .expect("passage validated during from_cdr")
+    }
+
+    #[inline]
+    pub fn as_cdr(&self) -> &[u8] {
+        self.buf.as_ref()
+    }
+    pub fn to_cdr(&self) -> Vec<u8> {
+        self.buf.as_ref().to_vec()
+    }
+}
+
+impl Passage<Vec<u8>> {
+    pub fn into_cdr(self) -> Vec<u8> {
+        self.buf
+    }
+
+    /// Start a new [`PassageBuilder`]. Every field defaults to its unknown
+    /// value, as [`PassageView::default`].
+    pub fn builder<'a>() -> PassageBuilder<'a> {
+        PassageBuilder::new()
+    }
+}
+
+// ── PassageBuilder<'a> ──────────────────────────────────────────────
+
+/// Builder for `Passage<Vec<u8>>` with buffer-reuse finalizers.
+pub struct PassageBuilder<'a> {
+    id: u32,
+    kind: u8,
+    state: u8,
+    sources: u8,
+    opens: u8,
+    label: std::borrow::Cow<'a, str>,
+    confidence: f32,
+    start: Point,
+    end: Point,
+    clear_width: f32,
+    swing: f32,
+    angle: f32,
+    unseen: f32,
+    since_change: f32,
+}
+
+impl<'a> Default for PassageBuilder<'a> {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            kind: passage::KIND_UNKNOWN,
+            state: passage::STATE_UNKNOWN,
+            sources: 0,
+            opens: passage::OPENS_UNKNOWN,
+            label: std::borrow::Cow::Borrowed(""),
+            confidence: f32::NAN,
+            start: NAN_POINT,
+            end: NAN_POINT,
+            clear_width: f32::NAN,
+            swing: f32::NAN,
+            angle: f32::NAN,
+            unseen: f32::NAN,
+            since_change: f32::NAN,
+        }
+    }
+}
+
+impl<'a> PassageBuilder<'a> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn id(&mut self, v: u32) -> &mut Self {
+        self.id = v;
+        self
+    }
+    pub fn kind(&mut self, v: u8) -> &mut Self {
+        self.kind = v;
+        self
+    }
+    pub fn state(&mut self, v: u8) -> &mut Self {
+        self.state = v;
+        self
+    }
+    pub fn sources(&mut self, v: u8) -> &mut Self {
+        self.sources = v;
+        self
+    }
+    pub fn opens(&mut self, v: u8) -> &mut Self {
+        self.opens = v;
+        self
+    }
+    pub fn label(&mut self, s: impl Into<std::borrow::Cow<'a, str>>) -> &mut Self {
+        self.label = s.into();
+        self
+    }
+    pub fn confidence(&mut self, v: f32) -> &mut Self {
+        self.confidence = v;
+        self
+    }
+    pub fn start(&mut self, p: Point) -> &mut Self {
+        self.start = p;
+        self
+    }
+    pub fn end(&mut self, p: Point) -> &mut Self {
+        self.end = p;
+        self
+    }
+    pub fn clear_width(&mut self, v: f32) -> &mut Self {
+        self.clear_width = v;
+        self
+    }
+    pub fn swing(&mut self, v: f32) -> &mut Self {
+        self.swing = v;
+        self
+    }
+    pub fn angle(&mut self, v: f32) -> &mut Self {
+        self.angle = v;
+        self
+    }
+    pub fn unseen(&mut self, v: f32) -> &mut Self {
+        self.unseen = v;
+        self
+    }
+    pub fn since_change(&mut self, v: f32) -> &mut Self {
+        self.since_change = v;
+        self
+    }
+
+    /// The fields set so far as a [`PassageView`] borrowing this builder.
+    pub fn as_view(&self) -> PassageView<'_> {
+        PassageView {
+            id: self.id,
+            kind: self.kind,
+            state: self.state,
+            sources: self.sources,
+            opens: self.opens,
+            label: &self.label,
+            confidence: self.confidence,
+            start: self.start,
+            end: self.end,
+            clear_width: self.clear_width,
+            swing: self.swing,
+            angle: self.angle,
+            unseen: self.unseen,
+            since_change: self.since_change,
+        }
+    }
+
+    fn size(&self) -> usize {
+        let mut s = CdrSizer::new();
+        size_passage_element(&mut s, &self.label);
+        s.size()
+    }
+
+    fn write_into(&self, buf: &mut [u8]) -> Result<(), CdrError> {
+        let mut w = CdrWriter::new(buf)?;
+        write_passage_element(&mut w, &self.as_view());
+        w.finish()
+    }
+
+    pub fn build(&self) -> Result<Passage<Vec<u8>>, CdrError> {
+        let mut buf = vec![0u8; self.size()];
+        self.write_into(&mut buf)?;
+        Passage::from_cdr(buf)
+    }
+
+    pub fn encode_into_vec(&self, buf: &mut Vec<u8>) -> Result<(), CdrError> {
+        buf.resize(self.size(), 0);
+        self.write_into(buf)
+    }
+
+    pub fn encode_into_slice(&self, buf: &mut [u8]) -> Result<usize, CdrError> {
+        let need = self.size();
+        if buf.len() < need {
+            return Err(CdrError::BufferTooShort {
+                need,
+                have: buf.len(),
+            });
+        }
+        self.write_into(&mut buf[..need])?;
+        Ok(need)
+    }
+}
+
+impl<B: AsRef<[u8]> + AsMut<[u8]>> Passage<B> {
+    pub fn set_id(&mut self, v: u32) -> Result<(), CdrError> {
+        wr_u32(self.buf.as_mut(), CDR_HEADER_SIZE, v)
+    }
+    pub fn set_kind(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), CDR_HEADER_SIZE + 4, v)
+    }
+    pub fn set_state(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), CDR_HEADER_SIZE + 5, v)
+    }
+    pub fn set_sources(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), CDR_HEADER_SIZE + 6, v)
+    }
+    pub fn set_opens(&mut self, v: u8) -> Result<(), CdrError> {
+        wr_u8(self.buf.as_mut(), CDR_HEADER_SIZE + 7, v)
+    }
+    pub fn set_confidence(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[0], v)
+    }
+    pub fn set_start(&mut self, p: Point) -> Result<(), CdrError> {
+        wr_xyz(self.buf.as_mut(), self.offsets[1], p.x, p.y, p.z)
+    }
+    pub fn set_end(&mut self, p: Point) -> Result<(), CdrError> {
+        wr_xyz(self.buf.as_mut(), self.offsets[1] + 24, p.x, p.y, p.z)
+    }
+    pub fn set_clear_width(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 48, v)
+    }
+    pub fn set_swing(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 52, v)
+    }
+    pub fn set_angle(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 56, v)
+    }
+    pub fn set_unseen(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 60, v)
+    }
+    pub fn set_since_change(&mut self, v: f32) -> Result<(), CdrError> {
+        wr_f32(self.buf.as_mut(), self.offsets[1] + 64, v)
+    }
+}
+
+// ── PassageArray<B> — edgefirst_msgs/msg/PassageArray ───────────────
+//
+// CDR layout: Header → offsets[0]:
+//   source (string)
+// → pad to 4 → offsets[1]:
+//   passages (u32 count, then Passage elements)
+
+/// `edgefirst_msgs/msg/PassageArray`: every passage one source knows.
+///
+/// **Experimental:** a draft schema for testing the navigation prototype.
+/// Fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `stamp()` is the time the states are for. `frame_id()` is the frame the
+/// passages are expressed in. The `id` of a passage is unique within
+/// `source()`.
+pub struct PassageArray<B> {
+    buf: B,
+    offsets: [usize; 2],
+}
+
+impl<B> PassageArray<B> {
+    /// Convert the buffer type without re-parsing the offset table.
+    #[inline]
+    pub fn map_buffer<C>(self, f: impl FnOnce(B) -> C) -> PassageArray<C> {
+        PassageArray {
+            buf: f(self.buf),
+            offsets: self.offsets,
+        }
+    }
+}
+
+/// Collect the validated `passages` sequence whose count is at `pos`.
+fn rd_passages(b: &[u8], pos: usize) -> Vec<PassageView<'_>> {
+    let count = rd_u32(b, pos) as usize;
+    let mut c = CdrCursor::resume(b, pos + 4);
+    (0..count)
+        .map(|_| scan_passage_element(&mut c).expect("passages validated during from_cdr"))
+        .collect()
+}
+
+impl<B: AsRef<[u8]>> PassageArray<B> {
+    /// Wraps a CDR buffer, validating that every field is present.
+    ///
+    /// # Errors
+    /// Returns a [`CdrError`] if the buffer is truncated or malformed.
+    pub fn from_cdr(buf: B) -> Result<Self, CdrError> {
+        let header = Header::<&[u8]>::from_cdr(buf.as_ref())?;
+        let o0 = header.end_offset();
+        let mut c = CdrCursor::resume(buf.as_ref(), o0);
+        let _ = c.read_string()?;
+        c.align(4);
+        let o1 = c.offset();
+        let raw = c.read_u32()?;
+        let count = c.check_seq_count(raw, PASSAGE_MIN_LEN)?;
+        for _ in 0..count {
+            scan_passage_element(&mut c)?;
+        }
+        Ok(PassageArray {
+            offsets: [o0, o1],
+            buf,
+        })
+    }
+
+    /// Returns a `Header` view by re-parsing the CDR buffer prefix.
+    pub fn header(&self) -> Header<&[u8]> {
+        Header::from_cdr(self.buf.as_ref()).expect("header bytes validated during from_cdr")
+    }
+    pub fn stamp(&self) -> Time {
+        rd_time(self.buf.as_ref(), CDR_HEADER_SIZE)
+    }
+    pub fn frame_id(&self) -> &str {
+        rd_string(self.buf.as_ref(), CDR_HEADER_SIZE + 8).0
+    }
+    /// Name of the publisher.
+    pub fn source(&self) -> &str {
+        rd_string(self.buf.as_ref(), self.offsets[0]).0
+    }
+    /// Number of entries in `passages()`.
+    pub fn passages_len(&self) -> u32 {
+        rd_u32(self.buf.as_ref(), self.offsets[1])
+    }
+    /// Passages the source knows.
+    pub fn passages(&self) -> Vec<PassageView<'_>> {
+        rd_passages(self.buf.as_ref(), self.offsets[1])
+    }
+
+    #[inline]
+    pub fn as_cdr(&self) -> &[u8] {
+        self.buf.as_ref()
+    }
+    pub fn to_cdr(&self) -> Vec<u8> {
+        self.buf.as_ref().to_vec()
+    }
+}
+
+impl<'a> PassageArray<&'a [u8]> {
+    /// [`passages`](Self::passages) as views that borrow the backing buffer
+    /// instead of `self`.
+    pub fn passages_borrowed(&self) -> Vec<PassageView<'a>> {
+        rd_passages(self.buf, self.offsets[1])
+    }
+}
+
+impl PassageArray<Vec<u8>> {
+    pub fn into_cdr(self) -> Vec<u8> {
+        self.buf
+    }
+
+    /// Start a new [`PassageArrayBuilder`] with a zero stamp, an empty
+    /// `frame_id`, an empty `source` and no passages.
+    pub fn builder<'a>() -> PassageArrayBuilder<'a> {
+        PassageArrayBuilder::new()
+    }
+}
+
+// ── PassageArrayBuilder<'a> ─────────────────────────────────────────
+
+/// Builder for `PassageArray<Vec<u8>>` with buffer-reuse finalizers.
+///
+/// `passages` is borrowed from a caller-owned slice, and every
+/// [`PassageView`] borrows its `label` from caller memory. All borrows must
+/// remain valid until `build()`, `encode_into_vec()`, or
+/// `encode_into_slice()` is called.
+pub struct PassageArrayBuilder<'a> {
+    stamp: Time,
+    frame_id: std::borrow::Cow<'a, str>,
+    source: std::borrow::Cow<'a, str>,
+    passages: &'a [PassageView<'a>],
+}
+
+impl<'a> Default for PassageArrayBuilder<'a> {
+    fn default() -> Self {
+        Self {
+            stamp: ZERO_TIME,
+            frame_id: std::borrow::Cow::Borrowed(""),
+            source: std::borrow::Cow::Borrowed(""),
+            passages: &[],
+        }
+    }
+}
+
+impl<'a> PassageArrayBuilder<'a> {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn stamp(&mut self, t: Time) -> &mut Self {
+        self.stamp = t;
+        self
+    }
+    pub fn frame_id(&mut self, s: impl Into<std::borrow::Cow<'a, str>>) -> &mut Self {
+        self.frame_id = s.into();
+        self
+    }
+    pub fn source(&mut self, s: impl Into<std::borrow::Cow<'a, str>>) -> &mut Self {
+        self.source = s.into();
+        self
+    }
+    /// Set `passages`. The schema allows at most 256.
+    pub fn passages(&mut self, p: &'a [PassageView<'a>]) -> &mut Self {
+        self.passages = p;
+        self
+    }
+
+    fn size(&self) -> usize {
+        let mut s = CdrSizer::new();
+        Time::size_cdr(&mut s);
+        s.size_string(&self.frame_id);
+        s.size_string(&self.source);
+        s.size_u32();
+        for p in self.passages {
+            size_passage_element(&mut s, p.label);
+        }
+        s.size()
+    }
+
+    fn write_into(&self, buf: &mut [u8]) -> Result<(), CdrError> {
+        let mut w = CdrWriter::new(buf)?;
+        self.stamp.write_cdr(&mut w);
+        w.write_string(&self.frame_id);
+        w.write_string(&self.source);
+        w.write_u32(self.passages.len() as u32);
+        for p in self.passages {
+            write_passage_element(&mut w, p);
+        }
+        w.finish()
+    }
+
+    pub fn build(&self) -> Result<PassageArray<Vec<u8>>, CdrError> {
+        let mut buf = vec![0u8; self.size()];
+        self.write_into(&mut buf)?;
+        PassageArray::from_cdr(buf)
+    }
+
+    pub fn encode_into_vec(&self, buf: &mut Vec<u8>) -> Result<(), CdrError> {
+        buf.resize(self.size(), 0);
+        self.write_into(buf)
+    }
+
+    pub fn encode_into_slice(&self, buf: &mut [u8]) -> Result<usize, CdrError> {
+        let need = self.size();
+        if buf.len() < need {
+            return Err(CdrError::BufferTooShort {
+                need,
+                have: buf.len(),
+            });
+        }
+        self.write_into(&mut buf[..need])?;
+        Ok(need)
+    }
+}
+
+impl<B: AsRef<[u8]> + AsMut<[u8]>> PassageArray<B> {
     pub fn set_stamp(&mut self, t: Time) -> Result<(), CdrError> {
         wr_time(self.buf.as_mut(), CDR_HEADER_SIZE, t)
     }
@@ -8213,6 +9098,8 @@ pub fn is_type_supported(type_name: &str) -> bool {
             | "ModelInfo"
             | "ObstacleTrack"
             | "ObstacleTrackArray"
+            | "Passage"
+            | "PassageArray"
             | "PlannerStatus"
             | "RadarCube"
             | "RadarInfo"
@@ -8243,6 +9130,8 @@ pub fn list_types() -> &'static [&'static str] {
         "edgefirst_msgs/msg/ModelInfo",
         "edgefirst_msgs/msg/ObstacleTrack",
         "edgefirst_msgs/msg/ObstacleTrackArray",
+        "edgefirst_msgs/msg/Passage",
+        "edgefirst_msgs/msg/PassageArray",
         "edgefirst_msgs/msg/PlannerStatus",
         "edgefirst_msgs/msg/RadarCube",
         "edgefirst_msgs/msg/RadarInfo",
@@ -8290,6 +9179,14 @@ impl SchemaType for ObstacleTrack<Vec<u8>> {
 
 impl SchemaType for ObstacleTrackArray<Vec<u8>> {
     const SCHEMA_NAME: &str = "edgefirst_msgs/msg/ObstacleTrackArray";
+}
+
+impl SchemaType for Passage<Vec<u8>> {
+    const SCHEMA_NAME: &str = "edgefirst_msgs/msg/Passage";
+}
+
+impl SchemaType for PassageArray<Vec<u8>> {
+    const SCHEMA_NAME: &str = "edgefirst_msgs/msg/PassageArray";
 }
 
 impl SchemaType for SurfaceGrid<Vec<u8>> {
@@ -9224,7 +10121,7 @@ mod tests {
             motion: reason::MOTION_TOWARDS,
             side: reason::SIDE_RIGHT,
             label,
-            track_id: 9,
+            subject_id: 9,
             position: Point {
                 x: 1.0,
                 y: 2.0,
@@ -9246,7 +10143,7 @@ mod tests {
         assert_eq!(r.motion, reason::MOTION_TOWARDS);
         assert_eq!(r.side, reason::SIDE_RIGHT);
         assert_eq!(r.label, label);
-        assert_eq!(r.track_id, 9);
+        assert_eq!(r.subject_id, 9);
         assert_eq!(
             r.position,
             Point {
@@ -9270,7 +10167,7 @@ mod tests {
         assert_eq!(r.motion, reason::MOTION_UNKNOWN);
         assert_eq!(r.side, reason::SIDE_UNKNOWN);
         assert_eq!(r.label, "");
-        assert_eq!(r.track_id, 0);
+        assert_eq!(r.subject_id, 0);
         assert!(r.position.x.is_nan() && r.position.y.is_nan() && r.position.z.is_nan());
         for v in [
             r.distance, r.along, r.time_in, r.time_out, r.eta, r.value, r.limit,
@@ -9345,7 +10242,7 @@ mod tests {
             m.set_subject(reason::SUBJECT_OBSTACLE).unwrap();
             m.set_motion(reason::MOTION_TOWARDS).unwrap();
             m.set_side(reason::SIDE_RIGHT).unwrap();
-            m.set_track_id(9).unwrap();
+            m.set_subject_id(9).unwrap();
             m.set_position(Point {
                 x: 1.0,
                 y: 2.0,
@@ -9363,7 +10260,7 @@ mod tests {
             assert_reason_is_sample(&v.as_view(), label);
             assert_eq!(v.code(), reason::CODE_WILL_ENTER);
             assert_eq!(v.label(), label);
-            assert_eq!(v.track_id(), 9);
+            assert_eq!(v.subject_id(), 9);
             assert_eq!(v.position().y, 2.0);
             assert_eq!(v.limit(), 7.5);
 
@@ -9373,7 +10270,7 @@ mod tests {
                 .motion(reason::MOTION_TOWARDS)
                 .side(reason::SIDE_RIGHT)
                 .label(label)
-                .track_id(9)
+                .subject_id(9)
                 .position(Point {
                     x: 1.0,
                     y: 2.0,
@@ -9951,6 +10848,9 @@ mod tests {
             m.set_velocity_covariance([5.0, 6.0, 7.0, 8.0]).unwrap();
             m.set_radius(0.25).unwrap();
             m.set_expected_radius(0.75).unwrap();
+            m.set_length(0.375).unwrap();
+            m.set_width(0.1875).unwrap();
+            m.set_heading(-1.25).unwrap();
             m.set_height(1.5).unwrap();
             m.set_points(40).unwrap();
             m.set_age(2.5).unwrap();
@@ -9984,6 +10884,9 @@ mod tests {
             assert_eq!(v.velocity_covariance(), [5.0, 6.0, 7.0, 8.0]);
             assert_eq!(v.radius(), 0.25);
             assert_eq!(v.expected_radius(), 0.75);
+            assert_eq!(v.length(), 0.375);
+            assert_eq!(v.width(), 0.1875);
+            assert_eq!(v.heading(), -1.25);
             assert_eq!(v.height(), 1.5);
             assert_eq!(v.points(), 40);
             assert_eq!(v.age(), 2.5);
@@ -9992,6 +10895,143 @@ mod tests {
             assert_eq!(v.prediction().to_vec(), prediction);
             assert_eq!(v.prediction_sigma(), [0.5, 0.25]);
         }
+    }
+
+    #[test]
+    fn passage_in_place_setters() {
+        for label in ["", "a", "ab", "abc", "abcd"] {
+            let mut m = Passage::builder().label(label).build().unwrap();
+            m.set_id(1).unwrap();
+            m.set_kind(passage::KIND_SLIDING).unwrap();
+            m.set_state(passage::STATE_CLOSING).unwrap();
+            m.set_sources(passage::SOURCE_RADIO).unwrap();
+            m.set_opens(passage::OPENS_ON_REQUEST).unwrap();
+            m.set_confidence(0.5).unwrap();
+            m.set_start(Point {
+                x: 1.0,
+                y: 2.0,
+                z: 0.25,
+            })
+            .unwrap();
+            m.set_end(Point {
+                x: 3.0,
+                y: 4.0,
+                z: 0.5,
+            })
+            .unwrap();
+            m.set_clear_width(0.75).unwrap();
+            m.set_swing(-1.5).unwrap();
+            m.set_angle(-0.125).unwrap();
+            m.set_unseen(2.5).unwrap();
+            m.set_since_change(40.0).unwrap();
+            let v = Passage::from_cdr(m.to_cdr()).unwrap();
+            assert_eq!(v.id(), 1);
+            assert_eq!(v.kind(), passage::KIND_SLIDING);
+            assert_eq!(v.state(), passage::STATE_CLOSING);
+            assert_eq!(v.sources(), passage::SOURCE_RADIO);
+            assert_eq!(v.opens(), passage::OPENS_ON_REQUEST);
+            assert_eq!(v.label(), label);
+            assert_eq!(v.confidence(), 0.5);
+            assert_eq!(
+                v.start(),
+                Point {
+                    x: 1.0,
+                    y: 2.0,
+                    z: 0.25
+                }
+            );
+            assert_eq!(
+                v.end(),
+                Point {
+                    x: 3.0,
+                    y: 4.0,
+                    z: 0.5
+                }
+            );
+            assert_eq!(v.clear_width(), 0.75);
+            assert_eq!(v.swing(), -1.5);
+            assert_eq!(v.angle(), -0.125);
+            assert_eq!(v.unseen(), 2.5);
+            assert_eq!(v.since_change(), 40.0);
+
+            let built = Passage::builder()
+                .id(1)
+                .kind(passage::KIND_SLIDING)
+                .state(passage::STATE_CLOSING)
+                .sources(passage::SOURCE_RADIO)
+                .opens(passage::OPENS_ON_REQUEST)
+                .label(label)
+                .confidence(0.5)
+                .start(v.start())
+                .end(v.end())
+                .clear_width(0.75)
+                .swing(-1.5)
+                .angle(-0.125)
+                .unseen(2.5)
+                .since_change(40.0)
+                .build()
+                .unwrap();
+            assert_eq!(built.as_cdr(), m.as_cdr());
+        }
+    }
+
+    #[test]
+    fn passage_nested_bytes_match_the_standalone_message() {
+        for label in ["", "a", "ab", "abc", "abcd", "abcde"] {
+            let mut b = Passage::builder();
+            b.id(7)
+                .kind(passage::KIND_DOUBLE_SWING)
+                .label(label)
+                .clear_width(1.5);
+            let alone = b.build().unwrap().into_cdr();
+            let view = b.as_view();
+            let array = PassageArray::builder()
+                .source("abcd")
+                .passages(std::slice::from_ref(&view))
+                .build()
+                .unwrap();
+            let first = array.offsets[1] + 4;
+            assert_eq!((first - CDR_HEADER_SIZE) % 8, 0);
+            let nested = &array.as_cdr()[first..];
+            assert_eq!(nested, &alone[CDR_HEADER_SIZE..], "label {label:?}");
+            assert!(nested.len() >= PASSAGE_MIN_LEN, "label {label:?}");
+        }
+    }
+
+    #[test]
+    fn passage_min_len_is_the_shortest_element() {
+        let empty = [PassageView::default()];
+        let shortest = (0..8_usize)
+            .map(|n| {
+                let source = "s".repeat(n);
+                let array = PassageArray::builder()
+                    .source(source)
+                    .passages(&empty)
+                    .build()
+                    .unwrap();
+                array.as_cdr().len() - (array.offsets[1] + 4)
+            })
+            .min()
+            .unwrap();
+        assert_eq!(shortest, PASSAGE_MIN_LEN);
+    }
+
+    #[test]
+    fn obstacle_track_min_len_is_the_shortest_element() {
+        let empty = [ObstacleTrackView::default()];
+        let shortest = (0..8_usize)
+            .map(|n| {
+                let frame_id = "f".repeat(n);
+                let array = ObstacleTrackArray::builder()
+                    .frame_id(frame_id)
+                    .tracks(&empty)
+                    .build()
+                    .unwrap();
+                array.as_cdr().len() - (array.offsets[0] + 4)
+            })
+            .min()
+            .unwrap();
+        assert_eq!(shortest, OBSTACLE_TRACK_MIN_LEN);
     }
 
     #[test]
@@ -10073,6 +11113,19 @@ mod tests {
         assert_eq!(v.frame_id(), "odom");
         assert_eq!(v.tracks_len(), 1);
 
+        let mut passages = PassageArray::builder()
+            .frame_id("odom")
+            .source("costmap")
+            .passages(&[PassageView::default()])
+            .build()
+            .unwrap();
+        passages.set_stamp(Time::new(50, 60)).unwrap();
+        let v = PassageArray::from_cdr(passages.to_cdr()).unwrap();
+        assert_eq!(v.stamp(), Time::new(50, 60));
+        assert_eq!(v.frame_id(), "odom");
+        assert_eq!(v.source(), "costmap");
+        assert_eq!(v.passages_len(), 1);
+
         let mut grid = SurfaceGrid::builder()
             .frame_id("odom")
             .labels(&["floor"])
@@ -10102,9 +11155,15 @@ mod tests {
         tracks[count_at..count_at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(ObstacleTrackArray::from_cdr(&tracks[..]).is_err());
 
+        let mut passages = PassageArray::builder().build().unwrap().into_cdr();
+        let v = PassageArray::from_cdr(&passages[..]).unwrap();
+        let count_at = v.offsets[1];
+        passages[count_at..count_at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
+        assert!(PassageArray::from_cdr(&passages[..]).is_err());
+
         let mut track = ObstacleTrack::builder().build().unwrap().into_cdr();
         let v = ObstacleTrack::from_cdr(&track[..]).unwrap();
-        let count_at = v.offsets[1] + 108;
+        let count_at = v.offsets[1] + OBSTACLE_TRACK_FIXED_LEN;
         track[count_at..count_at + 4].copy_from_slice(&u32::MAX.to_le_bytes());
         assert!(ObstacleTrack::from_cdr(&track[..]).is_err());
         assert!(ObstacleTrack::from_cdr_as_view(&track[..]).is_err());
@@ -10140,6 +11199,11 @@ mod tests {
         assert_eq!(m.tracks_len(), 65);
         assert_eq!(m.tracks().len(), 65);
 
+        let passages = [PassageView::default(); 257];
+        let m = PassageArray::builder().passages(&passages).build().unwrap();
+        assert_eq!(m.passages_len(), 257);
+        assert_eq!(m.passages().len(), 257);
+
         let prediction = [NAN_POINT; 17];
         let m = ObstacleTrack::builder()
             .prediction(&prediction)
@@ -10165,6 +11229,8 @@ mod tests {
             "LidarInfo",
             "ObstacleTrack",
             "ObstacleTrackArray",
+            "Passage",
+            "PassageArray",
             "PlannerStatus",
             "Reason",
             "SurfaceGrid",
@@ -10194,6 +11260,14 @@ mod tests {
         assert_eq!(
             ObstacleTrackArray::<Vec<u8>>::SCHEMA_NAME,
             "edgefirst_msgs/msg/ObstacleTrackArray"
+        );
+        assert_eq!(
+            Passage::<Vec<u8>>::SCHEMA_NAME,
+            "edgefirst_msgs/msg/Passage"
+        );
+        assert_eq!(
+            PassageArray::<Vec<u8>>::SCHEMA_NAME,
+            "edgefirst_msgs/msg/PassageArray"
         );
         assert_eq!(
             PlannerStatus::<Vec<u8>>::SCHEMA_NAME,
@@ -10267,6 +11341,30 @@ mod tests {
 
         let mut b = ObstacleTrackArray::builder();
         b.frame_id("a").tracks(&tracks);
+        let want = b.build().unwrap().into_cdr();
+        dirty.fill(0xAA);
+        let n = b.encode_into_slice(&mut dirty).unwrap();
+        assert_eq!(&dirty[..n], &want[..]);
+        b.encode_into_vec(&mut vec).unwrap();
+        assert_eq!(vec, want);
+        assert!(b.encode_into_slice(&mut [0u8; 8]).is_err());
+
+        let passages = [PassageView {
+            label: "door",
+            ..Default::default()
+        }];
+        let mut b = Passage::builder();
+        b.label("gate");
+        let want = b.build().unwrap().into_cdr();
+        dirty.fill(0xAA);
+        let n = b.encode_into_slice(&mut dirty).unwrap();
+        assert_eq!(&dirty[..n], &want[..]);
+        b.encode_into_vec(&mut vec).unwrap();
+        assert_eq!(vec, want);
+        assert!(b.encode_into_slice(&mut [0u8; 8]).is_err());
+
+        let mut b = PassageArray::builder();
+        b.frame_id("a").source("s").passages(&passages);
         let want = b.build().unwrap().into_cdr();
         dirty.fill(0xAA);
         let n = b.encode_into_slice(&mut dirty).unwrap();

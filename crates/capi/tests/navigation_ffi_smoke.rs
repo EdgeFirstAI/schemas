@@ -66,6 +66,9 @@ struct edgefirst_msgs_obstacle_track_elem_t {
     velocity_covariance: [f32; 4],
     radius: f32,
     expected_radius: f32,
+    length: f32,
+    width: f32,
+    heading: f32,
     height: f32,
     points: u32,
     age: f32,
@@ -85,7 +88,7 @@ extern "C" {
     fn edgefirst_msgs_reason_get_motion(view: *const edgefirst_msgs_reason_t) -> u8;
     fn edgefirst_msgs_reason_get_side(view: *const edgefirst_msgs_reason_t) -> u8;
     fn edgefirst_msgs_reason_get_label(view: *const edgefirst_msgs_reason_t) -> *const c_char;
-    fn edgefirst_msgs_reason_get_track_id(view: *const edgefirst_msgs_reason_t) -> u32;
+    fn edgefirst_msgs_reason_get_subject_id(view: *const edgefirst_msgs_reason_t) -> u32;
     fn edgefirst_msgs_reason_get_position(
         view: *const edgefirst_msgs_reason_t,
         x: *mut f64,
@@ -514,6 +517,14 @@ extern "C" {
     fn edgefirst_msgs_obstacle_track_get_expected_radius(
         view: *const edgefirst_msgs_obstacle_track_t,
     ) -> f32;
+    fn edgefirst_msgs_obstacle_track_get_length(
+        view: *const edgefirst_msgs_obstacle_track_t,
+    ) -> f32;
+    fn edgefirst_msgs_obstacle_track_get_width(view: *const edgefirst_msgs_obstacle_track_t)
+        -> f32;
+    fn edgefirst_msgs_obstacle_track_get_heading(
+        view: *const edgefirst_msgs_obstacle_track_t,
+    ) -> f32;
     fn edgefirst_msgs_obstacle_track_get_height(
         view: *const edgefirst_msgs_obstacle_track_t,
     ) -> f32;
@@ -689,7 +700,10 @@ extern "C" {
         b: *mut edgefirst_msgs_reason_builder_t,
         s: *const c_char,
     ) -> i32;
-    fn edgefirst_msgs_reason_builder_set_track_id(b: *mut edgefirst_msgs_reason_builder_t, v: u32);
+    fn edgefirst_msgs_reason_builder_set_subject_id(
+        b: *mut edgefirst_msgs_reason_builder_t,
+        v: u32,
+    );
     fn edgefirst_msgs_reason_builder_set_position(
         b: *mut edgefirst_msgs_reason_builder_t,
         x: f64,
@@ -770,6 +784,18 @@ extern "C" {
         v: f32,
     );
     fn edgefirst_msgs_obstacle_track_builder_set_expected_radius(
+        b: *mut edgefirst_msgs_obstacle_track_builder_t,
+        v: f32,
+    );
+    fn edgefirst_msgs_obstacle_track_builder_set_length(
+        b: *mut edgefirst_msgs_obstacle_track_builder_t,
+        v: f32,
+    );
+    fn edgefirst_msgs_obstacle_track_builder_set_width(
+        b: *mut edgefirst_msgs_obstacle_track_builder_t,
+        v: f32,
+    );
+    fn edgefirst_msgs_obstacle_track_builder_set_heading(
         b: *mut edgefirst_msgs_obstacle_track_builder_t,
         v: f32,
     );
@@ -1014,7 +1040,7 @@ extern "C" {
     fn edgefirst_msgs_reason_set_subject(buf: *mut u8, len: usize, v: u8) -> i32;
     fn edgefirst_msgs_reason_set_motion(buf: *mut u8, len: usize, v: u8) -> i32;
     fn edgefirst_msgs_reason_set_side(buf: *mut u8, len: usize, v: u8) -> i32;
-    fn edgefirst_msgs_reason_set_track_id(buf: *mut u8, len: usize, v: u32) -> i32;
+    fn edgefirst_msgs_reason_set_subject_id(buf: *mut u8, len: usize, v: u32) -> i32;
     fn edgefirst_msgs_reason_set_position(buf: *mut u8, len: usize, x: f64, y: f64, z: f64) -> i32;
     fn edgefirst_msgs_reason_set_distance(buf: *mut u8, len: usize, v: f32) -> i32;
     fn edgefirst_msgs_reason_set_along(buf: *mut u8, len: usize, v: f32) -> i32;
@@ -1055,6 +1081,9 @@ extern "C" {
     ) -> i32;
     fn edgefirst_msgs_obstacle_track_set_radius(buf: *mut u8, len: usize, v: f32) -> i32;
     fn edgefirst_msgs_obstacle_track_set_expected_radius(buf: *mut u8, len: usize, v: f32) -> i32;
+    fn edgefirst_msgs_obstacle_track_set_length(buf: *mut u8, len: usize, v: f32) -> i32;
+    fn edgefirst_msgs_obstacle_track_set_width(buf: *mut u8, len: usize, v: f32) -> i32;
+    fn edgefirst_msgs_obstacle_track_set_heading(buf: *mut u8, len: usize, v: f32) -> i32;
     fn edgefirst_msgs_obstacle_track_set_height(buf: *mut u8, len: usize, v: f32) -> i32;
     fn edgefirst_msgs_obstacle_track_set_points(buf: *mut u8, len: usize, v: u32) -> i32;
     fn edgefirst_msgs_obstacle_track_set_age(buf: *mut u8, len: usize, v: f32) -> i32;
@@ -1248,7 +1277,7 @@ fn path_blocked() -> ReasonView<'static> {
         motion: reason::MOTION_CROSSING,
         side: reason::SIDE_LEFT,
         label: "person",
-        track_id: 17,
+        subject_id: 17,
         position: point(1.25, -0.5, 0.0),
         distance: 2.5,
         along: 1.75,
@@ -1294,7 +1323,7 @@ fn advisories() -> [ReasonView<'static>; 3] {
             motion: reason::MOTION_TOWARDS,
             side: reason::SIDE_RIGHT,
             label: "forklift",
-            track_id: 23,
+            subject_id: 23,
             position: point(5.5, -2.0, 0.0),
             distance: 5.75,
             along: 5.0,
@@ -1390,6 +1419,9 @@ fn person() -> ObstacleTrackView<'static> {
         velocity_covariance: [1.0, -0.0625, -0.0625, 2.0],
         radius: 0.375,
         expected_radius: 0.25,
+        length: 0.625,
+        width: 0.3125,
+        heading: -2.5,
         height: 1.75,
         points: 57,
         age: 12.5,
@@ -1419,6 +1451,9 @@ fn forklift() -> ObstacleTrackView<'static> {
         velocity_covariance: [0.5, 0.0, 0.0, 0.5],
         radius: 1.25,
         expected_radius: 1.5,
+        length: 2.0,
+        width: 1.125,
+        heading: 3.0,
         height: 2.25,
         points: 0,
         age: 3.5,
@@ -1461,7 +1496,7 @@ unsafe fn assert_reason(h: *const edgefirst_msgs_reason_t, want: &ReasonView<'_>
     assert_eq!(edgefirst_msgs_reason_get_motion(h), want.motion);
     assert_eq!(edgefirst_msgs_reason_get_side(h), want.side);
     assert_eq!(text(edgefirst_msgs_reason_get_label(h)), want.label);
-    assert_eq!(edgefirst_msgs_reason_get_track_id(h), want.track_id);
+    assert_eq!(edgefirst_msgs_reason_get_subject_id(h), want.subject_id);
     let (mut x, mut y, mut z) = (0.0, 0.0, 0.0);
     edgefirst_msgs_reason_get_position(h, &mut x, &mut y, &mut z);
     assert_eq!(
@@ -1560,6 +1595,9 @@ unsafe fn assert_track(h: *const edgefirst_msgs_obstacle_track_t, want: &Obstacl
     let got = [
         edgefirst_msgs_obstacle_track_get_radius(h),
         edgefirst_msgs_obstacle_track_get_expected_radius(h),
+        edgefirst_msgs_obstacle_track_get_length(h),
+        edgefirst_msgs_obstacle_track_get_width(h),
+        edgefirst_msgs_obstacle_track_get_heading(h),
         edgefirst_msgs_obstacle_track_get_height(h),
         edgefirst_msgs_obstacle_track_get_age(h),
         edgefirst_msgs_obstacle_track_get_unseen(h),
@@ -1568,6 +1606,9 @@ unsafe fn assert_track(h: *const edgefirst_msgs_obstacle_track_t, want: &Obstacl
     let wanted = [
         want.radius,
         want.expected_radius,
+        want.length,
+        want.width,
+        want.heading,
         want.height,
         want.age,
         want.unseen,
@@ -1638,6 +1679,9 @@ unsafe fn track_elem(
     e.velocity_covariance = want.velocity_covariance;
     e.radius = want.radius;
     e.expected_radius = want.expected_radius;
+    e.length = want.length;
+    e.width = want.width;
+    e.heading = want.heading;
     e.height = want.height;
     e.points = want.points;
     e.age = want.age;
@@ -1693,7 +1737,7 @@ fn edgefirst_msgs_reason_builder_matches_golden_fixture() {
             edgefirst_msgs_reason_builder_set_label(b, label.as_ptr()),
             0
         );
-        edgefirst_msgs_reason_builder_set_track_id(b, want.track_id);
+        edgefirst_msgs_reason_builder_set_subject_id(b, want.subject_id);
         edgefirst_msgs_reason_builder_set_position(
             b,
             want.position.x,
@@ -1744,7 +1788,7 @@ fn edgefirst_msgs_reason_view_null_and_error_paths() {
         assert_eq!(edgefirst_msgs_reason_get_motion(null), 0);
         assert_eq!(edgefirst_msgs_reason_get_side(null), 0);
         assert!(edgefirst_msgs_reason_get_label(null).is_null());
-        assert_eq!(edgefirst_msgs_reason_get_track_id(null), 0);
+        assert_eq!(edgefirst_msgs_reason_get_subject_id(null), 0);
         let (mut x, mut y, mut z) = (7.0, 8.0, 9.0);
         edgefirst_msgs_reason_get_position(null, &mut x, &mut y, &mut z);
         assert_eq!((x, y, z), (7.0, 8.0, 9.0));
@@ -1821,7 +1865,7 @@ fn edgefirst_msgs_reason_in_place_setters() {
             edgefirst_msgs_reason_set_side(p, len, reason::SIDE_AHEAD),
             0
         );
-        assert_eq!(edgefirst_msgs_reason_set_track_id(p, len, 99), 0);
+        assert_eq!(edgefirst_msgs_reason_set_subject_id(p, len, 99), 0);
         assert_eq!(edgefirst_msgs_reason_set_position(p, len, 7.0, 8.0, 9.0), 0);
         assert_eq!(edgefirst_msgs_reason_set_distance(p, len, 10.5), 0);
         assert_eq!(edgefirst_msgs_reason_set_along(p, len, 11.5), 0);
@@ -1837,7 +1881,7 @@ fn edgefirst_msgs_reason_in_place_setters() {
         motion: reason::MOTION_AWAY,
         side: reason::SIDE_AHEAD,
         label: "person",
-        track_id: 99,
+        subject_id: 99,
         position: point(7.0, 8.0, 9.0),
         distance: 10.5,
         along: 11.5,
@@ -2511,7 +2555,7 @@ fn obstacle_ahead() -> ReasonView<'static> {
         motion: reason::MOTION_TOWARDS,
         side: reason::SIDE_AHEAD,
         label: "person",
-        track_id: 17,
+        subject_id: 17,
         position: Point {
             x: 1.5,
             y: 0.25,
@@ -2839,6 +2883,9 @@ fn edgefirst_msgs_obstacle_track_builder_matches_golden_fixture() {
         );
         edgefirst_msgs_obstacle_track_builder_set_radius(b, want.radius);
         edgefirst_msgs_obstacle_track_builder_set_expected_radius(b, want.expected_radius);
+        edgefirst_msgs_obstacle_track_builder_set_length(b, want.length);
+        edgefirst_msgs_obstacle_track_builder_set_width(b, want.width);
+        edgefirst_msgs_obstacle_track_builder_set_heading(b, want.heading);
         edgefirst_msgs_obstacle_track_builder_set_height(b, want.height);
         edgefirst_msgs_obstacle_track_builder_set_points(b, want.points);
         edgefirst_msgs_obstacle_track_builder_set_age(b, want.age);
@@ -2922,7 +2969,16 @@ fn edgefirst_msgs_obstacle_track_elem_init_gives_unknown_track() {
         for v in e.position_covariance.iter().chain(&e.velocity_covariance) {
             assert!(v.is_nan());
         }
-        for v in [e.radius, e.expected_radius, e.height, e.age, e.unseen] {
+        for v in [
+            e.radius,
+            e.expected_radius,
+            e.length,
+            e.width,
+            e.heading,
+            e.height,
+            e.age,
+            e.unseen,
+        ] {
             assert!(v.is_nan());
         }
         assert_eq!(e.points, 0);
@@ -2960,6 +3016,9 @@ fn edgefirst_msgs_obstacle_track_view_null_and_error_paths() {
         assert_eq!(cov, [5.0; 4]);
         assert_eq!(edgefirst_msgs_obstacle_track_get_radius(null), 0.0);
         assert_eq!(edgefirst_msgs_obstacle_track_get_expected_radius(null), 0.0);
+        assert_eq!(edgefirst_msgs_obstacle_track_get_length(null), 0.0);
+        assert_eq!(edgefirst_msgs_obstacle_track_get_width(null), 0.0);
+        assert_eq!(edgefirst_msgs_obstacle_track_get_heading(null), 0.0);
         assert_eq!(edgefirst_msgs_obstacle_track_get_height(null), 0.0);
         assert_eq!(edgefirst_msgs_obstacle_track_get_points(null), 0);
         assert_eq!(edgefirst_msgs_obstacle_track_get_age(null), 0.0);
@@ -3110,6 +3169,9 @@ fn edgefirst_msgs_obstacle_track_in_place_setters() {
             edgefirst_msgs_obstacle_track_set_expected_radius(p, len, 14.5),
             0
         );
+        assert_eq!(edgefirst_msgs_obstacle_track_set_length(p, len, 19.5), 0);
+        assert_eq!(edgefirst_msgs_obstacle_track_set_width(p, len, 20.5), 0);
+        assert_eq!(edgefirst_msgs_obstacle_track_set_heading(p, len, -1.5), 0);
         assert_eq!(edgefirst_msgs_obstacle_track_set_height(p, len, 15.5), 0);
         assert_eq!(edgefirst_msgs_obstacle_track_set_points(p, len, 103), 0);
         assert_eq!(edgefirst_msgs_obstacle_track_set_age(p, len, 16.5), 0);
@@ -3141,6 +3203,9 @@ fn edgefirst_msgs_obstacle_track_in_place_setters() {
     assert_eq!(got.velocity_covariance(), velocity_covariance);
     assert_eq!(got.radius(), 13.5);
     assert_eq!(got.expected_radius(), 14.5);
+    assert_eq!(got.length(), 19.5);
+    assert_eq!(got.width(), 20.5);
+    assert_eq!(got.heading(), -1.5);
     assert_eq!(got.height(), 15.5);
     assert_eq!(got.points(), 103);
     assert_eq!(got.age(), 16.5);

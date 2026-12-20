@@ -103,7 +103,7 @@ struct edgefirst_msgs_reason_elem_t {
     motion: u8,
     side: u8,
     label: *const c_char,
-    track_id: u32,
+    subject_id: u32,
     position_x: f64,
     position_y: f64,
     position_z: f64,
@@ -2893,7 +2893,7 @@ unsafe fn reason_elem(view: &ReasonView<'_>, label: &CStr) -> edgefirst_msgs_rea
     e.motion = view.motion;
     e.side = view.side;
     e.label = label.as_ptr();
-    e.track_id = view.track_id;
+    e.subject_id = view.subject_id;
     e.position_x = view.position.x;
     e.position_y = view.position.y;
     e.position_z = view.position.z;
@@ -2977,7 +2977,7 @@ fn golden_cause() -> ReasonView<'static> {
         motion: reason::MOTION_CROSSING,
         side: reason::SIDE_LEFT,
         label: "person",
-        track_id: 17,
+        subject_id: 17,
         position: Point {
             x: 1.25,
             y: -0.5,
@@ -3031,7 +3031,7 @@ fn golden_advisories() -> [ReasonView<'static>; 3] {
             motion: reason::MOTION_TOWARDS,
             side: reason::SIDE_RIGHT,
             label: "forklift",
-            track_id: 23,
+            subject_id: 23,
             position: Point {
                 x: 5.5,
                 y: -2.0,
@@ -3147,7 +3147,7 @@ fn edgefirst_msgs_reason_elem_init_gives_unset_reason() {
         let e = reason_elem_init();
         assert_eq!((e.code, e.subject, e.motion, e.side), (0, 0, 0, 0));
         assert_eq!(CStr::from_ptr(e.label).to_bytes(), b"");
-        assert_eq!(e.track_id, 0);
+        assert_eq!(e.subject_id, 0);
         assert!(e.position_x.is_nan() && e.position_y.is_nan() && e.position_z.is_nan());
         for v in [
             e.distance, e.along, e.time_in, e.time_out, e.eta, e.value, e.limit,
@@ -3706,7 +3706,7 @@ fn golden_controller_reason() -> ReasonView<'static> {
         motion: reason::MOTION_TOWARDS,
         side: reason::SIDE_AHEAD,
         label: "person",
-        track_id: 17,
+        subject_id: 17,
         position: Point {
             x: 1.5,
             y: 0.25,

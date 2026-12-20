@@ -215,6 +215,8 @@ edgefirst_msgs/msg/
 ├── Target.msg             # experimental
 ├── ObstacleTrack.msg      # experimental
 ├── ObstacleTrackArray.msg # experimental
+├── Passage.msg            # experimental
+├── PassageArray.msg       # experimental
 ├── SurfaceGrid.msg        # experimental
 └── LidarInfo.msg          # experimental
 ```

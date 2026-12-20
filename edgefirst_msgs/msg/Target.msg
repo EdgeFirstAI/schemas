@@ -10,7 +10,8 @@
 # Something for the robot to go to and stay near: a person, a marker, a radio
 # tag or any other object whose position a service estimates. The header's
 # stamp is the time the position is for and its frame is the frame of
-# position and velocity, which are on the floor; z is 0.
+# position and velocity. The z of the position is the height of the floor
+# there.
 #
 # Rules:
 #   - Unknown scalars: NaN. Unknown label: "". Unknown track_id: 0.

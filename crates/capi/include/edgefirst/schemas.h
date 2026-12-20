@@ -67,9 +67,11 @@
  * rule applies to the edgefirst_msgs_reason_t handles returned by the
  * CostmapStatus, PlannerStatus and ControllerStatus getters, to the
  * edgefirst_msgs_target_t handle returned by
- * edgefirst_msgs_planner_status_get_target() and to the
+ * edgefirst_msgs_planner_status_get_target(), to the
  * edgefirst_msgs_obstacle_track_t handles returned by
- * edgefirst_msgs_obstacle_track_array_get_track().
+ * edgefirst_msgs_obstacle_track_array_get_track() and to the
+ * edgefirst_msgs_passage_t handles returned by
+ * edgefirst_msgs_passage_array_get_passage().
  *
  * @subsection Example
  * @code
@@ -3774,6 +3776,7 @@ const uint8_t* edgefirst_msgs_vibration_as_cdr(const edgefirst_msgs_vibration_t*
 #define EDGEFIRST_MSGS_REASON_CODE_NO_GRID             25
 #define EDGEFIRST_MSGS_REASON_CODE_GRID_REFUSED        26
 #define EDGEFIRST_MSGS_REASON_CODE_COLLISION_PREDICTED 27
+#define EDGEFIRST_MSGS_REASON_CODE_PASSAGE_CLOSED      28
 #define EDGEFIRST_MSGS_REASON_CODE_NEW_GOAL            40
 #define EDGEFIRST_MSGS_REASON_CODE_REROUTED            41
 #define EDGEFIRST_MSGS_REASON_CODE_SHORTER_FOUND       42
@@ -3785,6 +3788,7 @@ const uint8_t* edgefirst_msgs_vibration_as_cdr(const edgefirst_msgs_vibration_t*
 #define EDGEFIRST_MSGS_REASON_CODE_EXTENDED            48
 #define EDGEFIRST_MSGS_REASON_CODE_TARGET_SET          49
 #define EDGEFIRST_MSGS_REASON_CODE_TARGET_MOVED        50
+#define EDGEFIRST_MSGS_REASON_CODE_PASSAGE_OPENED      51
 #define EDGEFIRST_MSGS_REASON_CODE_WILL_ENTER          60
 #define EDGEFIRST_MSGS_REASON_CODE_IN_CORRIDOR         61
 #define EDGEFIRST_MSGS_REASON_CODE_WILL_CLEAR          62
@@ -3796,6 +3800,7 @@ const uint8_t* edgefirst_msgs_vibration_as_cdr(const edgefirst_msgs_vibration_t*
 #define EDGEFIRST_MSGS_REASON_CODE_TARGET_SILENT       68
 #define EDGEFIRST_MSGS_REASON_CODE_UNSEEN_AHEAD        69
 #define EDGEFIRST_MSGS_REASON_CODE_KEEPING_VIEW        70
+#define EDGEFIRST_MSGS_REASON_CODE_PASSAGE_AHEAD       71
 #define EDGEFIRST_MSGS_REASON_CODE_OBSTACLE_AHEAD      80
 #define EDGEFIRST_MSGS_REASON_CODE_TURN_BLOCKED        81
 #define EDGEFIRST_MSGS_REASON_CODE_DYNAMIC_MARGIN      82
@@ -3812,6 +3817,7 @@ const uint8_t* edgefirst_msgs_vibration_as_cdr(const edgefirst_msgs_vibration_t*
 #define EDGEFIRST_MSGS_REASON_CODE_YIELDING            93
 #define EDGEFIRST_MSGS_REASON_CODE_TURN_LIMITED        94
 #define EDGEFIRST_MSGS_REASON_CODE_HOLDING             95
+#define EDGEFIRST_MSGS_REASON_CODE_AT_PASSAGE          96
 #define EDGEFIRST_MSGS_REASON_CODE_MAP_STARTED         100
 #define EDGEFIRST_MSGS_REASON_CODE_POSES_STARTED       101
 #define EDGEFIRST_MSGS_REASON_CODE_POSES_LOST          102
@@ -3826,6 +3832,7 @@ const uint8_t* edgefirst_msgs_vibration_as_cdr(const edgefirst_msgs_vibration_t*
 #define EDGEFIRST_MSGS_REASON_SUBJECT_GRID_EDGE 6
 #define EDGEFIRST_MSGS_REASON_SUBJECT_SENSOR    7
 #define EDGEFIRST_MSGS_REASON_SUBJECT_TARGET    8
+#define EDGEFIRST_MSGS_REASON_SUBJECT_PASSAGE   9
 /** motion values. */
 #define EDGEFIRST_MSGS_REASON_MOTION_UNKNOWN    0
 #define EDGEFIRST_MSGS_REASON_MOTION_STATIONARY 1
@@ -3853,7 +3860,7 @@ const uint8_t* edgefirst_msgs_vibration_as_cdr(const edgefirst_msgs_vibration_t*
  * changes, until the schema is finalized.
  *
  * Code 0 is no reason; every other field is then unset. Unset text is "",
- * unset float fields are NaN, unset enum fields and track_id are 0. position
+ * unset float fields are NaN, unset enum fields and subject_id are 0. position
  * is in the frame of the header of the message that carries the reason.
  *
  * A handle is either standalone-owned (returned by
@@ -3900,8 +3907,14 @@ uint8_t edgefirst_msgs_reason_get_motion(const edgefirst_msgs_reason_t* view);
 uint8_t edgefirst_msgs_reason_get_side(const edgefirst_msgs_reason_t* view);
 /** @brief Label of the subject's class; borrowed from the CDR buffer, valid while the view lives. */
 const char* edgefirst_msgs_reason_get_label(const edgefirst_msgs_reason_t* view);
-/** @brief ObstacleTrack.id of the subject; 0 when unset. */
-uint32_t edgefirst_msgs_reason_get_track_id(const edgefirst_msgs_reason_t* view);
+/**
+ * @brief Identity of the subject; 0 when unset.
+ *
+ * ObstacleTrack.id for EDGEFIRST_MSGS_REASON_SUBJECT_OBSTACLE, Target.id for
+ * EDGEFIRST_MSGS_REASON_SUBJECT_TARGET, and Passage.id among the costmap's
+ * passages for EDGEFIRST_MSGS_REASON_SUBJECT_PASSAGE.
+ */
+uint32_t edgefirst_msgs_reason_get_subject_id(const edgefirst_msgs_reason_t* view);
 /**
  * @brief Position of the subject; NaN components when unset.
  *
@@ -3959,7 +3972,8 @@ float edgefirst_msgs_reason_get_limit(const edgefirst_msgs_reason_t* view);
  * changes, until the schema is finalized.
  *
  * The header stamp is the time the position is for. The header frame_id is
- * the frame of position and velocity, which are on the floor; z is 0. A
+ * the frame of position and velocity. The z of the position is the height
+ * of the floor there. A
  * state of EDGEFIRST_MSGS_TARGET_STATE_NONE is no target. Unknown float
  * fields are NaN; an unknown label is ""; an unknown track_id is 0.
  *
@@ -4191,6 +4205,7 @@ const uint8_t* edgefirst_msgs_costmap_status_as_cdr(const edgefirst_msgs_costmap
 #define EDGEFIRST_MSGS_PLANNER_STATUS_TERM_YIELD             5
 #define EDGEFIRST_MSGS_PLANNER_STATUS_TERM_SEEN_FLOOR        6
 #define EDGEFIRST_MSGS_PLANNER_STATUS_TERM_TARGET            7
+#define EDGEFIRST_MSGS_PLANNER_STATUS_TERM_PASSAGE           8
 /** @} */
 
 /**
@@ -4333,8 +4348,8 @@ const uint8_t* edgefirst_msgs_planner_status_as_cdr(const edgefirst_msgs_planner
  * @brief Opaque view over an edgefirst_msgs/ObstacleTrack CDR buffer.
  *
  * One object on the floor followed from scan to scan. Positions and
- * velocities are on the floor, in the frame of the header of the
- * ObstacleTrackArray that carries the track; z is 0.
+ * velocities are in the frame of the header of the ObstacleTrackArray that
+ * carries the track. The z of a position is the height of the floor there.
  *
  * Experimental: draft schema for testing the navigation prototype; fields,
  * constants and the CDR layout are likely to change, including breaking
@@ -4415,10 +4430,16 @@ void edgefirst_msgs_obstacle_track_get_position_covariance(const edgefirst_msgs_
  *        when @p view or @p out is NULL.
  */
 void edgefirst_msgs_obstacle_track_get_velocity_covariance(const edgefirst_msgs_obstacle_track_t* view, float* out);
-/** @brief Radius in metres on the floor; NaN when unknown. */
+/** @brief Radius in metres of the circle on the floor that holds the object; NaN when unknown. */
 float edgefirst_msgs_obstacle_track_get_radius(const edgefirst_msgs_obstacle_track_t* view);
 /** @brief Radius in metres the object's class is expected to have; NaN when unknown. */
 float edgefirst_msgs_obstacle_track_get_expected_radius(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief Length in metres, along heading, of the box on the floor that holds the object; NaN when unknown. */
+float edgefirst_msgs_obstacle_track_get_length(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief Width in metres, across heading, of the box on the floor that holds the object; NaN when unknown. */
+float edgefirst_msgs_obstacle_track_get_width(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief Direction of the box's length, in radians about z from the frame's x axis towards its y axis; NaN when unknown. */
+float edgefirst_msgs_obstacle_track_get_heading(const edgefirst_msgs_obstacle_track_t* view);
 /** @brief Height in metres of the top of the object above the floor; NaN when unknown. */
 float edgefirst_msgs_obstacle_track_get_height(const edgefirst_msgs_obstacle_track_t* view);
 /** @brief Obstacle points of this scan within the radius. */
@@ -4503,6 +4524,198 @@ const edgefirst_msgs_obstacle_track_t* edgefirst_msgs_obstacle_track_array_get_t
 
 /** @brief Borrow raw CDR bytes from the handle. */
 const uint8_t* edgefirst_msgs_obstacle_track_array_as_cdr(const edgefirst_msgs_obstacle_track_array_t* view, size_t* out_len);
+
+/* =========================================================================
+ * edgefirst_msgs/Passage  (buffer-backed)
+ * =========================================================================
+ */
+/**
+ * @name Passage constants
+ * @{
+ */
+/** kind values. */
+#define EDGEFIRST_MSGS_PASSAGE_KIND_UNKNOWN        0
+#define EDGEFIRST_MSGS_PASSAGE_KIND_OPENING        1
+#define EDGEFIRST_MSGS_PASSAGE_KIND_SWING          2
+#define EDGEFIRST_MSGS_PASSAGE_KIND_DOUBLE_SWING   3
+#define EDGEFIRST_MSGS_PASSAGE_KIND_SLIDING        4
+#define EDGEFIRST_MSGS_PASSAGE_KIND_DOUBLE_SLIDING 5
+#define EDGEFIRST_MSGS_PASSAGE_KIND_RISING         6
+#define EDGEFIRST_MSGS_PASSAGE_KIND_REVOLVING      7
+/** state values. */
+#define EDGEFIRST_MSGS_PASSAGE_STATE_UNKNOWN     0
+#define EDGEFIRST_MSGS_PASSAGE_STATE_CLOSED      1
+#define EDGEFIRST_MSGS_PASSAGE_STATE_OPENING     2
+#define EDGEFIRST_MSGS_PASSAGE_STATE_OPEN        3
+#define EDGEFIRST_MSGS_PASSAGE_STATE_CLOSING     4
+#define EDGEFIRST_MSGS_PASSAGE_STATE_PARTLY_OPEN 5
+/** sources bitmask values. */
+#define EDGEFIRST_MSGS_PASSAGE_SOURCE_LIDAR      1
+#define EDGEFIRST_MSGS_PASSAGE_SOURCE_CAMERA     2
+#define EDGEFIRST_MSGS_PASSAGE_SOURCE_RADAR      4
+#define EDGEFIRST_MSGS_PASSAGE_SOURCE_MARKER     8
+#define EDGEFIRST_MSGS_PASSAGE_SOURCE_RADIO      16
+#define EDGEFIRST_MSGS_PASSAGE_SOURCE_OPERATOR   32
+#define EDGEFIRST_MSGS_PASSAGE_SOURCE_MAP        64
+#define EDGEFIRST_MSGS_PASSAGE_SOURCE_CONTROLLER 128
+/** opens values. */
+#define EDGEFIRST_MSGS_PASSAGE_OPENS_UNKNOWN     0
+#define EDGEFIRST_MSGS_PASSAGE_OPENS_ON_APPROACH 1
+#define EDGEFIRST_MSGS_PASSAGE_OPENS_ON_REQUEST  2
+#define EDGEFIRST_MSGS_PASSAGE_OPENS_BY_PUSH     3
+#define EDGEFIRST_MSGS_PASSAGE_OPENS_BY_PERSON   4
+#define EDGEFIRST_MSGS_PASSAGE_OPENS_NEVER       5
+/** @} */
+
+/**
+ * @brief Opaque view over an edgefirst_msgs/Passage CDR buffer.
+ *
+ * A way through that can be open or closed: a door, a gate, a lift door or a
+ * barrier. start and end are on the floor, in the frame of the header of the
+ * PassageArray that carries the passage.
+ *
+ * Experimental: draft schema for testing the navigation prototype; fields,
+ * constants and the CDR layout are likely to change, including breaking
+ * changes, until the schema is finalized.
+ *
+ * Unknown float fields are NaN; unknown enum fields are 0; an unknown label
+ * is "".
+ *
+ * A handle is either standalone-owned (returned by
+ * edgefirst_msgs_passage_from_cdr() and freed with
+ * edgefirst_msgs_passage_free()) or parent-borrowed (returned by
+ * edgefirst_msgs_passage_array_get_passage()). A parent-borrowed handle is
+ * valid while the parent handle lives and must NOT be passed to
+ * edgefirst_msgs_passage_free(), which leaves it alone and sets
+ * errno=EINVAL.
+ */
+typedef struct edgefirst_msgs_passage_t edgefirst_msgs_passage_t;
+
+/**
+ * @brief Create a Passage view from a standalone CDR buffer.
+ * @param data CDR encoded bytes (borrowed; must outlive the returned handle)
+ * @param len Length of data
+ * @return Opaque handle or NULL on error (errno: EINVAL for NULL data,
+ *         EBADMSG for malformed CDR). Free with edgefirst_msgs_passage_free().
+ */
+edgefirst_msgs_passage_t* edgefirst_msgs_passage_from_cdr(const uint8_t* data, size_t len);
+
+/**
+ * @brief Free a Passage view returned by edgefirst_msgs_passage_from_cdr(). NULL-safe.
+ *
+ * A parent-borrowed handle is not freed; errno is set to EINVAL.
+ */
+void edgefirst_msgs_passage_free(edgefirst_msgs_passage_t* view);
+
+/**
+ * @name Passage getters
+ * Each getter returns 0 (NULL for label) when @p view is NULL.
+ * @{
+ */
+/** @brief Identity of the passage, chosen by its publisher. */
+uint32_t edgefirst_msgs_passage_get_id(const edgefirst_msgs_passage_t* view);
+/** @brief One of the EDGEFIRST_MSGS_PASSAGE_KIND_* values. */
+uint8_t edgefirst_msgs_passage_get_kind(const edgefirst_msgs_passage_t* view);
+/** @brief One of the EDGEFIRST_MSGS_PASSAGE_STATE_* values. */
+uint8_t edgefirst_msgs_passage_get_state(const edgefirst_msgs_passage_t* view);
+/** @brief Bitmask of EDGEFIRST_MSGS_PASSAGE_SOURCE_* values. */
+uint8_t edgefirst_msgs_passage_get_sources(const edgefirst_msgs_passage_t* view);
+/** @brief One of the EDGEFIRST_MSGS_PASSAGE_OPENS_* values. */
+uint8_t edgefirst_msgs_passage_get_opens(const edgefirst_msgs_passage_t* view);
+/** @brief Label of the passage's class; borrowed from the CDR buffer, valid while the view lives. */
+const char* edgefirst_msgs_passage_get_label(const edgefirst_msgs_passage_t* view);
+/** @brief Confidence from 0 to 1 that there is a passage here; NaN when unknown. */
+float edgefirst_msgs_passage_get_confidence(const edgefirst_msgs_passage_t* view);
+/**
+ * @brief First end of the opening; NaN components when unknown.
+ *
+ * Writes through each of @p x, @p y, @p z that is not NULL. Writes nothing
+ * when @p view is NULL.
+ */
+void edgefirst_msgs_passage_get_start(const edgefirst_msgs_passage_t* view, double* x, double* y, double* z);
+/**
+ * @brief Second end of the opening; NaN components when unknown.
+ *
+ * Writes through each of @p x, @p y, @p z that is not NULL. Writes nothing
+ * when @p view is NULL.
+ */
+void edgefirst_msgs_passage_get_end(const edgefirst_msgs_passage_t* view, double* x, double* y, double* z);
+/** @brief Width in metres open now; NaN when unknown. */
+float edgefirst_msgs_passage_get_clear_width(const edgefirst_msgs_passage_t* view);
+/**
+ * @brief Angle in radians a leaf turns about its hinge from closed to fully open; NaN when unknown.
+ *
+ * Positive when the leaf at start opens to the left of the line from start
+ * to end. 0 when no leaf swings.
+ */
+float edgefirst_msgs_passage_get_swing(const edgefirst_msgs_passage_t* view);
+/** @brief Angle in radians a leaf is turned from closed now, signed as swing; NaN when unknown. */
+float edgefirst_msgs_passage_get_angle(const edgefirst_msgs_passage_t* view);
+/** @brief Seconds since the passage was last observed; NaN when unknown. */
+float edgefirst_msgs_passage_get_unseen(const edgefirst_msgs_passage_t* view);
+/** @brief Seconds since state last changed; NaN when unknown. */
+float edgefirst_msgs_passage_get_since_change(const edgefirst_msgs_passage_t* view);
+/** @} */
+
+/* =========================================================================
+ * edgefirst_msgs/PassageArray  (buffer-backed)
+ * =========================================================================
+ */
+/**
+ * @brief Opaque view over an edgefirst_msgs/PassageArray CDR buffer.
+ *
+ * Every passage one source knows.
+ *
+ * Experimental: draft schema for testing the navigation prototype; fields,
+ * constants and the CDR layout are likely to change, including breaking
+ * changes, until the schema is finalized.
+ *
+ * The header stamp is the time the states are for. The header frame_id is
+ * the frame the passages are expressed in. A passage absent from a later
+ * array of the same source is no longer known to it.
+ */
+typedef struct edgefirst_msgs_passage_array_t edgefirst_msgs_passage_array_t;
+
+/**
+ * @brief Create a PassageArray view from CDR bytes.
+ * @param data CDR encoded bytes (borrowed; must outlive the returned handle)
+ * @param len Length of data
+ * @return Opaque handle or NULL on error (errno: EINVAL for NULL data,
+ *         EBADMSG for malformed CDR). Free with edgefirst_msgs_passage_array_free().
+ */
+edgefirst_msgs_passage_array_t* edgefirst_msgs_passage_array_from_cdr(const uint8_t* data, size_t len);
+
+/** @brief Free a PassageArray view. NULL-safe. */
+void edgefirst_msgs_passage_array_free(edgefirst_msgs_passage_array_t* view);
+
+/**
+ * @name PassageArray getters
+ * Each getter returns 0 (or NULL for frame_id and source) when @p view is NULL.
+ * @{
+ */
+int32_t edgefirst_msgs_passage_array_get_stamp_sec(const edgefirst_msgs_passage_array_t* view);
+uint32_t edgefirst_msgs_passage_array_get_stamp_nanosec(const edgefirst_msgs_passage_array_t* view);
+/** @brief Header frame_id; borrowed from the CDR buffer, valid while the view lives. */
+const char* edgefirst_msgs_passage_array_get_frame_id(const edgefirst_msgs_passage_array_t* view);
+/** @brief Name of the publisher; borrowed from the CDR buffer, valid while the view lives. */
+const char* edgefirst_msgs_passage_array_get_source(const edgefirst_msgs_passage_array_t* view);
+/** @brief Number of passages. */
+uint32_t edgefirst_msgs_passage_array_get_passages_len(const edgefirst_msgs_passage_array_t* view);
+/**
+ * @brief Get a borrowed view of the i-th passage.
+ * @param view PassageArray handle
+ * @param index Zero-based index (must be < edgefirst_msgs_passage_array_get_passages_len(view))
+ * @return Borrowed edgefirst_msgs_passage_t* whose lifetime is tied to the
+ *         PassageArray handle, or NULL on error (errno=EINVAL for NULL
+ *         @p view or @p index out of range).
+ *
+ * @warning Do NOT pass the returned pointer to edgefirst_msgs_passage_free().
+ */
+const edgefirst_msgs_passage_t* edgefirst_msgs_passage_array_get_passage(const edgefirst_msgs_passage_array_t* view, uint32_t index);
+/** @} */
+
+/** @brief Borrow raw CDR bytes from the handle. */
+const uint8_t* edgefirst_msgs_passage_array_as_cdr(const edgefirst_msgs_passage_array_t* view, size_t* out_len);
 
 /* =========================================================================
  * edgefirst_msgs/SurfaceGrid  (buffer-backed)
@@ -4726,14 +4939,15 @@ const uint8_t* edgefirst_msgs_lidar_info_as_cdr(const edgefirst_msgs_lidar_info_
 #define EDGEFIRST_MSGS_CONTROLLER_STATUS_MODE_WATCH   1
 #define EDGEFIRST_MSGS_CONTROLLER_STATUS_MODE_DRIVE   2
 /** state values. */
-#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_UNKNOWN   0
-#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_IDLE      1
-#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_FOLLOWING 2
-#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_YIELDING  3
-#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_BLOCKED   4
-#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_ARRIVED   5
-#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_PAUSED    6
-#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_HOLDING   7
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_UNKNOWN    0
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_IDLE       1
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_FOLLOWING  2
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_YIELDING   3
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_BLOCKED    4
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_ARRIVED    5
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_PAUSED     6
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_HOLDING    7
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_AT_PASSAGE 8
 /** owner values. */
 #define EDGEFIRST_MSGS_CONTROLLER_STATUS_OWNER_NONE          0
 #define EDGEFIRST_MSGS_CONTROLLER_STATUS_OWNER_NAVIGATION    1
@@ -4761,6 +4975,7 @@ const uint8_t* edgefirst_msgs_lidar_info_as_cdr(const edgefirst_msgs_lidar_info_
 #define EDGEFIRST_MSGS_CONTROLLER_STATUS_TERM_GUARD       6
 #define EDGEFIRST_MSGS_CONTROLLER_STATUS_TERM_TARGET      7
 #define EDGEFIRST_MSGS_CONTROLLER_STATUS_TERM_SEEN_FLOOR  8
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_TERM_PASSAGE     9
 /** @} */
 
 /**
@@ -5247,7 +5462,7 @@ typedef struct edgefirst_msgs_reason_elem_s {
     uint8_t  motion;
     uint8_t  side;
     const char* label;
-    uint32_t track_id;
+    uint32_t subject_id;
     double   position_x;
     double   position_y;
     double   position_z;
@@ -5263,7 +5478,7 @@ typedef struct edgefirst_msgs_reason_elem_s {
 /**
  * @brief Fill @p elem with the unset reason.
  *
- * Code, enums and track_id are 0, label is "", and position and the float
+ * Code, enums and subject_id are 0, label is "", and position and the float
  * fields are NaN. No-op when @p elem is NULL.
  */
 void edgefirst_msgs_reason_elem_init(edgefirst_msgs_reason_elem_t* elem);
@@ -5274,7 +5489,7 @@ typedef struct edgefirst_msgs_reason_builder_s edgefirst_msgs_reason_builder_t;
 /**
  * @brief Allocate a new Reason builder.
  *
- * Code, enums and track_id default to 0; label defaults to ""; position and
+ * Code, enums and subject_id default to 0; label defaults to ""; position and
  * the float fields default to NaN.
  * Must be freed with edgefirst_msgs_reason_builder_free.
  */
@@ -5293,7 +5508,7 @@ void edgefirst_msgs_reason_builder_set_side(edgefirst_msgs_reason_builder_t* b, 
  *         string or invalid UTF-8).
  */
 int  edgefirst_msgs_reason_builder_set_label(edgefirst_msgs_reason_builder_t* b, const char* s);
-void edgefirst_msgs_reason_builder_set_track_id(edgefirst_msgs_reason_builder_t* b, uint32_t v);
+void edgefirst_msgs_reason_builder_set_subject_id(edgefirst_msgs_reason_builder_t* b, uint32_t v);
 /** @brief Set position (x, y, z). */
 void edgefirst_msgs_reason_builder_set_position(edgefirst_msgs_reason_builder_t* b, double x, double y, double z);
 void edgefirst_msgs_reason_builder_set_distance(edgefirst_msgs_reason_builder_t* b, float v);
@@ -5653,6 +5868,9 @@ typedef struct edgefirst_msgs_obstacle_track_elem_s {
     float    velocity_covariance[4];
     float    radius;
     float    expected_radius;
+    float    length;
+    float    width;
+    float    heading;
     float    height;
     uint32_t points;
     float    age;
@@ -5719,6 +5937,9 @@ int  edgefirst_msgs_obstacle_track_builder_set_position_covariance(edgefirst_msg
 int  edgefirst_msgs_obstacle_track_builder_set_velocity_covariance(edgefirst_msgs_obstacle_track_builder_t* b, const float* cov);
 void edgefirst_msgs_obstacle_track_builder_set_radius(edgefirst_msgs_obstacle_track_builder_t* b, float v);
 void edgefirst_msgs_obstacle_track_builder_set_expected_radius(edgefirst_msgs_obstacle_track_builder_t* b, float v);
+void edgefirst_msgs_obstacle_track_builder_set_length(edgefirst_msgs_obstacle_track_builder_t* b, float v);
+void edgefirst_msgs_obstacle_track_builder_set_width(edgefirst_msgs_obstacle_track_builder_t* b, float v);
+void edgefirst_msgs_obstacle_track_builder_set_heading(edgefirst_msgs_obstacle_track_builder_t* b, float v);
 void edgefirst_msgs_obstacle_track_builder_set_height(edgefirst_msgs_obstacle_track_builder_t* b, float v);
 void edgefirst_msgs_obstacle_track_builder_set_points(edgefirst_msgs_obstacle_track_builder_t* b, uint32_t v);
 void edgefirst_msgs_obstacle_track_builder_set_age(edgefirst_msgs_obstacle_track_builder_t* b, float v);
@@ -5810,6 +6031,162 @@ int  edgefirst_msgs_obstacle_track_array_builder_build(edgefirst_msgs_obstacle_t
  *         for encoding error).
  */
 int  edgefirst_msgs_obstacle_track_array_builder_encode_into(edgefirst_msgs_obstacle_track_array_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
+
+/* ============================================================================
+ * edgefirst_msgs - Passage (builder)
+ * ========================================================================= */
+/**
+ * C-POD descriptor for a Passage. Used for the `passages` sequence of the
+ * PassageArray builder.
+ *
+ * `label` is a BORROWED NUL-terminated C string: the backing storage must
+ * remain valid until the consuming builder is finalised (build /
+ * encode_into) or freed. It must be valid non-NULL UTF-8; NULL or invalid
+ * UTF-8 causes the subsequent `build` / `encode_into` call to fail with `-1`
+ * and `errno = EINVAL`.
+ *
+ * Initialise with edgefirst_msgs_passage_elem_init() to start from the unknown passage.
+ */
+typedef struct edgefirst_msgs_passage_elem_s {
+    uint32_t id;
+    uint8_t  kind;
+    uint8_t  state;
+    uint8_t  sources;
+    uint8_t  opens;
+    const char* label;
+    float    confidence;
+    double   start_x;
+    double   start_y;
+    double   start_z;
+    double   end_x;
+    double   end_y;
+    double   end_z;
+    float    clear_width;
+    float    swing;
+    float    angle;
+    float    unseen;
+    float    since_change;
+} edgefirst_msgs_passage_elem_t;
+
+/**
+ * @brief Fill @p elem with the unknown passage.
+ *
+ * The id and enums are 0, label is "", and start, end and the float fields
+ * are NaN. No-op when @p elem is NULL.
+ */
+void edgefirst_msgs_passage_elem_init(edgefirst_msgs_passage_elem_t* elem);
+
+/** @brief Opaque builder handle for edgefirst_msgs/Passage messages. */
+typedef struct edgefirst_msgs_passage_builder_s edgefirst_msgs_passage_builder_t;
+
+/**
+ * @brief Allocate a new Passage builder.
+ *
+ * The id and enums default to 0; label defaults to ""; start, end and the
+ * float fields default to NaN.
+ * Must be freed with edgefirst_msgs_passage_builder_free.
+ */
+edgefirst_msgs_passage_builder_t* edgefirst_msgs_passage_builder_new(void);
+
+/** @brief Free a Passage builder. NULL-safe. */
+void edgefirst_msgs_passage_builder_free(edgefirst_msgs_passage_builder_t* b);
+
+void edgefirst_msgs_passage_builder_set_id(edgefirst_msgs_passage_builder_t* b, uint32_t v);
+void edgefirst_msgs_passage_builder_set_kind(edgefirst_msgs_passage_builder_t* b, uint8_t v);
+void edgefirst_msgs_passage_builder_set_state(edgefirst_msgs_passage_builder_t* b, uint8_t v);
+void edgefirst_msgs_passage_builder_set_sources(edgefirst_msgs_passage_builder_t* b, uint8_t v);
+void edgefirst_msgs_passage_builder_set_opens(edgefirst_msgs_passage_builder_t* b, uint8_t v);
+/**
+ * @brief Set the label string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_passage_builder_set_label(edgefirst_msgs_passage_builder_t* b, const char* s);
+void edgefirst_msgs_passage_builder_set_confidence(edgefirst_msgs_passage_builder_t* b, float v);
+/** @brief Set start (x, y, z). */
+void edgefirst_msgs_passage_builder_set_start(edgefirst_msgs_passage_builder_t* b, double x, double y, double z);
+/** @brief Set end (x, y, z). */
+void edgefirst_msgs_passage_builder_set_end(edgefirst_msgs_passage_builder_t* b, double x, double y, double z);
+void edgefirst_msgs_passage_builder_set_clear_width(edgefirst_msgs_passage_builder_t* b, float v);
+void edgefirst_msgs_passage_builder_set_swing(edgefirst_msgs_passage_builder_t* b, float v);
+void edgefirst_msgs_passage_builder_set_angle(edgefirst_msgs_passage_builder_t* b, float v);
+void edgefirst_msgs_passage_builder_set_unseen(edgefirst_msgs_passage_builder_t* b, float v);
+void edgefirst_msgs_passage_builder_set_since_change(edgefirst_msgs_passage_builder_t* b, float v);
+
+/**
+ * @brief Build a Passage CDR message into a heap allocation.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, EBADMSG for
+ *         encoding error). Release with edgefirst_schemas_bytes_free().
+ */
+int  edgefirst_msgs_passage_builder_build(edgefirst_msgs_passage_builder_t* b, uint8_t** out_bytes, size_t* out_len);
+
+/**
+ * @brief Encode a Passage CDR message into a caller-supplied buffer.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, ENOBUFS for
+ *         buffer too small, EBADMSG for encoding error).
+ */
+int  edgefirst_msgs_passage_builder_encode_into(edgefirst_msgs_passage_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
+
+/* ============================================================================
+ * edgefirst_msgs - PassageArray (builder)
+ * ========================================================================= */
+
+/** @brief Opaque builder handle for edgefirst_msgs/PassageArray messages. */
+typedef struct edgefirst_msgs_passage_array_builder_s edgefirst_msgs_passage_array_builder_t;
+
+/**
+ * @brief Allocate a new PassageArray builder.
+ *
+ * The stamp defaults to 0, frame_id and source to "" and passages to empty.
+ * Must be freed with edgefirst_msgs_passage_array_builder_free.
+ */
+edgefirst_msgs_passage_array_builder_t* edgefirst_msgs_passage_array_builder_new(void);
+
+/** @brief Free a PassageArray builder. NULL-safe. */
+void edgefirst_msgs_passage_array_builder_free(edgefirst_msgs_passage_array_builder_t* b);
+
+/** @brief Set the header stamp (sec, nanosec). */
+void edgefirst_msgs_passage_array_builder_set_stamp(edgefirst_msgs_passage_array_builder_t* b, int32_t sec, uint32_t nanosec);
+
+/**
+ * @brief Set the header frame_id string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_passage_array_builder_set_frame_id(edgefirst_msgs_passage_array_builder_t* b, const char* s);
+
+/**
+ * @brief Set the source string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_passage_array_builder_set_source(edgefirst_msgs_passage_array_builder_t* b, const char* s);
+
+/**
+ * @brief Set the passages sequence, of at most 256 passages.
+ *
+ * BORROWED — @p passages and each element's label must remain valid until
+ * the next call of this setter, build, encode_into, or free.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL handle
+ *         or NULL pointer with non-zero count).
+ */
+int  edgefirst_msgs_passage_array_builder_set_passages(edgefirst_msgs_passage_array_builder_t* b, const edgefirst_msgs_passage_elem_t* passages, size_t count);
+
+/**
+ * @brief Build a PassageArray CDR message into a heap allocation.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args or an
+ *         invalid passage descriptor, EBADMSG for encoding error). Release
+ *         with edgefirst_schemas_bytes_free().
+ */
+int  edgefirst_msgs_passage_array_builder_build(edgefirst_msgs_passage_array_builder_t* b, uint8_t** out_bytes, size_t* out_len);
+
+/**
+ * @brief Encode a PassageArray CDR message into a caller-supplied buffer.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args or an
+ *         invalid passage descriptor, ENOBUFS for buffer too small, EBADMSG
+ *         for encoding error).
+ */
+int  edgefirst_msgs_passage_array_builder_encode_into(edgefirst_msgs_passage_array_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
 
 /* ============================================================================
  * edgefirst_msgs - SurfaceGrid (builder)
@@ -7988,7 +8365,7 @@ int32_t edgefirst_msgs_reason_set_code(uint8_t* buf, size_t len, uint16_t v);
 int32_t edgefirst_msgs_reason_set_subject(uint8_t* buf, size_t len, uint8_t v);
 int32_t edgefirst_msgs_reason_set_motion(uint8_t* buf, size_t len, uint8_t v);
 int32_t edgefirst_msgs_reason_set_side(uint8_t* buf, size_t len, uint8_t v);
-int32_t edgefirst_msgs_reason_set_track_id(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_reason_set_subject_id(uint8_t* buf, size_t len, uint32_t v);
 int32_t edgefirst_msgs_reason_set_position(uint8_t* buf, size_t len, double x, double y, double z);
 int32_t edgefirst_msgs_reason_set_distance(uint8_t* buf, size_t len, float v);
 int32_t edgefirst_msgs_reason_set_along(uint8_t* buf, size_t len, float v);
@@ -8055,6 +8432,9 @@ int32_t edgefirst_msgs_obstacle_track_set_position_covariance(uint8_t* buf, size
 int32_t edgefirst_msgs_obstacle_track_set_velocity_covariance(uint8_t* buf, size_t len, const float* cov);
 int32_t edgefirst_msgs_obstacle_track_set_radius(uint8_t* buf, size_t len, float v);
 int32_t edgefirst_msgs_obstacle_track_set_expected_radius(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_obstacle_track_set_length(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_obstacle_track_set_width(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_obstacle_track_set_heading(uint8_t* buf, size_t len, float v);
 int32_t edgefirst_msgs_obstacle_track_set_height(uint8_t* buf, size_t len, float v);
 int32_t edgefirst_msgs_obstacle_track_set_points(uint8_t* buf, size_t len, uint32_t v);
 int32_t edgefirst_msgs_obstacle_track_set_age(uint8_t* buf, size_t len, float v);
@@ -8077,6 +8457,52 @@ int32_t edgefirst_msgs_obstacle_track_set_prediction_step(uint8_t* buf, size_t l
  * @{
  */
 int32_t edgefirst_msgs_obstacle_track_array_set_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+/** @} */
+
+/* ---- edgefirst_msgs - Passage ---- */
+
+/**
+ * @name Passage in-place setters
+ *
+ * Each setter re-parses the buffer to locate the field offset, then writes
+ * the value directly.
+ *
+ * @p buf is the CDR buffer to mutate; @p len is its length in bytes (must
+ * match the encoded CDR length). Each returns 0 on success, -1 on error
+ * (errno: EINVAL for NULL buf, EBADMSG if buf is not a valid encoded
+ * Passage). @p buf holds a standalone Passage message.
+ * @{
+ */
+int32_t edgefirst_msgs_passage_set_id(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_passage_set_kind(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_passage_set_state(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_passage_set_sources(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_passage_set_opens(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_passage_set_confidence(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_passage_set_start(uint8_t* buf, size_t len, double x, double y, double z);
+int32_t edgefirst_msgs_passage_set_end(uint8_t* buf, size_t len, double x, double y, double z);
+int32_t edgefirst_msgs_passage_set_clear_width(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_passage_set_swing(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_passage_set_angle(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_passage_set_unseen(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_passage_set_since_change(uint8_t* buf, size_t len, float v);
+/** @} */
+
+/* ---- edgefirst_msgs - PassageArray ---- */
+
+/**
+ * @name PassageArray in-place setters
+ *
+ * Each setter re-parses the buffer to locate the field offset, then writes
+ * the value directly.
+ *
+ * @p buf is the CDR buffer to mutate; @p len is its length in bytes (must
+ * match the encoded CDR length). Each returns 0 on success, -1 on error
+ * (errno: EINVAL for NULL buf, EBADMSG if buf is not a valid encoded
+ * PassageArray).
+ * @{
+ */
+int32_t edgefirst_msgs_passage_array_set_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
 /** @} */
 
 /* ---- edgefirst_msgs - SurfaceGrid ---- */

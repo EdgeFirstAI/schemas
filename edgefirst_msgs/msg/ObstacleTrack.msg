@@ -8,8 +8,8 @@
 # changes, until the schema is finalized.
 #
 # One object on the floor followed from scan to scan. Positions and
-# velocities are on the floor, in the frame of the header of the
-# ObstacleTrackArray that carries the track; z is 0.
+# velocities are in the frame of the header of the ObstacleTrackArray that
+# carries the track. The z of a position is the height of the floor there.
 #
 # Rules:
 #   - Unknown scalars: NaN. Unknown enums: the *_UNKNOWN value (0).
@@ -55,11 +55,22 @@ float32[4] position_covariance
 # Covariance of velocity in x and y, 2 by 2, row-major, in (m/s)².
 float32[4] velocity_covariance
 
-# Radius in metres on the floor. Obstacle points within it belong to the track.
+# Radius in metres of the circle on the floor that holds the object. Obstacle
+# points within it belong to the track.
 float32 radius
 
 # Radius in metres the object's class is expected to have.
 float32 expected_radius
+
+# Box on the floor that holds the object, centred on position and within the
+# circle of radius: length along heading and width across it, in metres.
+# NaN = unknown; the object is then the circle.
+float32 length
+float32 width
+
+# Direction of the box's length, in radians about z from the frame's x axis
+# towards its y axis. NaN = unknown.
+float32 heading
 
 # Height in metres of the top of the object above the floor.
 float32 height

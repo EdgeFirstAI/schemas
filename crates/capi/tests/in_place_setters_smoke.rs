@@ -1298,7 +1298,7 @@ fn edgefirst_msgs_controller_status_in_place_setters() {
         .reason(ReasonView {
             code: reason::CODE_OBSTACLE_AHEAD,
             label: "person",
-            track_id: 17,
+            subject_id: 17,
             ..ReasonView::default()
         })
         .build()
@@ -1408,7 +1408,7 @@ fn edgefirst_msgs_controller_status_in_place_setters() {
     );
     assert_eq!(decoded.reason().code, reason::CODE_OBSTACLE_AHEAD);
     assert_eq!(decoded.reason().label, "person");
-    assert_eq!(decoded.reason().track_id, 17);
+    assert_eq!(decoded.reason().subject_id, 17);
 }
 
 #[test]

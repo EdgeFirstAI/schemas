@@ -75,6 +75,7 @@ uint8 TERM_CURVATURE         = 4
 uint8 TERM_YIELD             = 5  # Arriving later lets a tracked obstacle pass
 uint8 TERM_SEEN_FLOOR        = 6  # Stopping within the part of the path on floor known to be free
 uint8 TERM_TARGET            = 7  # The target's speed, near the standoff
+uint8 TERM_PASSAGE           = 8  # Passing through a passage
 uint8 speed_limit_term
 
 # Time to collision with a tracked obstacle in seconds. NaN = none computed.

@@ -360,6 +360,8 @@ Specialized types for edge AI perception workflows:
 - **`Target`** *(experimental)* - Something for the robot to go to and stay near, at an estimated position
 - **`ObstacleTrack`** *(experimental)* - One object on the floor followed from scan to scan
 - **`ObstacleTrackArray`** *(experimental)* - The obstacle tracks of one scan
+- **`Passage`** *(experimental)* - A way through that can be open or closed, such as a door, a gate or a barrier
+- **`PassageArray`** *(experimental)* - Every passage one source knows
 - **`SurfaceGrid`** *(experimental)* - Class of floor surface in each cell of a costmap grid
 - **`LidarInfo`** *(experimental)* - LiDAR identity, configuration and field of view
 

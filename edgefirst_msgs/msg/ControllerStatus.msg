@@ -50,6 +50,7 @@ uint8 STATE_BLOCKED   = 4  # Stopped: held by the guard, no progress, or no path
 uint8 STATE_ARRIVED   = 5  # Within the tolerance of the goal
 uint8 STATE_PAUSED    = 6  # Another source owns the robot, or the robot is not in its automatic mode
 uint8 STATE_HOLDING   = 7  # At the standoff from the target, until it moves
+uint8 STATE_AT_PASSAGE = 8  # Stopped short of a passage until it opens
 uint8 state
 
 # Source whose command is being sent.
@@ -85,6 +86,7 @@ uint8 TERM_APPROACH    = 5  # Nearing the end of the path
 uint8 TERM_GUARD       = 6  # The guard's free distance
 uint8 TERM_TARGET      = 7  # The target's speed, near the standoff
 uint8 TERM_SEEN_FLOOR  = 8  # Stopping within the part of the path on floor known to be free
+uint8 TERM_PASSAGE     = 9  # Passing through a passage
 uint8 speed_cap_term
 
 # Speed in m/s the follower is held to. NaN = none.

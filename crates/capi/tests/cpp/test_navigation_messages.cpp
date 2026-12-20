@@ -1,7 +1,8 @@
 /**
  * @file test_navigation_messages.cpp
  * @brief C++ tests for edgefirst_msgs Reason, Target, ObstacleTrack,
- *        ObstacleTrackArray, SurfaceGrid and LidarInfo.
+ *        ObstacleTrackArray, Passage, PassageArray, SurfaceGrid and
+ *        LidarInfo.
  *
  * SPDX-License-Identifier: Apache-2.0
  * Copyright (c) 2026 Au-Zone Technologies. All Rights Reserved.
@@ -29,6 +30,10 @@ using ef::edgefirst_msgs::ObstacleTrackArrayBuilder;
 using ef::edgefirst_msgs::ObstacleTrackArrayView;
 using ef::edgefirst_msgs::ObstacleTrackBuilder;
 using ef::edgefirst_msgs::ObstacleTrackView;
+using ef::edgefirst_msgs::PassageArrayBuilder;
+using ef::edgefirst_msgs::PassageArrayView;
+using ef::edgefirst_msgs::PassageBuilder;
+using ef::edgefirst_msgs::PassageView;
 using ef::edgefirst_msgs::PlannerStatusView;
 using ef::edgefirst_msgs::ReasonBuilder;
 using ef::edgefirst_msgs::ReasonView;
@@ -104,6 +109,7 @@ TEST_CASE("ReasonView constants match the schema", "[reason]") {
     STATIC_REQUIRE(ReasonView::CODE_NO_GRID == 25);
     STATIC_REQUIRE(ReasonView::CODE_GRID_REFUSED == 26);
     STATIC_REQUIRE(ReasonView::CODE_COLLISION_PREDICTED == 27);
+    STATIC_REQUIRE(ReasonView::CODE_PASSAGE_CLOSED == 28);
     STATIC_REQUIRE(ReasonView::CODE_NEW_GOAL == 40);
     STATIC_REQUIRE(ReasonView::CODE_REROUTED == 41);
     STATIC_REQUIRE(ReasonView::CODE_SHORTER_FOUND == 42);
@@ -115,6 +121,7 @@ TEST_CASE("ReasonView constants match the schema", "[reason]") {
     STATIC_REQUIRE(ReasonView::CODE_EXTENDED == 48);
     STATIC_REQUIRE(ReasonView::CODE_TARGET_SET == 49);
     STATIC_REQUIRE(ReasonView::CODE_TARGET_MOVED == 50);
+    STATIC_REQUIRE(ReasonView::CODE_PASSAGE_OPENED == 51);
     STATIC_REQUIRE(ReasonView::CODE_WILL_ENTER == 60);
     STATIC_REQUIRE(ReasonView::CODE_IN_CORRIDOR == 61);
     STATIC_REQUIRE(ReasonView::CODE_WILL_CLEAR == 62);
@@ -126,6 +133,7 @@ TEST_CASE("ReasonView constants match the schema", "[reason]") {
     STATIC_REQUIRE(ReasonView::CODE_TARGET_SILENT == 68);
     STATIC_REQUIRE(ReasonView::CODE_UNSEEN_AHEAD == 69);
     STATIC_REQUIRE(ReasonView::CODE_KEEPING_VIEW == 70);
+    STATIC_REQUIRE(ReasonView::CODE_PASSAGE_AHEAD == 71);
     STATIC_REQUIRE(ReasonView::CODE_OBSTACLE_AHEAD == 80);
     STATIC_REQUIRE(ReasonView::CODE_TURN_BLOCKED == 81);
     STATIC_REQUIRE(ReasonView::CODE_DYNAMIC_MARGIN == 82);
@@ -142,6 +150,7 @@ TEST_CASE("ReasonView constants match the schema", "[reason]") {
     STATIC_REQUIRE(ReasonView::CODE_YIELDING == 93);
     STATIC_REQUIRE(ReasonView::CODE_TURN_LIMITED == 94);
     STATIC_REQUIRE(ReasonView::CODE_HOLDING == 95);
+    STATIC_REQUIRE(ReasonView::CODE_AT_PASSAGE == 96);
     STATIC_REQUIRE(ReasonView::CODE_MAP_STARTED == 100);
     STATIC_REQUIRE(ReasonView::CODE_POSES_STARTED == 101);
     STATIC_REQUIRE(ReasonView::CODE_POSES_LOST == 102);
@@ -155,6 +164,7 @@ TEST_CASE("ReasonView constants match the schema", "[reason]") {
     STATIC_REQUIRE(ReasonView::SUBJECT_GRID_EDGE == 6);
     STATIC_REQUIRE(ReasonView::SUBJECT_SENSOR == 7);
     STATIC_REQUIRE(ReasonView::SUBJECT_TARGET == 8);
+    STATIC_REQUIRE(ReasonView::SUBJECT_PASSAGE == 9);
     STATIC_REQUIRE(ReasonView::MOTION_UNKNOWN == 0);
     STATIC_REQUIRE(ReasonView::MOTION_STATIONARY == 1);
     STATIC_REQUIRE(ReasonView::MOTION_TOWARDS == 2);
@@ -180,7 +190,7 @@ TEST_CASE("ReasonView decodes golden fixture", "[reason]") {
     CHECK(view->motion() == ReasonView::MOTION_CROSSING);
     CHECK(view->side() == ReasonView::SIDE_LEFT);
     CHECK(view->label() == "person");
-    CHECK(view->track_id() == 17u);
+    CHECK(view->subject_id() == 17u);
     const auto p = view->position();
     CHECK(p.x == 1.25);
     CHECK(p.y == -0.5);
@@ -203,7 +213,7 @@ TEST_CASE("ReasonView decodes empty fixture", "[reason]") {
     CHECK(view->motion() == ReasonView::MOTION_UNKNOWN);
     CHECK(view->side() == ReasonView::SIDE_UNKNOWN);
     CHECK(view->label().empty());
-    CHECK(view->track_id() == 0u);
+    CHECK(view->subject_id() == 0u);
     const auto p = view->position();
     CHECK(std::isnan(p.x));
     CHECK(std::isnan(p.y));
@@ -232,7 +242,7 @@ TEST_CASE("ReasonBuilder reproduces golden bytes", "[reason][builder]") {
       .subject(ReasonView::SUBJECT_OBSTACLE)
       .motion(ReasonView::MOTION_CROSSING)
       .side(ReasonView::SIDE_LEFT)
-      .track_id(17)
+      .subject_id(17)
       .position(ef::geometry_msgs::Point{1.25, -0.5, 0.0})
       .distance(2.5f)
       .along(1.75f)
@@ -481,6 +491,9 @@ static edgefirst_msgs_obstacle_track_elem_t person() {
     set_cov(e.velocity_covariance, 1.0f, -0.0625f, -0.0625f, 2.0f);
     e.radius = 0.375f;
     e.expected_radius = 0.25f;
+    e.length = 0.625f;
+    e.width = 0.3125f;
+    e.heading = -2.5f;
     e.height = 1.75f;
     e.points = 57;
     e.age = 12.5f;
@@ -512,6 +525,9 @@ static edgefirst_msgs_obstacle_track_elem_t forklift() {
     set_cov(e.velocity_covariance, 0.5f, 0.0f, 0.0f, 0.5f);
     e.radius = 1.25f;
     e.expected_radius = 1.5f;
+    e.length = 2.0f;
+    e.width = 1.125f;
+    e.heading = 3.0f;
     e.height = 2.25f;
     e.points = 0;
     e.age = 3.5f;
@@ -565,6 +581,9 @@ static void check_track(const Track& t, const edgefirst_msgs_obstacle_track_elem
     }
     CHECK(same(t.radius(), want.radius));
     CHECK(same(t.expected_radius(), want.expected_radius));
+    CHECK(same(t.length(), want.length));
+    CHECK(same(t.width(), want.width));
+    CHECK(same(t.heading(), want.heading));
     CHECK(same(t.height(), want.height));
     CHECK(t.points() == want.points);
     CHECK(same(t.age(), want.age));
@@ -614,6 +633,9 @@ TEST_CASE("ObstacleTrackView decodes empty fixture", "[obstacle_track]") {
     auto view = ObstacleTrackView::from_cdr({bytes.data(), bytes.size()});
     REQUIRE(view.has_value());
     check_track(*view, unset_track());
+    CHECK(std::isnan(view->length()));
+    CHECK(std::isnan(view->width()));
+    CHECK(std::isnan(view->heading()));
     CHECK(view->label().empty());
     CHECK(view->prediction_sigma().empty());
 }
@@ -643,6 +665,9 @@ TEST_CASE("ObstacleTrackBuilder reproduces golden bytes", "[obstacle_track][buil
       .velocity(ef::geometry_msgs::Vector3{0.5, 0.25, 0.0})
       .radius(0.375f)
       .expected_radius(0.25f)
+      .length(0.625f)
+      .width(0.3125f)
+      .heading(-2.5f)
       .height(1.75f)
       .points(57)
       .age(12.5f)
@@ -780,6 +805,283 @@ TEST_CASE("ObstacleTrackArrayView is move-only", "[obstacle_track_array]") {
     STATIC_REQUIRE(std::is_move_constructible_v<ObstacleTrackArrayView>);
     STATIC_REQUIRE_FALSE(std::is_copy_constructible_v<ObstacleTrackArrayBuilder>);
     STATIC_REQUIRE(std::is_move_constructible_v<ObstacleTrackArrayBuilder>);
+}
+
+// ============================================================================
+// Passage
+// ============================================================================
+
+static edgefirst_msgs_passage_elem_t unset_passage() {
+    edgefirst_msgs_passage_elem_t e;
+    edgefirst_msgs_passage_elem_init(&e);
+    return e;
+}
+
+// Passage of Passage.cdr and the first passage of PassageArray.cdr.
+static edgefirst_msgs_passage_elem_t door() {
+    auto e = unset_passage();
+    e.id = 3;
+    e.kind = PassageView::KIND_SWING;
+    e.state = PassageView::STATE_PARTLY_OPEN;
+    e.sources = PassageView::SOURCE_LIDAR | PassageView::SOURCE_CAMERA | PassageView::SOURCE_MAP;
+    e.opens = PassageView::OPENS_BY_PERSON;
+    e.label = "door";
+    e.confidence = 0.875f;
+    e.start_x = 4.0;
+    e.start_y = 1.5;
+    e.start_z = 0.0;
+    e.end_x = 4.0;
+    e.end_y = 2.375;
+    e.end_z = 0.0;
+    e.clear_width = 0.375f;
+    e.swing = 1.5f;
+    e.angle = 0.5f;
+    e.unseen = 0.25f;
+    e.since_change = 12.5f;
+    return e;
+}
+
+// Second passage of PassageArray.cdr.
+static edgefirst_msgs_passage_elem_t barrier() {
+    auto e = unset_passage();
+    e.id = 4;
+    e.kind = PassageView::KIND_RISING;
+    e.state = PassageView::STATE_OPENING;
+    e.sources = PassageView::SOURCE_MARKER | PassageView::SOURCE_CONTROLLER;
+    e.opens = PassageView::OPENS_ON_APPROACH;
+    e.label = "barrier";
+    e.confidence = 1.0f;
+    e.start_x = -2.0;
+    e.start_y = 6.0;
+    e.start_z = 0.125;
+    e.end_x = 1.0;
+    e.end_y = 6.5;
+    e.end_z = 0.25;
+    e.clear_width = 1.25f;
+    e.swing = 0.0f;
+    e.angle = -0.75f;
+    e.unseen = 0.0625f;
+    e.since_change = 1.75f;
+    return e;
+}
+
+// Third passage of PassageArray.cdr.
+static edgefirst_msgs_passage_elem_t unknown_passage() {
+    auto e = unset_passage();
+    e.id = 5;
+    return e;
+}
+
+template <typename Passage>
+static void check_passage(const Passage& p, const edgefirst_msgs_passage_elem_t& want) {
+    CHECK(p.id() == want.id);
+    CHECK(p.kind() == want.kind);
+    CHECK(p.state() == want.state);
+    CHECK(p.sources() == want.sources);
+    CHECK(p.opens() == want.opens);
+    CHECK(p.label() == want.label);
+    CHECK(same(p.confidence(), want.confidence));
+    const auto start = p.start();
+    CHECK(same(start.x, want.start_x));
+    CHECK(same(start.y, want.start_y));
+    CHECK(same(start.z, want.start_z));
+    const auto end = p.end();
+    CHECK(same(end.x, want.end_x));
+    CHECK(same(end.y, want.end_y));
+    CHECK(same(end.z, want.end_z));
+    CHECK(same(p.clear_width(), want.clear_width));
+    CHECK(same(p.swing(), want.swing));
+    CHECK(same(p.angle(), want.angle));
+    CHECK(same(p.unseen(), want.unseen));
+    CHECK(same(p.since_change(), want.since_change));
+}
+
+TEST_CASE("PassageView constants match the schema", "[passage]") {
+    STATIC_REQUIRE(PassageView::KIND_UNKNOWN == 0);
+    STATIC_REQUIRE(PassageView::KIND_OPENING == 1);
+    STATIC_REQUIRE(PassageView::KIND_SWING == 2);
+    STATIC_REQUIRE(PassageView::KIND_DOUBLE_SWING == 3);
+    STATIC_REQUIRE(PassageView::KIND_SLIDING == 4);
+    STATIC_REQUIRE(PassageView::KIND_DOUBLE_SLIDING == 5);
+    STATIC_REQUIRE(PassageView::KIND_RISING == 6);
+    STATIC_REQUIRE(PassageView::KIND_REVOLVING == 7);
+    STATIC_REQUIRE(PassageView::STATE_UNKNOWN == 0);
+    STATIC_REQUIRE(PassageView::STATE_CLOSED == 1);
+    STATIC_REQUIRE(PassageView::STATE_OPENING == 2);
+    STATIC_REQUIRE(PassageView::STATE_OPEN == 3);
+    STATIC_REQUIRE(PassageView::STATE_CLOSING == 4);
+    STATIC_REQUIRE(PassageView::STATE_PARTLY_OPEN == 5);
+    STATIC_REQUIRE(PassageView::SOURCE_LIDAR == 1);
+    STATIC_REQUIRE(PassageView::SOURCE_CAMERA == 2);
+    STATIC_REQUIRE(PassageView::SOURCE_RADAR == 4);
+    STATIC_REQUIRE(PassageView::SOURCE_MARKER == 8);
+    STATIC_REQUIRE(PassageView::SOURCE_RADIO == 16);
+    STATIC_REQUIRE(PassageView::SOURCE_OPERATOR == 32);
+    STATIC_REQUIRE(PassageView::SOURCE_MAP == 64);
+    STATIC_REQUIRE(PassageView::SOURCE_CONTROLLER == 128);
+    STATIC_REQUIRE(PassageView::OPENS_UNKNOWN == 0);
+    STATIC_REQUIRE(PassageView::OPENS_ON_APPROACH == 1);
+    STATIC_REQUIRE(PassageView::OPENS_ON_REQUEST == 2);
+    STATIC_REQUIRE(PassageView::OPENS_BY_PUSH == 3);
+    STATIC_REQUIRE(PassageView::OPENS_BY_PERSON == 4);
+    STATIC_REQUIRE(PassageView::OPENS_NEVER == 5);
+    STATIC_REQUIRE(std::is_same_v<decltype(PassageView::SOURCE_CONTROLLER), const std::uint8_t>);
+    STATIC_REQUIRE(ef::BorrowedPassageView::STATE_PARTLY_OPEN == PassageView::STATE_PARTLY_OPEN);
+}
+
+TEST_CASE("PassageView decodes golden fixture", "[passage]") {
+    auto bytes = load_fixture("testdata/cdr/edgefirst_msgs/Passage.cdr");
+    auto view = PassageView::from_cdr({bytes.data(), bytes.size()});
+    REQUIRE(view.has_value());
+    check_passage(*view, door());
+}
+
+TEST_CASE("PassageView decodes empty fixture", "[passage]") {
+    auto bytes = load_fixture("testdata/cdr/edgefirst_msgs/Passage_empty.cdr");
+    auto view = PassageView::from_cdr({bytes.data(), bytes.size()});
+    REQUIRE(view.has_value());
+    check_passage(*view, unset_passage());
+    CHECK(view->label().empty());
+    CHECK(std::isnan(view->start().x));
+    CHECK(std::isnan(view->end().z));
+    CHECK(std::isnan(view->since_change()));
+}
+
+TEST_CASE("PassageView rejects malformed CDR", "[passage]") {
+    auto bytes = load_fixture("testdata/cdr/edgefirst_msgs/Passage.cdr");
+    auto view = PassageView::from_cdr({bytes.data(), bytes.size() - 1});
+    REQUIRE_FALSE(view.has_value());
+    CHECK(view.error().code == EBADMSG);
+}
+
+TEST_CASE("PassageBuilder reproduces golden bytes", "[passage][builder]") {
+    auto b = PassageBuilder::create();
+    REQUIRE(b.has_value());
+    REQUIRE(b->label("door").has_value());
+    b->id(3)
+      .kind(PassageView::KIND_SWING)
+      .state(PassageView::STATE_PARTLY_OPEN)
+      .sources(PassageView::SOURCE_LIDAR | PassageView::SOURCE_CAMERA | PassageView::SOURCE_MAP)
+      .opens(PassageView::OPENS_BY_PERSON)
+      .confidence(0.875f)
+      .start(ef::geometry_msgs::Point{4.0, 1.5, 0.0})
+      .end(ef::geometry_msgs::Point{4.0, 2.375, 0.0})
+      .clear_width(0.375f)
+      .swing(1.5f)
+      .angle(0.5f)
+      .unseen(0.25f)
+      .since_change(12.5f);
+    check_builder_matches(*b, "testdata/cdr/edgefirst_msgs/Passage.cdr");
+}
+
+TEST_CASE("PassageBuilder defaults", "[passage][builder]") {
+    auto b = PassageBuilder::create();
+    REQUIRE(b.has_value());
+    check_builder_matches(*b, "testdata/cdr/edgefirst_msgs/Passage_empty.cdr");
+}
+
+TEST_CASE("PassageBuilder rejects a null label", "[passage][builder]") {
+    auto b = PassageBuilder::create();
+    REQUIRE(b.has_value());
+    auto label = b->label(nullptr);
+    REQUIRE_FALSE(label.has_value());
+    CHECK(label.error().code == EINVAL);
+}
+
+TEST_CASE("PassageView is move-only", "[passage]") {
+    STATIC_REQUIRE_FALSE(std::is_copy_constructible_v<PassageView>);
+    STATIC_REQUIRE(std::is_move_constructible_v<PassageView>);
+    STATIC_REQUIRE_FALSE(std::is_copy_constructible_v<PassageBuilder>);
+    STATIC_REQUIRE(std::is_move_constructible_v<PassageBuilder>);
+    STATIC_REQUIRE(std::is_copy_constructible_v<ef::BorrowedPassageView>);
+}
+
+// ============================================================================
+// PassageArray
+// ============================================================================
+
+TEST_CASE("PassageArrayView decodes golden fixture", "[passage_array]") {
+    auto bytes = load_fixture("testdata/cdr/edgefirst_msgs/PassageArray.cdr");
+    auto view = PassageArrayView::from_cdr({bytes.data(), bytes.size()});
+    REQUIRE(view.has_value());
+    CHECK(view->stamp().sec == 1234567890);
+    CHECK(view->stamp().nanosec == 123456789u);
+    CHECK(view->frame_id() == "test_frame");
+    CHECK(view->source() == "costmap");
+    const std::vector<edgefirst_msgs_passage_elem_t> want{door(), barrier(), unknown_passage()};
+    REQUIRE(view->passages_len() == want.size());
+    CHECK(view->passages().size() == want.size());
+    std::size_t i = 0;
+    for (ef::BorrowedPassageView passage : view->passages()) {
+        check_passage(passage, want[i]);
+        ++i;
+    }
+    CHECK(i == want.size());
+    auto cdr = view->as_cdr();
+    CHECK(cdr.data() == bytes.data());
+    CHECK(cdr.size() == bytes.size());
+}
+
+TEST_CASE("PassageArrayView decodes empty fixture", "[passage_array]") {
+    auto bytes = load_fixture("testdata/cdr/edgefirst_msgs/PassageArray_empty.cdr");
+    auto view = PassageArrayView::from_cdr({bytes.data(), bytes.size()});
+    REQUIRE(view.has_value());
+    CHECK(view->stamp().sec == 0);
+    CHECK(view->frame_id().empty());
+    CHECK(view->source().empty());
+    CHECK(view->passages_len() == 0u);
+    CHECK(view->passages().empty());
+    CHECK(view->passages().begin() == view->passages().end());
+}
+
+TEST_CASE("PassageArrayView rejects malformed CDR", "[passage_array]") {
+    auto bytes = load_fixture("testdata/cdr/edgefirst_msgs/PassageArray.cdr");
+    auto view = PassageArrayView::from_cdr({bytes.data(), bytes.size() - 1});
+    REQUIRE_FALSE(view.has_value());
+    CHECK(view.error().code == EBADMSG);
+}
+
+TEST_CASE("PassageArrayBuilder reproduces golden bytes", "[passage_array][builder]") {
+    const std::vector<edgefirst_msgs_passage_elem_t> passages{door(), barrier(), unknown_passage()};
+    auto b = PassageArrayBuilder::create();
+    REQUIRE(b.has_value());
+    b->stamp(Time{1234567890, 123456789});
+    REQUIRE(b->frame_id("test_frame").has_value());
+    REQUIRE(b->source("costmap").has_value());
+    REQUIRE(b->passages({passages.data(), passages.size()}).has_value());
+    check_builder_matches(*b, "testdata/cdr/edgefirst_msgs/PassageArray.cdr");
+}
+
+TEST_CASE("PassageArrayBuilder defaults", "[passage_array][builder]") {
+    auto b = PassageArrayBuilder::create();
+    REQUIRE(b.has_value());
+    check_builder_matches(*b, "testdata/cdr/edgefirst_msgs/PassageArray_empty.cdr");
+}
+
+TEST_CASE("PassageArrayBuilder rejects null strings", "[passage_array][builder]") {
+    std::vector<edgefirst_msgs_passage_elem_t> passages{unset_passage(), unset_passage()};
+    passages[1].label = nullptr;
+    auto b = PassageArrayBuilder::create();
+    REQUIRE(b.has_value());
+    auto frame = b->frame_id(nullptr);
+    REQUIRE_FALSE(frame.has_value());
+    CHECK(frame.error().code == EINVAL);
+    auto source = b->source(nullptr);
+    REQUIRE_FALSE(source.has_value());
+    CHECK(source.error().code == EINVAL);
+    REQUIRE(b->passages({passages.data(), passages.size()}).has_value());
+    auto built = b->build();
+    REQUIRE_FALSE(built.has_value());
+    CHECK(built.error().code == EINVAL);
+    REQUIRE(b->passages({}).has_value());
+    check_builder_matches(*b, "testdata/cdr/edgefirst_msgs/PassageArray_empty.cdr");
+}
+
+TEST_CASE("PassageArrayView is move-only", "[passage_array]") {
+    STATIC_REQUIRE_FALSE(std::is_copy_constructible_v<PassageArrayView>);
+    STATIC_REQUIRE(std::is_move_constructible_v<PassageArrayView>);
+    STATIC_REQUIRE_FALSE(std::is_copy_constructible_v<PassageArrayBuilder>);
+    STATIC_REQUIRE(std::is_move_constructible_v<PassageArrayBuilder>);
 }
 
 // ============================================================================

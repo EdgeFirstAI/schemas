@@ -2,8 +2,8 @@
 // Copyright © 2026 Au-Zone Technologies. All Rights Reserved.
 
 //! C FFI for the navigation types of `edgefirst_msgs`: `Reason`, `Target`,
-//! `ObstacleTrack`, `ObstacleTrackArray`, `SurfaceGrid`, `LidarInfo` and
-//! `ControllerStatus`.
+//! `ObstacleTrack`, `ObstacleTrackArray`, `Passage`, `PassageArray`,
+//! `SurfaceGrid`, `LidarInfo` and `ControllerStatus`.
 #![allow(non_camel_case_types)]
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 #![allow(clippy::too_many_arguments)]
@@ -16,8 +16,9 @@ use edgefirst_schemas::builtin_interfaces::Time;
 use edgefirst_schemas::cdr::CdrError;
 use edgefirst_schemas::edgefirst_msgs::{
     ControllerStatus, ControllerStatusBuilder, LidarInfo, LidarInfoBuilder, ObstacleTrack,
-    ObstacleTrackArray, ObstacleTrackBuilder, ObstacleTrackView, PointSeq, Reason, ReasonBuilder,
-    ReasonView, SurfaceGrid, SurfaceGridBuilder, Target, TargetBuilder, TargetView,
+    ObstacleTrackArray, ObstacleTrackBuilder, ObstacleTrackView, Passage, PassageArray,
+    PassageArrayBuilder, PassageBuilder, PassageView, PointSeq, Reason, ReasonBuilder, ReasonView,
+    SurfaceGrid, SurfaceGridBuilder, Target, TargetBuilder, TargetView,
 };
 use edgefirst_schemas::geometry_msgs::{Point, Pose, Quaternion, Twist, Vector3};
 use edgefirst_schemas::nav_msgs::MapMetaData;
@@ -552,7 +553,7 @@ getter!(
     ptr::null(),
     |v| str_as_c(v.view.label)
 );
-reason_getter!(edgefirst_msgs_reason_get_track_id, track_id, u32, 0);
+reason_getter!(edgefirst_msgs_reason_get_subject_id, subject_id, u32, 0);
 xyz_getter!(
     edgefirst_msgs_reason_get_position,
     edgefirst_msgs_reason_t,
@@ -576,7 +577,7 @@ pub struct edgefirst_msgs_reason_elem_t {
     pub motion: u8,
     pub side: u8,
     pub label: *const c_char,
-    pub track_id: u32,
+    pub subject_id: u32,
     pub position_x: f64,
     pub position_y: f64,
     pub position_z: f64,
@@ -603,7 +604,7 @@ pub extern "C" fn edgefirst_msgs_reason_elem_init(elem: *mut edgefirst_msgs_reas
             motion: d.motion,
             side: d.side,
             label: c"".as_ptr(),
-            track_id: d.track_id,
+            subject_id: d.subject_id,
             position_x: d.position.x,
             position_y: d.position.y,
             position_z: d.position.z,
@@ -631,7 +632,7 @@ unsafe fn reason_desc_to_view(d: &edgefirst_msgs_reason_elem_t) -> Result<Reason
         motion: d.motion,
         side: d.side,
         label: c_to_str_checked(d.label)?,
-        track_id: d.track_id,
+        subject_id: d.subject_id,
         position: Point {
             x: d.position_x,
             y: d.position_y,
@@ -689,7 +690,7 @@ struct ReasonBuilderOwned {
     motion: u8,
     side: u8,
     label: String,
-    track_id: u32,
+    subject_id: u32,
     position: Point,
     distance: f32,
     along: f32,
@@ -709,7 +710,7 @@ impl ReasonBuilderOwned {
             motion: d.motion,
             side: d.side,
             label: String::new(),
-            track_id: d.track_id,
+            subject_id: d.subject_id,
             position: d.position,
             distance: d.distance,
             along: d.along,
@@ -744,7 +745,11 @@ builder_string_setter!(
     edgefirst_msgs_reason_builder_t,
     label
 );
-reason_builder_setter!(edgefirst_msgs_reason_builder_set_track_id, track_id, u32);
+reason_builder_setter!(
+    edgefirst_msgs_reason_builder_set_subject_id,
+    subject_id,
+    u32
+);
 builder_xyz_setter!(
     edgefirst_msgs_reason_builder_set_position,
     edgefirst_msgs_reason_builder_t,
@@ -766,7 +771,7 @@ fn reason_builder(inner: &ReasonBuilderOwned) -> ReasonBuilder<'_> {
         .motion(inner.motion)
         .side(inner.side)
         .label(inner.label.as_str())
-        .track_id(inner.track_id)
+        .subject_id(inner.subject_id)
         .position(inner.position)
         .distance(inner.distance)
         .along(inner.along)
@@ -832,9 +837,9 @@ in_place_setter!(
 );
 in_place_setter!(edgefirst_msgs_reason_set_side, Reason, set_side, (v: u8), v);
 in_place_setter!(
-    edgefirst_msgs_reason_set_track_id,
+    edgefirst_msgs_reason_set_subject_id,
     Reason,
-    set_track_id,
+    set_subject_id,
     (v: u32),
     v
 );
@@ -1410,6 +1415,9 @@ track_getter!(
     f32,
     0.0
 );
+track_getter!(edgefirst_msgs_obstacle_track_get_length, length, f32, 0.0);
+track_getter!(edgefirst_msgs_obstacle_track_get_width, width, f32, 0.0);
+track_getter!(edgefirst_msgs_obstacle_track_get_heading, heading, f32, 0.0);
 track_getter!(edgefirst_msgs_obstacle_track_get_height, height, f32, 0.0);
 track_getter!(edgefirst_msgs_obstacle_track_get_points, points, u32, 0);
 track_getter!(edgefirst_msgs_obstacle_track_get_age, age, f32, 0.0);
@@ -1484,6 +1492,9 @@ pub struct edgefirst_msgs_obstacle_track_elem_t {
     pub velocity_covariance: [f32; 4],
     pub radius: f32,
     pub expected_radius: f32,
+    pub length: f32,
+    pub width: f32,
+    pub heading: f32,
     pub height: f32,
     pub points: u32,
     pub age: f32,
@@ -1523,6 +1534,9 @@ pub extern "C" fn edgefirst_msgs_obstacle_track_elem_init(
             velocity_covariance: d.velocity_covariance,
             radius: d.radius,
             expected_radius: d.expected_radius,
+            length: d.length,
+            width: d.width,
+            heading: d.heading,
             height: d.height,
             points: d.points,
             age: d.age,
@@ -1578,6 +1592,9 @@ unsafe fn track_desc_to_view<'a>(
         velocity_covariance: d.velocity_covariance,
         radius: d.radius,
         expected_radius: d.expected_radius,
+        length: d.length,
+        width: d.width,
+        heading: d.heading,
         height: d.height,
         points: d.points,
         age: d.age,
@@ -1604,6 +1621,9 @@ struct ObstacleTrackBuilderOwned {
     velocity_covariance: [f32; 4],
     radius: f32,
     expected_radius: f32,
+    length: f32,
+    width: f32,
+    heading: f32,
     height: f32,
     points: u32,
     age: f32,
@@ -1631,6 +1651,9 @@ impl ObstacleTrackBuilderOwned {
             velocity_covariance: d.velocity_covariance,
             radius: d.radius,
             expected_radius: d.expected_radius,
+            length: d.length,
+            width: d.width,
+            heading: d.heading,
             height: d.height,
             points: d.points,
             age: d.age,
@@ -1716,6 +1739,17 @@ track_builder_setter!(
     f32
 );
 track_builder_setter!(
+    edgefirst_msgs_obstacle_track_builder_set_length,
+    length,
+    f32
+);
+track_builder_setter!(edgefirst_msgs_obstacle_track_builder_set_width, width, f32);
+track_builder_setter!(
+    edgefirst_msgs_obstacle_track_builder_set_heading,
+    heading,
+    f32
+);
+track_builder_setter!(
     edgefirst_msgs_obstacle_track_builder_set_height,
     height,
     f32
@@ -1781,6 +1815,9 @@ fn obstacle_track_builder<'a>(
         .velocity_covariance(inner.velocity_covariance)
         .radius(inner.radius)
         .expected_radius(inner.expected_radius)
+        .length(inner.length)
+        .width(inner.width)
+        .heading(inner.heading)
         .height(inner.height)
         .points(inner.points)
         .age(inner.age)
@@ -1889,6 +1926,9 @@ track_in_place_setter!(
     set_expected_radius,
     f32
 );
+track_in_place_setter!(edgefirst_msgs_obstacle_track_set_length, set_length, f32);
+track_in_place_setter!(edgefirst_msgs_obstacle_track_set_width, set_width, f32);
+track_in_place_setter!(edgefirst_msgs_obstacle_track_set_heading, set_heading, f32);
 track_in_place_setter!(edgefirst_msgs_obstacle_track_set_height, set_height, f32);
 track_in_place_setter!(edgefirst_msgs_obstacle_track_set_points, set_points, u32);
 track_in_place_setter!(edgefirst_msgs_obstacle_track_set_age, set_age, f32);
@@ -2098,6 +2138,576 @@ pub extern "C" fn edgefirst_msgs_obstacle_track_array_builder_encode_into(
 in_place_setter!(
     edgefirst_msgs_obstacle_track_array_set_stamp,
     ObstacleTrackArray,
+    set_stamp,
+    (sec: i32, nsec: u32),
+    Time::new(sec, nsec)
+);
+
+// =============================================================================
+// Passage (buffer-backed)
+// =============================================================================
+
+/// Opaque handle for a `Passage` view.
+///
+/// `owned` is `true` for a handle returned by
+/// `edgefirst_msgs_passage_from_cdr` and `false` for one stored inside a
+/// parent `edgefirst_msgs_passage_array_t`.
+pub struct edgefirst_msgs_passage_t {
+    view: PassageView<'static>,
+    owned: bool,
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_passage_from_cdr(
+    data: *const u8,
+    len: usize,
+) -> *mut edgefirst_msgs_passage_t {
+    check_null_ret_null!(data);
+    let slice = unsafe { slice::from_raw_parts(data, len) };
+    match Passage::from_cdr_as_view(unsafe { erase_lifetime(slice) }) {
+        Ok(view) => Box::into_raw(Box::new(edgefirst_msgs_passage_t { view, owned: true })),
+        Err(_) => {
+            set_errno(EBADMSG);
+            ptr::null_mut()
+        }
+    }
+}
+
+child_view_free!(edgefirst_msgs_passage_free, edgefirst_msgs_passage_t);
+
+macro_rules! passage_getter {
+    ($name:ident, $field:ident, $ty:ty, $default:expr) => {
+        getter!($name, edgefirst_msgs_passage_t, $ty, $default, |v| v
+            .view
+            .$field);
+    };
+}
+
+passage_getter!(edgefirst_msgs_passage_get_id, id, u32, 0);
+passage_getter!(edgefirst_msgs_passage_get_kind, kind, u8, 0);
+passage_getter!(edgefirst_msgs_passage_get_state, state, u8, 0);
+passage_getter!(edgefirst_msgs_passage_get_sources, sources, u8, 0);
+passage_getter!(edgefirst_msgs_passage_get_opens, opens, u8, 0);
+getter!(
+    edgefirst_msgs_passage_get_label,
+    edgefirst_msgs_passage_t,
+    *const c_char,
+    ptr::null(),
+    |v| str_as_c(v.view.label)
+);
+passage_getter!(edgefirst_msgs_passage_get_confidence, confidence, f32, 0.0);
+xyz_getter!(
+    edgefirst_msgs_passage_get_start,
+    edgefirst_msgs_passage_t,
+    |v| v.view.start
+);
+xyz_getter!(
+    edgefirst_msgs_passage_get_end,
+    edgefirst_msgs_passage_t,
+    |v| v.view.end
+);
+passage_getter!(
+    edgefirst_msgs_passage_get_clear_width,
+    clear_width,
+    f32,
+    0.0
+);
+passage_getter!(edgefirst_msgs_passage_get_swing, swing, f32, 0.0);
+passage_getter!(edgefirst_msgs_passage_get_angle, angle, f32, 0.0);
+passage_getter!(edgefirst_msgs_passage_get_unseen, unseen, f32, 0.0);
+passage_getter!(
+    edgefirst_msgs_passage_get_since_change,
+    since_change,
+    f32,
+    0.0
+);
+
+// ── Passage descriptor ──────────────────────────────────────────────
+
+/// C-POD descriptor for one `Passage`. `label` is a borrowed C string.
+#[repr(C)]
+pub struct edgefirst_msgs_passage_elem_t {
+    pub id: u32,
+    pub kind: u8,
+    pub state: u8,
+    pub sources: u8,
+    pub opens: u8,
+    pub label: *const c_char,
+    pub confidence: f32,
+    pub start_x: f64,
+    pub start_y: f64,
+    pub start_z: f64,
+    pub end_x: f64,
+    pub end_y: f64,
+    pub end_z: f64,
+    pub clear_width: f32,
+    pub swing: f32,
+    pub angle: f32,
+    pub unseen: f32,
+    pub since_change: f32,
+}
+
+/// Fill `elem` with the unknown passage.
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_passage_elem_init(elem: *mut edgefirst_msgs_passage_elem_t) {
+    if elem.is_null() {
+        return;
+    }
+    let d = PassageView::default();
+    unsafe {
+        elem.write(edgefirst_msgs_passage_elem_t {
+            id: d.id,
+            kind: d.kind,
+            state: d.state,
+            sources: d.sources,
+            opens: d.opens,
+            label: c"".as_ptr(),
+            confidence: d.confidence,
+            start_x: d.start.x,
+            start_y: d.start.y,
+            start_z: d.start.z,
+            end_x: d.end.x,
+            end_y: d.end.y,
+            end_z: d.end.z,
+            clear_width: d.clear_width,
+            swing: d.swing,
+            angle: d.angle,
+            unseen: d.unseen,
+            since_change: d.since_change,
+        });
+    }
+}
+
+/// Build a `PassageView` from one descriptor. A NULL or non-UTF-8 `label`
+/// sets `errno = EINVAL`.
+///
+/// # Safety
+/// `d.label` must be NULL or a valid NUL-terminated C string that outlives
+/// the returned view.
+unsafe fn passage_desc_to_view(
+    d: &edgefirst_msgs_passage_elem_t,
+) -> Result<PassageView<'static>, ()> {
+    Ok(PassageView {
+        id: d.id,
+        kind: d.kind,
+        state: d.state,
+        sources: d.sources,
+        opens: d.opens,
+        label: c_to_str_checked(d.label)?,
+        confidence: d.confidence,
+        start: Point {
+            x: d.start_x,
+            y: d.start_y,
+            z: d.start_z,
+        },
+        end: Point {
+            x: d.end_x,
+            y: d.end_y,
+            z: d.end_z,
+        },
+        clear_width: d.clear_width,
+        swing: d.swing,
+        angle: d.angle,
+        unseen: d.unseen,
+        since_change: d.since_change,
+    })
+}
+
+// ── Passage builder ─────────────────────────────────────────────────
+
+struct PassageBuilderOwned {
+    id: u32,
+    kind: u8,
+    state: u8,
+    sources: u8,
+    opens: u8,
+    label: String,
+    confidence: f32,
+    start: Point,
+    end: Point,
+    clear_width: f32,
+    swing: f32,
+    angle: f32,
+    unseen: f32,
+    since_change: f32,
+}
+
+impl PassageBuilderOwned {
+    fn new() -> Self {
+        let d = PassageView::default();
+        Self {
+            id: d.id,
+            kind: d.kind,
+            state: d.state,
+            sources: d.sources,
+            opens: d.opens,
+            label: String::new(),
+            confidence: d.confidence,
+            start: d.start,
+            end: d.end,
+            clear_width: d.clear_width,
+            swing: d.swing,
+            angle: d.angle,
+            unseen: d.unseen,
+            since_change: d.since_change,
+        }
+    }
+}
+
+builder_new_free!(
+    edgefirst_msgs_passage_builder_t,
+    PassageBuilderOwned,
+    edgefirst_msgs_passage_builder_new,
+    edgefirst_msgs_passage_builder_free
+);
+
+macro_rules! passage_builder_setter {
+    ($name:ident, $field:ident, $ty:ty) => {
+        builder_setter!($name, edgefirst_msgs_passage_builder_t, $field, $ty);
+    };
+}
+
+passage_builder_setter!(edgefirst_msgs_passage_builder_set_id, id, u32);
+passage_builder_setter!(edgefirst_msgs_passage_builder_set_kind, kind, u8);
+passage_builder_setter!(edgefirst_msgs_passage_builder_set_state, state, u8);
+passage_builder_setter!(edgefirst_msgs_passage_builder_set_sources, sources, u8);
+passage_builder_setter!(edgefirst_msgs_passage_builder_set_opens, opens, u8);
+builder_string_setter!(
+    edgefirst_msgs_passage_builder_set_label,
+    edgefirst_msgs_passage_builder_t,
+    label
+);
+passage_builder_setter!(
+    edgefirst_msgs_passage_builder_set_confidence,
+    confidence,
+    f32
+);
+builder_xyz_setter!(
+    edgefirst_msgs_passage_builder_set_start,
+    edgefirst_msgs_passage_builder_t,
+    start,
+    Point
+);
+builder_xyz_setter!(
+    edgefirst_msgs_passage_builder_set_end,
+    edgefirst_msgs_passage_builder_t,
+    end,
+    Point
+);
+passage_builder_setter!(
+    edgefirst_msgs_passage_builder_set_clear_width,
+    clear_width,
+    f32
+);
+passage_builder_setter!(edgefirst_msgs_passage_builder_set_swing, swing, f32);
+passage_builder_setter!(edgefirst_msgs_passage_builder_set_angle, angle, f32);
+passage_builder_setter!(edgefirst_msgs_passage_builder_set_unseen, unseen, f32);
+passage_builder_setter!(
+    edgefirst_msgs_passage_builder_set_since_change,
+    since_change,
+    f32
+);
+
+fn passage_builder(inner: &PassageBuilderOwned) -> PassageBuilder<'_> {
+    let mut bld = Passage::builder();
+    bld.id(inner.id)
+        .kind(inner.kind)
+        .state(inner.state)
+        .sources(inner.sources)
+        .opens(inner.opens)
+        .label(inner.label.as_str())
+        .confidence(inner.confidence)
+        .start(inner.start)
+        .end(inner.end)
+        .clear_width(inner.clear_width)
+        .swing(inner.swing)
+        .angle(inner.angle)
+        .unseen(inner.unseen)
+        .since_change(inner.since_change);
+    bld
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_passage_builder_build(
+    b: *mut edgefirst_msgs_passage_builder_t,
+    out_bytes: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    if b.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let inner = unsafe { &(*b).0 };
+    map_build(
+        passage_builder(inner).build(),
+        Passage::into_cdr,
+        out_bytes,
+        out_len,
+    )
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_passage_builder_encode_into(
+    b: *mut edgefirst_msgs_passage_builder_t,
+    buf: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if b.is_null() || buf.is_null() || out_len.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let inner = unsafe { &(*b).0 };
+    let dst = unsafe { slice::from_raw_parts_mut(buf, cap) };
+    map_encode_into(passage_builder(inner).encode_into_slice(dst), out_len)
+}
+
+// ── Passage in-place setters ────────────────────────────────────────
+
+macro_rules! passage_in_place_setter {
+    ($name:ident, $method:ident, $ty:ty) => {
+        in_place_setter!($name, Passage, $method, (v: $ty), v);
+    };
+}
+
+passage_in_place_setter!(edgefirst_msgs_passage_set_id, set_id, u32);
+passage_in_place_setter!(edgefirst_msgs_passage_set_kind, set_kind, u8);
+passage_in_place_setter!(edgefirst_msgs_passage_set_state, set_state, u8);
+passage_in_place_setter!(edgefirst_msgs_passage_set_sources, set_sources, u8);
+passage_in_place_setter!(edgefirst_msgs_passage_set_opens, set_opens, u8);
+passage_in_place_setter!(edgefirst_msgs_passage_set_confidence, set_confidence, f32);
+in_place_setter!(
+    edgefirst_msgs_passage_set_start,
+    Passage,
+    set_start,
+    (x: f64, y: f64, z: f64),
+    Point { x, y, z }
+);
+in_place_setter!(
+    edgefirst_msgs_passage_set_end,
+    Passage,
+    set_end,
+    (x: f64, y: f64, z: f64),
+    Point { x, y, z }
+);
+passage_in_place_setter!(edgefirst_msgs_passage_set_clear_width, set_clear_width, f32);
+passage_in_place_setter!(edgefirst_msgs_passage_set_swing, set_swing, f32);
+passage_in_place_setter!(edgefirst_msgs_passage_set_angle, set_angle, f32);
+passage_in_place_setter!(edgefirst_msgs_passage_set_unseen, set_unseen, f32);
+passage_in_place_setter!(
+    edgefirst_msgs_passage_set_since_change,
+    set_since_change,
+    f32
+);
+
+// =============================================================================
+// PassageArray (buffer-backed)
+// =============================================================================
+
+pub struct edgefirst_msgs_passage_array_t {
+    inner: PassageArray<&'static [u8]>,
+    child_passages: Vec<edgefirst_msgs_passage_t>,
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_passage_array_from_cdr(
+    data: *const u8,
+    len: usize,
+) -> *mut edgefirst_msgs_passage_array_t {
+    check_null_ret_null!(data);
+    let slice = unsafe { slice::from_raw_parts(data, len) };
+    match PassageArray::from_cdr(unsafe { erase_lifetime(slice) }) {
+        Ok(inner) => {
+            let child_passages = inner
+                .passages_borrowed()
+                .into_iter()
+                .map(|view| edgefirst_msgs_passage_t { view, owned: false })
+                .collect();
+            Box::into_raw(Box::new(edgefirst_msgs_passage_array_t {
+                inner,
+                child_passages,
+            }))
+        }
+        Err(_) => {
+            set_errno(EBADMSG);
+            ptr::null_mut()
+        }
+    }
+}
+
+view_free!(
+    edgefirst_msgs_passage_array_free,
+    edgefirst_msgs_passage_array_t
+);
+
+getter!(
+    edgefirst_msgs_passage_array_get_stamp_sec,
+    edgefirst_msgs_passage_array_t,
+    i32,
+    0,
+    |v| v.inner.stamp().sec
+);
+getter!(
+    edgefirst_msgs_passage_array_get_stamp_nanosec,
+    edgefirst_msgs_passage_array_t,
+    u32,
+    0,
+    |v| v.inner.stamp().nanosec
+);
+getter!(
+    edgefirst_msgs_passage_array_get_frame_id,
+    edgefirst_msgs_passage_array_t,
+    *const c_char,
+    ptr::null(),
+    |v| str_as_c(v.inner.frame_id())
+);
+getter!(
+    edgefirst_msgs_passage_array_get_source,
+    edgefirst_msgs_passage_array_t,
+    *const c_char,
+    ptr::null(),
+    |v| str_as_c(v.inner.source())
+);
+getter!(
+    edgefirst_msgs_passage_array_get_passages_len,
+    edgefirst_msgs_passage_array_t,
+    u32,
+    0,
+    |v| v.child_passages.len() as u32
+);
+
+/// Return the passage at `index`, borrowed from the array handle. A NULL view
+/// or an index out of range sets `errno = EINVAL` and returns NULL.
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_passage_array_get_passage(
+    view: *const edgefirst_msgs_passage_array_t,
+    index: u32,
+) -> *const edgefirst_msgs_passage_t {
+    if view.is_null() {
+        set_errno(EINVAL);
+        return ptr::null();
+    }
+    let v = unsafe { &*view };
+    match v.child_passages.get(index as usize) {
+        Some(p) => p as *const edgefirst_msgs_passage_t,
+        None => {
+            set_errno(EINVAL);
+            ptr::null()
+        }
+    }
+}
+
+as_cdr!(
+    edgefirst_msgs_passage_array_as_cdr,
+    edgefirst_msgs_passage_array_t,
+    |v| v.inner.as_cdr()
+);
+
+// ── PassageArray builder ────────────────────────────────────────────
+
+struct PassageArrayBuilderOwned {
+    stamp: Time,
+    frame_id: String,
+    source: String,
+    passages: BorrowedSeq<edgefirst_msgs_passage_elem_t>,
+}
+
+impl PassageArrayBuilderOwned {
+    fn new() -> Self {
+        Self {
+            stamp: Time::new(0, 0),
+            frame_id: String::new(),
+            source: String::new(),
+            passages: BorrowedSeq::EMPTY,
+        }
+    }
+}
+
+builder_new_free!(
+    edgefirst_msgs_passage_array_builder_t,
+    PassageArrayBuilderOwned,
+    edgefirst_msgs_passage_array_builder_new,
+    edgefirst_msgs_passage_array_builder_free
+);
+builder_stamp_setter!(
+    edgefirst_msgs_passage_array_builder_set_stamp,
+    edgefirst_msgs_passage_array_builder_t,
+    stamp
+);
+builder_string_setter!(
+    edgefirst_msgs_passage_array_builder_set_frame_id,
+    edgefirst_msgs_passage_array_builder_t,
+    frame_id
+);
+builder_string_setter!(
+    edgefirst_msgs_passage_array_builder_set_source,
+    edgefirst_msgs_passage_array_builder_t,
+    source
+);
+builder_seq_setter!(
+    edgefirst_msgs_passage_array_builder_set_passages,
+    edgefirst_msgs_passage_array_builder_t,
+    passages,
+    edgefirst_msgs_passage_elem_t
+);
+
+/// Encode the array with `encode`, which receives the configured builder.
+/// A descriptor that fails validation sets `errno = EINVAL`.
+fn with_passage_array_builder<R>(
+    inner: &PassageArrayBuilderOwned,
+    encode: impl FnOnce(&PassageArrayBuilder<'_>) -> R,
+) -> Result<R, ()> {
+    let passages = unsafe { inner.passages.as_slice() }
+        .iter()
+        .map(|d| unsafe { passage_desc_to_view(d) })
+        .collect::<Result<Vec<_>, ()>>()?;
+    let mut bld = PassageArray::builder();
+    bld.stamp(inner.stamp)
+        .frame_id(inner.frame_id.as_str())
+        .source(inner.source.as_str())
+        .passages(&passages);
+    Ok(encode(&bld))
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_passage_array_builder_build(
+    b: *mut edgefirst_msgs_passage_array_builder_t,
+    out_bytes: *mut *mut u8,
+    out_len: *mut usize,
+) -> i32 {
+    if b.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let inner = unsafe { &(*b).0 };
+    match with_passage_array_builder(inner, |bld| bld.build()) {
+        Ok(r) => map_build(r, PassageArray::into_cdr, out_bytes, out_len),
+        Err(()) => -1,
+    }
+}
+
+#[no_mangle]
+pub extern "C" fn edgefirst_msgs_passage_array_builder_encode_into(
+    b: *mut edgefirst_msgs_passage_array_builder_t,
+    buf: *mut u8,
+    cap: usize,
+    out_len: *mut usize,
+) -> i32 {
+    if b.is_null() || buf.is_null() || out_len.is_null() {
+        set_errno(EINVAL);
+        return -1;
+    }
+    let inner = unsafe { &(*b).0 };
+    let dst = unsafe { slice::from_raw_parts_mut(buf, cap) };
+    match with_passage_array_builder(inner, |bld| bld.encode_into_slice(dst)) {
+        Ok(r) => map_encode_into(r, out_len),
+        Err(()) => -1,
+    }
+}
+
+in_place_setter!(
+    edgefirst_msgs_passage_array_set_stamp,
+    PassageArray,
     set_stamp,
     (sec: i32, nsec: u32),
     Time::new(sec, nsec)

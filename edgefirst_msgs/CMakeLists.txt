@@ -25,6 +25,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   msg/ModelInfo.msg
   msg/ObstacleTrack.msg
   msg/ObstacleTrackArray.msg
+  msg/Passage.msg
+  msg/PassageArray.msg
   msg/PlannerStatus.msg
   msg/RadarCube.msg
   msg/RadarInfo.msg

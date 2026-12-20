@@ -35,11 +35,12 @@ use std::os::raw::c_char;
 use edgefirst_schemas::builtin_interfaces::{Duration, Time};
 use edgefirst_schemas::cdr::{decode_fixed, encode_fixed};
 use edgefirst_schemas::edgefirst_msgs::{
-    controller_status, costmap_status, lidar_info, model_info, obstacle_track, planner_status,
-    reason, surface_grid, target, CameraFrame, ControllerStatus, CostmapStatus, Date, Detect,
-    DetectBoxView, LidarInfo, LocalTime, Mask, MaskView, Model, ModelInfo, ObstacleTrack,
-    ObstacleTrackArray, ObstacleTrackView, PlannerStatus, PointSeq, RadarCube, RadarInfo, Reason,
-    ReasonView, SurfaceGrid, Target, TargetView, TensorStamped, Track, Vibration,
+    controller_status, costmap_status, lidar_info, model_info, obstacle_track, passage,
+    planner_status, reason, surface_grid, target, CameraFrame, ControllerStatus, CostmapStatus,
+    Date, Detect, DetectBoxView, LidarInfo, LocalTime, Mask, MaskView, Model, ModelInfo,
+    ObstacleTrack, ObstacleTrackArray, ObstacleTrackView, Passage, PassageArray, PassageView,
+    PlannerStatus, PointSeq, RadarCube, RadarInfo, Reason, ReasonView, SurfaceGrid, Target,
+    TargetView, TensorStamped, Track, Vibration,
 };
 use edgefirst_schemas::foxglove_msgs::{
     FoxgloveCircleAnnotations, FoxgloveColor, FoxgloveCompressedImage, FoxgloveCompressedVideo,
@@ -5152,7 +5153,7 @@ const NAN_VECTOR3: Vector3 = Vector3 {
 /// breaking changes, until the schema is finalized.
 ///
 /// `code` 0 is no reason. Unset text is empty, unset scalars and
-/// `position` are NaN, unset enums and `track_id` are 0.
+/// `position` are NaN, unset enums and `subject_id` are 0.
 #[pyclass(
     name = "Reason",
     module = "edgefirst.schemas.edgefirst_msgs",
@@ -5166,7 +5167,7 @@ pub struct PyReason {
     pub motion: u8,
     pub side: u8,
     pub label: String,
-    pub track_id: u32,
+    pub subject_id: u32,
     pub position: Point,
     pub distance: f32,
     pub along: f32,
@@ -5185,7 +5186,7 @@ impl PyReason {
             motion: v.motion,
             side: v.side,
             label: v.label.to_string(),
-            track_id: v.track_id,
+            subject_id: v.subject_id,
             position: v.position,
             distance: v.distance,
             along: v.along,
@@ -5204,7 +5205,7 @@ impl PyReason {
             motion: self.motion,
             side: self.side,
             label: &self.label,
-            track_id: self.track_id,
+            subject_id: self.subject_id,
             position: self.position,
             distance: self.distance,
             along: self.along,
@@ -5223,7 +5224,7 @@ impl PyReason {
             .motion(self.motion)
             .side(self.side)
             .label(self.label.as_str())
-            .track_id(self.track_id)
+            .subject_id(self.subject_id)
             .position(self.position)
             .distance(self.distance)
             .along(self.along)
@@ -5273,6 +5274,8 @@ impl PyReason {
     #[classattr]
     const CODE_COLLISION_PREDICTED: u16 = reason::CODE_COLLISION_PREDICTED;
     #[classattr]
+    const CODE_PASSAGE_CLOSED: u16 = reason::CODE_PASSAGE_CLOSED;
+    #[classattr]
     const CODE_NEW_GOAL: u16 = reason::CODE_NEW_GOAL;
     #[classattr]
     const CODE_REROUTED: u16 = reason::CODE_REROUTED;
@@ -5295,6 +5298,8 @@ impl PyReason {
     #[classattr]
     const CODE_TARGET_MOVED: u16 = reason::CODE_TARGET_MOVED;
     #[classattr]
+    const CODE_PASSAGE_OPENED: u16 = reason::CODE_PASSAGE_OPENED;
+    #[classattr]
     const CODE_WILL_ENTER: u16 = reason::CODE_WILL_ENTER;
     #[classattr]
     const CODE_IN_CORRIDOR: u16 = reason::CODE_IN_CORRIDOR;
@@ -5316,6 +5321,8 @@ impl PyReason {
     const CODE_UNSEEN_AHEAD: u16 = reason::CODE_UNSEEN_AHEAD;
     #[classattr]
     const CODE_KEEPING_VIEW: u16 = reason::CODE_KEEPING_VIEW;
+    #[classattr]
+    const CODE_PASSAGE_AHEAD: u16 = reason::CODE_PASSAGE_AHEAD;
     #[classattr]
     const CODE_OBSTACLE_AHEAD: u16 = reason::CODE_OBSTACLE_AHEAD;
     #[classattr]
@@ -5349,6 +5356,8 @@ impl PyReason {
     #[classattr]
     const CODE_HOLDING: u16 = reason::CODE_HOLDING;
     #[classattr]
+    const CODE_AT_PASSAGE: u16 = reason::CODE_AT_PASSAGE;
+    #[classattr]
     const CODE_MAP_STARTED: u16 = reason::CODE_MAP_STARTED;
     #[classattr]
     const CODE_POSES_STARTED: u16 = reason::CODE_POSES_STARTED;
@@ -5374,6 +5383,8 @@ impl PyReason {
     const SUBJECT_SENSOR: u8 = reason::SUBJECT_SENSOR;
     #[classattr]
     const SUBJECT_TARGET: u8 = reason::SUBJECT_TARGET;
+    #[classattr]
+    const SUBJECT_PASSAGE: u8 = reason::SUBJECT_PASSAGE;
     #[classattr]
     const MOTION_UNKNOWN: u8 = reason::MOTION_UNKNOWN;
     #[classattr]
@@ -5404,7 +5415,7 @@ impl PyReason {
         motion=0,
         side=0,
         label="",
-        track_id=0,
+        subject_id=0,
         position=None,
         distance=f32::NAN,
         along=f32::NAN,
@@ -5420,7 +5431,7 @@ impl PyReason {
         motion: u8,
         side: u8,
         label: &str,
-        track_id: u32,
+        subject_id: u32,
         position: Option<PyPoint>,
         distance: f32,
         along: f32,
@@ -5436,7 +5447,7 @@ impl PyReason {
             motion,
             side,
             label: label.to_string(),
-            track_id,
+            subject_id,
             position: position.map(|p| p.0).unwrap_or(NAN_POINT),
             distance,
             along,
@@ -5480,8 +5491,8 @@ impl PyReason {
         &self.label
     }
     #[getter]
-    fn track_id(&self) -> u32 {
-        self.track_id
+    fn subject_id(&self) -> u32 {
+        self.subject_id
     }
     #[getter]
     fn position(&self) -> PyPoint {
@@ -6074,6 +6085,8 @@ impl PyPlannerStatus {
     const TERM_SEEN_FLOOR: u8 = planner_status::TERM_SEEN_FLOOR;
     #[classattr]
     const TERM_TARGET: u8 = planner_status::TERM_TARGET;
+    #[classattr]
+    const TERM_PASSAGE: u8 = planner_status::TERM_PASSAGE;
 
     #[new]
     #[pyo3(signature = (
@@ -6335,6 +6348,8 @@ impl PyControllerStatus {
     #[classattr]
     const STATE_HOLDING: u8 = controller_status::STATE_HOLDING;
     #[classattr]
+    const STATE_AT_PASSAGE: u8 = controller_status::STATE_AT_PASSAGE;
+    #[classattr]
     const OWNER_NONE: u8 = controller_status::OWNER_NONE;
     #[classattr]
     const OWNER_NAVIGATION: u8 = controller_status::OWNER_NAVIGATION;
@@ -6380,6 +6395,8 @@ impl PyControllerStatus {
     const TERM_TARGET: u8 = controller_status::TERM_TARGET;
     #[classattr]
     const TERM_SEEN_FLOOR: u8 = controller_status::TERM_SEEN_FLOOR;
+    #[classattr]
+    const TERM_PASSAGE: u8 = controller_status::TERM_PASSAGE;
 
     #[new]
     #[pyo3(signature = (
@@ -6615,6 +6632,9 @@ pub struct PyObstacleTrack {
     pub velocity_covariance: [f32; 4],
     pub radius: f32,
     pub expected_radius: f32,
+    pub length: f32,
+    pub width: f32,
+    pub heading: f32,
     pub height: f32,
     pub points: u32,
     pub age: f32,
@@ -6640,6 +6660,9 @@ impl PyObstacleTrack {
             velocity_covariance: v.velocity_covariance,
             radius: v.radius,
             expected_radius: v.expected_radius,
+            length: v.length,
+            width: v.width,
+            heading: v.heading,
             height: v.height,
             points: v.points,
             age: v.age,
@@ -6665,6 +6688,9 @@ impl PyObstacleTrack {
             velocity_covariance: self.velocity_covariance,
             radius: self.radius,
             expected_radius: self.expected_radius,
+            length: self.length,
+            width: self.width,
+            heading: self.heading,
             height: self.height,
             points: self.points,
             age: self.age,
@@ -6690,6 +6716,9 @@ impl PyObstacleTrack {
             .velocity_covariance(self.velocity_covariance)
             .radius(self.radius)
             .expected_radius(self.expected_radius)
+            .length(self.length)
+            .width(self.width)
+            .heading(self.heading)
             .height(self.height)
             .points(self.points)
             .age(self.age)
@@ -6735,6 +6764,9 @@ impl PyObstacleTrack {
         velocity_covariance=None,
         radius=f32::NAN,
         expected_radius=f32::NAN,
+        length=f32::NAN,
+        width=f32::NAN,
+        heading=f32::NAN,
         height=f32::NAN,
         points=0,
         age=f32::NAN,
@@ -6757,6 +6789,9 @@ impl PyObstacleTrack {
         velocity_covariance: Option<Vec<f32>>,
         radius: f32,
         expected_radius: f32,
+        length: f32,
+        width: f32,
+        heading: f32,
         height: f32,
         points: u32,
         age: f32,
@@ -6779,6 +6814,9 @@ impl PyObstacleTrack {
             velocity_covariance: extract_f32x4("velocity_covariance", velocity_covariance)?,
             radius,
             expected_radius,
+            length,
+            width,
+            heading,
             height,
             points,
             age,
@@ -6855,6 +6893,18 @@ impl PyObstacleTrack {
     #[getter]
     fn expected_radius(&self) -> f32 {
         self.expected_radius
+    }
+    #[getter]
+    fn length(&self) -> f32 {
+        self.length
+    }
+    #[getter]
+    fn width(&self) -> f32 {
+        self.width
+    }
+    #[getter]
+    fn heading(&self) -> f32 {
+        self.heading
     }
     #[getter]
     fn height(&self) -> f32 {
@@ -6960,6 +7010,372 @@ impl PyObstacleTrackArray {
             .tracks()
             .iter()
             .map(PyObstacleTrack::from_view)
+            .collect()
+    }
+    #[getter]
+    fn cdr_size(&self) -> usize {
+        self.inner.as_cdr().len()
+    }
+    fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, self.inner.as_cdr())
+    }
+}
+
+// ── edgefirst_msgs.Passage ──────────────────────────────────────────
+
+/// `edgefirst_msgs.Passage` — a way through that can be open or closed: a
+/// door, a gate, a lift door or a barrier.
+///
+/// **Experimental:** draft schema for testing the navigation prototype;
+/// fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `start` and `end` are the ends of the opening on the floor, in the
+/// frame of the `PassageArray` that carries the passage. Unknown scalars
+/// and positions are NaN; unknown enums are 0; an unknown label is empty.
+#[pyclass(
+    name = "Passage",
+    module = "edgefirst.schemas.edgefirst_msgs",
+    frozen,
+    from_py_object
+)]
+#[derive(Clone)]
+pub struct PyPassage {
+    pub id: u32,
+    pub kind: u8,
+    pub state: u8,
+    pub sources: u8,
+    pub opens: u8,
+    pub label: String,
+    pub confidence: f32,
+    pub start: Point,
+    pub end: Point,
+    pub clear_width: f32,
+    pub swing: f32,
+    pub angle: f32,
+    pub unseen: f32,
+    pub since_change: f32,
+}
+
+impl PyPassage {
+    fn from_view(v: &PassageView<'_>) -> Self {
+        Self {
+            id: v.id,
+            kind: v.kind,
+            state: v.state,
+            sources: v.sources,
+            opens: v.opens,
+            label: v.label.to_string(),
+            confidence: v.confidence,
+            start: v.start,
+            end: v.end,
+            clear_width: v.clear_width,
+            swing: v.swing,
+            angle: v.angle,
+            unseen: v.unseen,
+            since_change: v.since_change,
+        }
+    }
+
+    fn to_view(&self) -> PassageView<'_> {
+        PassageView {
+            id: self.id,
+            kind: self.kind,
+            state: self.state,
+            sources: self.sources,
+            opens: self.opens,
+            label: &self.label,
+            confidence: self.confidence,
+            start: self.start,
+            end: self.end,
+            clear_width: self.clear_width,
+            swing: self.swing,
+            angle: self.angle,
+            unseen: self.unseen,
+            since_change: self.since_change,
+        }
+    }
+
+    fn encode(&self) -> PyResult<Vec<u8>> {
+        Passage::builder()
+            .id(self.id)
+            .kind(self.kind)
+            .state(self.state)
+            .sources(self.sources)
+            .opens(self.opens)
+            .label(self.label.as_str())
+            .confidence(self.confidence)
+            .start(self.start)
+            .end(self.end)
+            .clear_width(self.clear_width)
+            .swing(self.swing)
+            .angle(self.angle)
+            .unseen(self.unseen)
+            .since_change(self.since_change)
+            .build()
+            .map(Passage::into_cdr)
+            .map_err(map_cdr_err)
+    }
+}
+
+#[pymethods]
+impl PyPassage {
+    #[classattr]
+    const KIND_UNKNOWN: u8 = passage::KIND_UNKNOWN;
+    #[classattr]
+    const KIND_OPENING: u8 = passage::KIND_OPENING;
+    #[classattr]
+    const KIND_SWING: u8 = passage::KIND_SWING;
+    #[classattr]
+    const KIND_DOUBLE_SWING: u8 = passage::KIND_DOUBLE_SWING;
+    #[classattr]
+    const KIND_SLIDING: u8 = passage::KIND_SLIDING;
+    #[classattr]
+    const KIND_DOUBLE_SLIDING: u8 = passage::KIND_DOUBLE_SLIDING;
+    #[classattr]
+    const KIND_RISING: u8 = passage::KIND_RISING;
+    #[classattr]
+    const KIND_REVOLVING: u8 = passage::KIND_REVOLVING;
+    #[classattr]
+    const STATE_UNKNOWN: u8 = passage::STATE_UNKNOWN;
+    #[classattr]
+    const STATE_CLOSED: u8 = passage::STATE_CLOSED;
+    #[classattr]
+    const STATE_OPENING: u8 = passage::STATE_OPENING;
+    #[classattr]
+    const STATE_OPEN: u8 = passage::STATE_OPEN;
+    #[classattr]
+    const STATE_CLOSING: u8 = passage::STATE_CLOSING;
+    #[classattr]
+    const STATE_PARTLY_OPEN: u8 = passage::STATE_PARTLY_OPEN;
+    #[classattr]
+    const SOURCE_LIDAR: u8 = passage::SOURCE_LIDAR;
+    #[classattr]
+    const SOURCE_CAMERA: u8 = passage::SOURCE_CAMERA;
+    #[classattr]
+    const SOURCE_RADAR: u8 = passage::SOURCE_RADAR;
+    #[classattr]
+    const SOURCE_MARKER: u8 = passage::SOURCE_MARKER;
+    #[classattr]
+    const SOURCE_RADIO: u8 = passage::SOURCE_RADIO;
+    #[classattr]
+    const SOURCE_OPERATOR: u8 = passage::SOURCE_OPERATOR;
+    #[classattr]
+    const SOURCE_MAP: u8 = passage::SOURCE_MAP;
+    #[classattr]
+    const SOURCE_CONTROLLER: u8 = passage::SOURCE_CONTROLLER;
+    #[classattr]
+    const OPENS_UNKNOWN: u8 = passage::OPENS_UNKNOWN;
+    #[classattr]
+    const OPENS_ON_APPROACH: u8 = passage::OPENS_ON_APPROACH;
+    #[classattr]
+    const OPENS_ON_REQUEST: u8 = passage::OPENS_ON_REQUEST;
+    #[classattr]
+    const OPENS_BY_PUSH: u8 = passage::OPENS_BY_PUSH;
+    #[classattr]
+    const OPENS_BY_PERSON: u8 = passage::OPENS_BY_PERSON;
+    #[classattr]
+    const OPENS_NEVER: u8 = passage::OPENS_NEVER;
+
+    #[new]
+    #[pyo3(signature = (
+        id=0,
+        kind=0,
+        state=0,
+        sources=0,
+        opens=0,
+        label="",
+        confidence=f32::NAN,
+        start=None,
+        end=None,
+        clear_width=f32::NAN,
+        swing=f32::NAN,
+        angle=f32::NAN,
+        unseen=f32::NAN,
+        since_change=f32::NAN,
+    ))]
+    fn new(
+        id: u32,
+        kind: u8,
+        state: u8,
+        sources: u8,
+        opens: u8,
+        label: &str,
+        confidence: f32,
+        start: Option<PyPoint>,
+        end: Option<PyPoint>,
+        clear_width: f32,
+        swing: f32,
+        angle: f32,
+        unseen: f32,
+        since_change: f32,
+    ) -> Self {
+        Self {
+            id,
+            kind,
+            state,
+            sources,
+            opens,
+            label: label.to_string(),
+            confidence,
+            start: start.map(|p| p.0).unwrap_or(NAN_POINT),
+            end: end.map(|p| p.0).unwrap_or(NAN_POINT),
+            clear_width,
+            swing,
+            angle,
+            unseen,
+            since_change,
+        }
+    }
+
+    #[classmethod]
+    fn from_cdr(
+        _cls: &Bound<'_, PyType>,
+        _py: Python<'_>,
+        buf: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let pybuf = smart_buffer(buf)?;
+        let view = Passage::from_cdr_as_view(pybuf.as_ref()).map_err(map_cdr_err)?;
+        Ok(Self::from_view(&view))
+    }
+
+    #[getter]
+    fn id(&self) -> u32 {
+        self.id
+    }
+    #[getter]
+    fn kind(&self) -> u8 {
+        self.kind
+    }
+    #[getter]
+    fn state(&self) -> u8 {
+        self.state
+    }
+    #[getter]
+    fn sources(&self) -> u8 {
+        self.sources
+    }
+    #[getter]
+    fn opens(&self) -> u8 {
+        self.opens
+    }
+    #[getter]
+    fn label(&self) -> &str {
+        &self.label
+    }
+    #[getter]
+    fn confidence(&self) -> f32 {
+        self.confidence
+    }
+    #[getter]
+    fn start(&self) -> PyPoint {
+        PyPoint(self.start)
+    }
+    #[getter]
+    fn end(&self) -> PyPoint {
+        PyPoint(self.end)
+    }
+    #[getter]
+    fn clear_width(&self) -> f32 {
+        self.clear_width
+    }
+    #[getter]
+    fn swing(&self) -> f32 {
+        self.swing
+    }
+    #[getter]
+    fn angle(&self) -> f32 {
+        self.angle
+    }
+    #[getter]
+    fn unseen(&self) -> f32 {
+        self.unseen
+    }
+    #[getter]
+    fn since_change(&self) -> f32 {
+        self.since_change
+    }
+    #[getter]
+    fn cdr_size(&self) -> PyResult<usize> {
+        Ok(self.encode()?.len())
+    }
+    fn to_bytes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        Ok(PyBytes::new(py, &self.encode()?))
+    }
+}
+
+// ── edgefirst_msgs.PassageArray (buffer-backed) ─────────────────────
+
+/// `edgefirst_msgs.PassageArray` — every passage one source knows.
+///
+/// **Experimental:** draft schema for testing the navigation prototype;
+/// fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `stamp` is the time the states are for and `frame_id` the frame the
+/// passages are expressed in. `source` is the name of the publisher; the
+/// `id` of a passage is unique within it.
+#[pyclass(
+    name = "PassageArray",
+    module = "edgefirst.schemas.edgefirst_msgs",
+    frozen
+)]
+pub struct PyPassageArray {
+    inner: PassageArray<PyBuf>,
+}
+
+#[pymethods]
+impl PyPassageArray {
+    #[new]
+    #[pyo3(signature = (header, source="", passages=None))]
+    fn new(header: &PyHeader, source: &str, passages: Option<Vec<PyPassage>>) -> PyResult<Self> {
+        let stamp = header.inner.stamp();
+        let frame_id = header.inner.frame_id().to_string();
+        let passage_views: Vec<PassageView<'_>> = passages
+            .as_ref()
+            .map(|p| p.iter().map(PyPassage::to_view).collect())
+            .unwrap_or_default();
+        let inner = PassageArray::builder()
+            .stamp(stamp)
+            .frame_id(frame_id.as_str())
+            .source(source)
+            .passages(&passage_views)
+            .build()
+            .map_err(map_cdr_err)?;
+        Ok(Self {
+            inner: inner.map_buffer(PyBuf::Owned),
+        })
+    }
+
+    #[classmethod]
+    fn from_cdr(
+        _cls: &Bound<'_, PyType>,
+        _py: Python<'_>,
+        buf: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let pybuf = smart_buffer(buf)?;
+        let inner = PassageArray::from_cdr(pybuf).map_err(map_cdr_err)?;
+        Ok(Self { inner })
+    }
+
+    #[getter]
+    fn stamp(&self) -> PyTime {
+        PyTime(self.inner.stamp())
+    }
+    #[getter]
+    fn frame_id(&self) -> &str {
+        self.inner.frame_id()
+    }
+    #[getter]
+    fn source(&self) -> &str {
+        self.inner.source()
+    }
+    #[getter]
+    fn passages(&self) -> Vec<PyPassage> {
+        self.inner
+            .passages()
+            .iter()
+            .map(PyPassage::from_view)
             .collect()
     }
     #[getter]
@@ -10290,6 +10706,8 @@ fn schemas(m: &Bound<'_, PyModule>) -> PyResult<()> {
     edgef.add_class::<PyControllerStatus>()?;
     edgef.add_class::<PyObstacleTrack>()?;
     edgef.add_class::<PyObstacleTrackArray>()?;
+    edgef.add_class::<PyPassage>()?;
+    edgef.add_class::<PyPassageArray>()?;
     edgef.add_class::<PySurfaceGrid>()?;
     edgef.add_class::<PyLidarInfo>()?;
     edgef.add_class::<PyModelInfo>()?;

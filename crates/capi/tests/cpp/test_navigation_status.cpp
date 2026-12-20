@@ -72,7 +72,7 @@ static edgefirst_msgs_reason_elem_t path_blocked() {
     e.motion = ReasonView::MOTION_CROSSING;
     e.side = ReasonView::SIDE_LEFT;
     e.label = "person";
-    e.track_id = 17;
+    e.subject_id = 17;
     e.position_x = 1.25;
     e.position_y = -0.5;
     e.position_z = 0.0;
@@ -122,7 +122,7 @@ static std::vector<edgefirst_msgs_reason_elem_t> golden_advisories() {
     a[0].motion = ReasonView::MOTION_TOWARDS;
     a[0].side = ReasonView::SIDE_RIGHT;
     a[0].label = "forklift";
-    a[0].track_id = 23;
+    a[0].subject_id = 23;
     a[0].position_x = 5.5;
     a[0].position_y = -2.0;
     a[0].position_z = 0.0;
@@ -215,7 +215,7 @@ static void check_reason(const Reason& r, const edgefirst_msgs_reason_elem_t& wa
     CHECK(r.motion() == want.motion);
     CHECK(r.side() == want.side);
     CHECK(r.label() == want.label);
-    CHECK(r.track_id() == want.track_id);
+    CHECK(r.subject_id() == want.subject_id);
     const auto p = r.position();
     CHECK(same(p.x, want.position_x));
     CHECK(same(p.y, want.position_y));
@@ -438,6 +438,7 @@ TEST_CASE("PlannerStatusView constants match the schema", "[planner_status]") {
     STATIC_REQUIRE(PlannerStatusView::TERM_YIELD == 5);
     STATIC_REQUIRE(PlannerStatusView::TERM_SEEN_FLOOR == 6);
     STATIC_REQUIRE(PlannerStatusView::TERM_TARGET == 7);
+    STATIC_REQUIRE(PlannerStatusView::TERM_PASSAGE == 8);
 }
 
 TEST_CASE("PlannerStatusView decodes golden fixture", "[planner_status]") {
@@ -686,7 +687,7 @@ static edgefirst_msgs_reason_elem_t obstacle_ahead() {
     e.motion = ReasonView::MOTION_TOWARDS;
     e.side = ReasonView::SIDE_AHEAD;
     e.label = "person";
-    e.track_id = 17;
+    e.subject_id = 17;
     e.position_x = 1.5;
     e.position_y = 0.25;
     e.position_z = 0.0;
@@ -721,6 +722,7 @@ TEST_CASE("ControllerStatusView constants match the schema", "[controller_status
     STATIC_REQUIRE(ControllerStatusView::STATE_ARRIVED == 5);
     STATIC_REQUIRE(ControllerStatusView::STATE_PAUSED == 6);
     STATIC_REQUIRE(ControllerStatusView::STATE_HOLDING == 7);
+    STATIC_REQUIRE(ControllerStatusView::STATE_AT_PASSAGE == 8);
     STATIC_REQUIRE(ControllerStatusView::OWNER_NONE == 0);
     STATIC_REQUIRE(ControllerStatusView::OWNER_NAVIGATION == 1);
     STATIC_REQUIRE(ControllerStatusView::OWNER_FOLLOW == 2);
@@ -744,6 +746,7 @@ TEST_CASE("ControllerStatusView constants match the schema", "[controller_status
     STATIC_REQUIRE(ControllerStatusView::TERM_GUARD == 6);
     STATIC_REQUIRE(ControllerStatusView::TERM_TARGET == 7);
     STATIC_REQUIRE(ControllerStatusView::TERM_SEEN_FLOOR == 8);
+    STATIC_REQUIRE(ControllerStatusView::TERM_PASSAGE == 9);
 }
 
 TEST_CASE("ControllerStatusView decodes golden fixture", "[controller_status]") {

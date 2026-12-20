@@ -431,6 +431,8 @@ from edgefirst.schemas.edgefirst_msgs import (
     LidarInfo,
     ObstacleTrack,
     ObstacleTrackArray,
+    Passage,
+    PassageArray,
     PlannerStatus,
     Reason,
     SurfaceGrid,
@@ -499,12 +501,13 @@ def _assert_empty_header(msg):
 @pytest.mark.parametrize(
     "cls,count",
     [
-        (Reason, 78),
+        (Reason, 83),
         (Target, 10),
         (CostmapStatus, 18),
-        (PlannerStatus, 17),
-        (ControllerStatus, 34),
+        (PlannerStatus, 18),
+        (ControllerStatus, 36),
         (ObstacleTrack, 7),
+        (Passage, 28),
         (SurfaceGrid, 3),
         (LidarInfo, 4),
     ],
@@ -520,6 +523,11 @@ def test_obstacle_track_array_has_no_constants():
     assert _class_constants(ObstacleTrackArray) == {}
 
 
+def test_passage_array_has_no_constants():
+    assert _msg_constants("PassageArray") == {}
+    assert _class_constants(PassageArray) == {}
+
+
 # ── Reason ────────────────────────────────────────────────────────
 
 _REASON_UNSET = dict(
@@ -528,7 +536,7 @@ _REASON_UNSET = dict(
     motion=0,
     side=0,
     label="",
-    track_id=0,
+    subject_id=0,
     position=_NAN_XYZ,
     distance=_NAN,
     along=_NAN,
@@ -545,7 +553,7 @@ _REASON_BLOCKED = dict(
     motion=4,
     side=1,
     label="person",
-    track_id=17,
+    subject_id=17,
     position=(1.25, -0.5, 0.0),
     distance=2.5,
     along=1.75,
@@ -615,22 +623,27 @@ class TestReason:
         assert Reason.CODE_GOAL_BLOCKED == 4
         assert Reason.CODE_AT_STANDOFF == 7
         assert Reason.CODE_PATH_BLOCKED == 20
+        assert Reason.CODE_PASSAGE_CLOSED == 28
         assert Reason.CODE_REROUTED == 41
         assert Reason.CODE_TARGET_SET == 49
         assert Reason.CODE_TARGET_MOVED == 50
+        assert Reason.CODE_PASSAGE_OPENED == 51
         assert Reason.CODE_YIELD == 65
         assert Reason.CODE_TARGET_HIDDEN == 66
         assert Reason.CODE_TARGET_LOST == 67
         assert Reason.CODE_TARGET_SILENT == 68
         assert Reason.CODE_UNSEEN_AHEAD == 69
         assert Reason.CODE_KEEPING_VIEW == 70
+        assert Reason.CODE_PASSAGE_AHEAD == 71
         assert Reason.CODE_YIELDING == 93
         assert Reason.CODE_TURN_LIMITED == 94
         assert Reason.CODE_HOLDING == 95
+        assert Reason.CODE_AT_PASSAGE == 96
         assert Reason.CODE_POSES_RESTARTED == 103
         assert Reason.SUBJECT_NONE == 0
         assert Reason.SUBJECT_SENSOR == 7
         assert Reason.SUBJECT_TARGET == 8
+        assert Reason.SUBJECT_PASSAGE == 9
         assert Reason.MOTION_UNKNOWN == 0
         assert Reason.MOTION_AGAINST == 6
         assert Reason.SIDE_UNKNOWN == 0
@@ -960,7 +973,7 @@ _PLANNER_ADVISORIES = [
         motion=2,
         side=2,
         label="forklift",
-        track_id=23,
+        subject_id=23,
         position=(5.5, -2.0, 0.0),
         distance=5.75,
         along=5.0,
@@ -1111,6 +1124,7 @@ class TestPlannerStatus:
         assert PlannerStatus.TERM_YIELD == 5
         assert PlannerStatus.TERM_SEEN_FLOOR == 6
         assert PlannerStatus.TERM_TARGET == 7
+        assert PlannerStatus.TERM_PASSAGE == 8
 
     def test_experimental_doc(self):
         assert "Experimental" in PlannerStatus.__doc__
@@ -1166,7 +1180,7 @@ _CONTROLLER_REASON = dict(
     motion=2,
     side=3,
     label="person",
-    track_id=17,
+    subject_id=17,
     position=(1.5, 0.25, 0.0),
     distance=1.75,
     along=1.5,
@@ -1296,6 +1310,7 @@ class TestControllerStatus:
         assert ControllerStatus.STATE_ARRIVED == 5
         assert ControllerStatus.STATE_PAUSED == 6
         assert ControllerStatus.STATE_HOLDING == 7
+        assert ControllerStatus.STATE_AT_PASSAGE == 8
         assert ControllerStatus.OWNER_NONE == 0
         assert ControllerStatus.OWNER_NAVIGATION == 1
         assert ControllerStatus.OWNER_FOLLOW == 2
@@ -1319,6 +1334,7 @@ class TestControllerStatus:
         assert ControllerStatus.TERM_GUARD == 6
         assert ControllerStatus.TERM_TARGET == 7
         assert ControllerStatus.TERM_SEEN_FLOOR == 8
+        assert ControllerStatus.TERM_PASSAGE == 9
 
     def test_experimental_doc(self):
         assert "Experimental" in ControllerStatus.__doc__
@@ -1340,6 +1356,9 @@ _TRACK_UNSET = dict(
     velocity_covariance=[_NAN] * 4,
     radius=_NAN,
     expected_radius=_NAN,
+    length=_NAN,
+    width=_NAN,
+    heading=_NAN,
     height=_NAN,
     points=0,
     age=_NAN,
@@ -1363,6 +1382,9 @@ _TRACK_PERSON = dict(
     velocity_covariance=[1.0, -0.0625, -0.0625, 2.0],
     radius=0.375,
     expected_radius=0.25,
+    length=0.625,
+    width=0.3125,
+    heading=-2.5,
     height=1.75,
     points=57,
     age=12.5,
@@ -1386,6 +1408,9 @@ _TRACK_FORKLIFT = dict(
     velocity_covariance=[0.5, 0.0, 0.0, 0.5],
     radius=1.25,
     expected_radius=1.5,
+    length=2.0,
+    width=1.125,
+    heading=3.0,
     height=2.25,
     points=0,
     age=3.5,
@@ -1566,6 +1591,263 @@ class TestObstacleTrackArray:
 
     def test_experimental_doc(self):
         assert "Experimental" in ObstacleTrackArray.__doc__
+
+
+# ── Passage / PassageArray ────────────────────────────────────────
+
+_PASSAGE_UNSET = dict(
+    id=0,
+    kind=0,
+    state=0,
+    sources=0,
+    opens=0,
+    label="",
+    confidence=_NAN,
+    start=_NAN_XYZ,
+    end=_NAN_XYZ,
+    clear_width=_NAN,
+    swing=_NAN,
+    angle=_NAN,
+    unseen=_NAN,
+    since_change=_NAN,
+)
+
+_PASSAGE_DOOR = dict(
+    id=3,
+    kind=2,
+    state=5,
+    sources=67,
+    opens=4,
+    label="door",
+    confidence=0.875,
+    start=(4.0, 1.5, 0.0),
+    end=(4.0, 2.375, 0.0),
+    clear_width=0.375,
+    swing=1.5,
+    angle=0.5,
+    unseen=0.25,
+    since_change=12.5,
+)
+
+_PASSAGE_BARRIER = dict(
+    id=4,
+    kind=6,
+    state=2,
+    sources=136,
+    opens=1,
+    label="barrier",
+    confidence=1.0,
+    start=(-2.0, 6.0, 0.125),
+    end=(1.0, 6.5, 0.25),
+    clear_width=1.25,
+    swing=0.0,
+    angle=-0.75,
+    unseen=0.0625,
+    since_change=1.75,
+)
+
+_PASSAGE_BARE = dict(id=5)
+
+_GOLDEN_PASSAGES = [_PASSAGE_DOOR, _PASSAGE_BARRIER, _PASSAGE_BARE]
+_GOLDEN_PASSAGE_SOURCE = "costmap"
+
+
+def _make_passage(**fields):
+    kwargs = dict(fields)
+    for name in ("start", "end"):
+        if name in kwargs:
+            kwargs[name] = Point(*kwargs[name])
+    return Passage(**kwargs)
+
+
+def _assert_passage(passage, **fields):
+    """Check every field of `passage`; fields not named are expected unset."""
+    for name, expected in {**_PASSAGE_UNSET, **fields}.items():
+        actual = getattr(passage, name)
+        if name in ("start", "end"):
+            actual = _xyz(actual)
+        assert _equal(actual, expected), name
+
+
+def _assert_golden_passages(passages):
+    assert len(passages) == len(_GOLDEN_PASSAGES)
+    for passage, expected in zip(passages, _GOLDEN_PASSAGES):
+        _assert_passage(passage, **expected)
+
+
+class TestPassage:
+    def test_from_golden(self):
+        _assert_passage(Passage.from_cdr(_read_golden("Passage")), **_PASSAGE_DOOR)
+
+    def test_build_matches_golden(self):
+        golden = _read_golden("Passage")
+        passage = _make_passage(**_PASSAGE_DOOR)
+        assert passage.to_bytes() == golden
+        assert passage.cdr_size == len(golden)
+
+    def test_from_empty_golden(self):
+        _assert_passage(Passage.from_cdr(_read_golden("Passage_empty")))
+
+    def test_defaults_match_empty_golden(self):
+        passage = Passage()
+        _assert_passage(passage)
+        assert passage.to_bytes() == _read_golden("Passage_empty")
+
+    @pytest.mark.parametrize("fields", _GOLDEN_PASSAGES, ids=lambda f: f["id"])
+    def test_round_trip(self, fields):
+        restored = Passage.from_cdr(_make_passage(**fields).to_bytes())
+        _assert_passage(restored, **fields)
+
+    @pytest.mark.parametrize("length", range(9))
+    def test_round_trip_label_lengths(self, length):
+        fields = dict(_PASSAGE_DOOR, label="abcdefgh"[:length])
+        restored = Passage.from_cdr(_make_passage(**fields).to_bytes())
+        _assert_passage(restored, **fields)
+
+    @pytest.mark.parametrize("wrap", [bytes, bytearray, memoryview])
+    def test_from_cdr_buffer_types(self, wrap):
+        _assert_passage(Passage.from_cdr(wrap(_read_golden("Passage"))), **_PASSAGE_DOOR)
+
+    def test_golden_re_encodes_unchanged(self):
+        golden = _read_golden("Passage")
+        assert Passage.from_cdr(golden).to_bytes() == golden
+
+    def test_truncated_buffer_rejected(self):
+        truncated = _read_golden("Passage")[:-1]
+        with pytest.raises(ValueError):
+            Passage.from_cdr(truncated)
+
+    def test_truncated_empty_buffer_rejected(self):
+        truncated = _read_golden("Passage_empty")[:-1]
+        with pytest.raises(ValueError):
+            Passage.from_cdr(truncated)
+
+    def test_constants(self):
+        assert Passage.KIND_UNKNOWN == 0
+        assert Passage.KIND_OPENING == 1
+        assert Passage.KIND_SWING == 2
+        assert Passage.KIND_DOUBLE_SWING == 3
+        assert Passage.KIND_SLIDING == 4
+        assert Passage.KIND_DOUBLE_SLIDING == 5
+        assert Passage.KIND_RISING == 6
+        assert Passage.KIND_REVOLVING == 7
+        assert Passage.STATE_UNKNOWN == 0
+        assert Passage.STATE_CLOSED == 1
+        assert Passage.STATE_OPENING == 2
+        assert Passage.STATE_OPEN == 3
+        assert Passage.STATE_CLOSING == 4
+        assert Passage.STATE_PARTLY_OPEN == 5
+        assert Passage.SOURCE_LIDAR == 1
+        assert Passage.SOURCE_CAMERA == 2
+        assert Passage.SOURCE_RADAR == 4
+        assert Passage.SOURCE_MARKER == 8
+        assert Passage.SOURCE_RADIO == 16
+        assert Passage.SOURCE_OPERATOR == 32
+        assert Passage.SOURCE_MAP == 64
+        assert Passage.SOURCE_CONTROLLER == 128
+        assert Passage.OPENS_UNKNOWN == 0
+        assert Passage.OPENS_ON_APPROACH == 1
+        assert Passage.OPENS_ON_REQUEST == 2
+        assert Passage.OPENS_BY_PUSH == 3
+        assert Passage.OPENS_BY_PERSON == 4
+        assert Passage.OPENS_NEVER == 5
+
+    def test_golden_enums_match_constants(self):
+        passage = Passage.from_cdr(_read_golden("Passage"))
+        assert passage.kind == Passage.KIND_SWING
+        assert passage.state == Passage.STATE_PARTLY_OPEN
+        assert passage.sources == (
+            Passage.SOURCE_LIDAR | Passage.SOURCE_CAMERA | Passage.SOURCE_MAP
+        )
+        assert passage.opens == Passage.OPENS_BY_PERSON
+
+    def test_experimental_doc(self):
+        assert "Experimental" in Passage.__doc__
+
+
+class TestPassageArray:
+    def test_from_golden(self):
+        msg = PassageArray.from_cdr(_read_golden("PassageArray"))
+        _assert_golden_header(msg)
+        assert msg.source == _GOLDEN_PASSAGE_SOURCE
+        _assert_golden_passages(msg.passages)
+
+    def test_build_matches_golden(self):
+        golden = _read_golden("PassageArray")
+        msg = PassageArray(
+            header=_golden_header(),
+            source=_GOLDEN_PASSAGE_SOURCE,
+            passages=[_make_passage(**p) for p in _GOLDEN_PASSAGES],
+        )
+        assert msg.to_bytes() == golden
+        assert msg.cdr_size == len(golden)
+
+    def test_from_empty_golden(self):
+        msg = PassageArray.from_cdr(_read_golden("PassageArray_empty"))
+        _assert_empty_header(msg)
+        assert msg.source == ""
+        assert msg.passages == []
+
+    def test_defaults_match_empty_golden(self):
+        msg = PassageArray(header=Header())
+        assert msg.source == ""
+        assert msg.passages == []
+        assert msg.to_bytes() == _read_golden("PassageArray_empty")
+
+    @pytest.mark.parametrize("frame_length", range(9))
+    @pytest.mark.parametrize("source_length", range(9))
+    def test_round_trip_string_lengths(self, frame_length, source_length):
+        frame_id = "abcdefgh"[:frame_length]
+        source = "ijklmnop"[:source_length]
+        header = Header(stamp=Time(sec=7, nanosec=9), frame_id=frame_id)
+        msg = PassageArray(
+            header=header,
+            source=source,
+            passages=[_make_passage(**p) for p in _GOLDEN_PASSAGES],
+        )
+        restored = PassageArray.from_cdr(msg.to_bytes())
+        assert restored.frame_id == frame_id
+        assert _stamp(restored.stamp) == (7, 9)
+        assert restored.source == source
+        _assert_golden_passages(restored.passages)
+
+    @pytest.mark.parametrize("wrap", [bytes, bytearray, memoryview])
+    def test_from_cdr_buffer_types(self, wrap):
+        msg = PassageArray.from_cdr(wrap(_read_golden("PassageArray")))
+        assert msg.source == _GOLDEN_PASSAGE_SOURCE
+        _assert_golden_passages(msg.passages)
+
+    def test_decoded_passages_build_the_same_message(self):
+        golden = _read_golden("PassageArray")
+        decoded = PassageArray.from_cdr(golden)
+        rebuilt = PassageArray(
+            header=_golden_header(), source=decoded.source, passages=decoded.passages
+        )
+        assert rebuilt.to_bytes() == golden
+
+    def test_element_matches_standalone_golden(self):
+        msg = PassageArray.from_cdr(_read_golden("PassageArray"))
+        assert msg.passages[0].to_bytes() == _read_golden("Passage")
+
+    def test_bare_element_differs_from_empty_golden_only_in_id(self):
+        msg = PassageArray.from_cdr(_read_golden("PassageArray"))
+        bare = msg.passages[2].to_bytes()
+        empty = _read_golden("Passage_empty")
+        assert bare[:4] == empty[:4]
+        assert bare[8:] == empty[8:]
+
+    def test_truncated_buffer_rejected(self):
+        truncated = _read_golden("PassageArray")[:-1]
+        with pytest.raises(ValueError):
+            PassageArray.from_cdr(truncated)
+
+    def test_truncated_empty_buffer_rejected(self):
+        truncated = _read_golden("PassageArray_empty")[:-1]
+        with pytest.raises(ValueError):
+            PassageArray.from_cdr(truncated)
+
+    def test_experimental_doc(self):
+        assert "Experimental" in PassageArray.__doc__
 
 
 # ── SurfaceGrid ───────────────────────────────────────────────────

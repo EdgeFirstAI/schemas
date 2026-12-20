@@ -20997,3 +20997,7 @@ mod geometry_mavros_builder_smoke;
 #[cfg(test)]
 #[path = "../tests/navigation_ffi_smoke.rs"]
 mod navigation_ffi_smoke;
+
+#[cfg(test)]
+#[path = "../tests/passage_ffi_smoke.rs"]
+mod passage_ffi_smoke;
