@@ -9,7 +9,7 @@ from typing import Optional
 from . import BufferLike
 from .builtin_interfaces import Time
 
-__all__ = ["ColorRGBA", "Header"]
+__all__ = ["Bool", "ColorRGBA", "Header", "UInt8"]
 
 
 class Header:
@@ -58,4 +58,36 @@ class ColorRGBA:
     def to_bytes(self) -> bytes: ...
     @classmethod
     def from_cdr(cls, buf: BufferLike) -> ColorRGBA: ...
+    def __repr__(self) -> str: ...
+
+
+class Bool:
+    """``std_msgs.Bool`` — a single boolean. CdrFixed (1 byte).
+
+    :meth:`from_cdr` raises ``ValueError`` when the encoded byte is neither
+    0 nor 1.
+    """
+
+    def __init__(self, data: bool = False) -> None: ...
+
+    @property
+    def data(self) -> bool: ...
+
+    def to_bytes(self) -> bytes: ...
+    @classmethod
+    def from_cdr(cls, buf: BufferLike) -> Bool: ...
+    def __repr__(self) -> str: ...
+
+
+class UInt8:
+    """``std_msgs.UInt8`` — a single unsigned 8-bit integer. CdrFixed (1 byte)."""
+
+    def __init__(self, data: int = 0) -> None: ...
+
+    @property
+    def data(self) -> int: ...
+
+    def to_bytes(self) -> bytes: ...
+    @classmethod
+    def from_cdr(cls, buf: BufferLike) -> UInt8: ...
     def __repr__(self) -> str: ...

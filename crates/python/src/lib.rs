@@ -35,9 +35,12 @@ use std::os::raw::c_char;
 use edgefirst_schemas::builtin_interfaces::{Duration, Time};
 use edgefirst_schemas::cdr::{decode_fixed, encode_fixed};
 use edgefirst_schemas::edgefirst_msgs::{
-    costmap_status, model_info, planner_status, CameraFrame, CostmapStatus, Date, Detect,
-    DetectBoxView, LocalTime, Mask, MaskView, Model, ModelInfo, PlannerStatus, RadarCube,
-    RadarInfo, TensorStamped, Track, Vibration,
+    controller_status, costmap_status, lidar_info, model_info, obstacle_track, passage,
+    planner_status, reason, surface_grid, target, CameraFrame, ControllerStatus, CostmapStatus,
+    Date, Detect, DetectBoxView, LidarInfo, LocalTime, Mask, MaskView, Model, ModelInfo,
+    ObstacleTrack, ObstacleTrackArray, ObstacleTrackView, Passage, PassageArray, PassageView,
+    PlannerStatus, PointSeq, RadarCube, RadarInfo, Reason, ReasonView, SurfaceGrid, Target,
+    TargetView, TensorStamped, Track, Vibration,
 };
 use edgefirst_schemas::foxglove_msgs::{
     FoxgloveCircleAnnotations, FoxgloveColor, FoxgloveCompressedImage, FoxgloveCompressedVideo,
@@ -62,7 +65,7 @@ use edgefirst_schemas::sensor_msgs::{
     MagneticField, NavSatFix, NavSatStatus, PointCloud2, PointFieldView, RegionOfInterest,
     RelativeHumidity, Temperature, TimeReference,
 };
-use edgefirst_schemas::std_msgs::{ColorRGBA, Header};
+use edgefirst_schemas::std_msgs::{Bool, ColorRGBA, Header, UInt8};
 use edgefirst_schemas::tensor::{Tensor, TensorFields, TensorPlaneView};
 
 #[cfg(any(not(Py_LIMITED_API), Py_3_11))]
@@ -647,6 +650,90 @@ impl PyColorRGBA {
             "ColorRGBA(r={}, g={}, b={}, a={})",
             self.0.r, self.0.g, self.0.b, self.0.a
         )
+    }
+}
+
+// ── Bool / UInt8 (CdrFixed, std_msgs) ───────────────────────────────
+
+/// `std_msgs.Bool` — a single boolean.
+#[pyclass(
+    name = "Bool",
+    module = "edgefirst.schemas.std_msgs",
+    frozen,
+    from_py_object
+)]
+#[derive(Clone, Copy)]
+pub struct PyStdBool(pub Bool);
+
+#[pymethods]
+impl PyStdBool {
+    #[new]
+    #[pyo3(signature = (data=false))]
+    fn new(data: bool) -> Self {
+        Self(Bool { data })
+    }
+
+    #[getter]
+    fn data(&self) -> bool {
+        self.0.data
+    }
+
+    fn to_bytes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        cdrfixed_encode(py, &self.0)
+    }
+
+    #[classmethod]
+    fn from_cdr(
+        _cls: &Bound<'_, PyType>,
+        py: Python<'_>,
+        buf: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        Ok(Self(cdrfixed_decode::<Bool>(py, buf)?))
+    }
+
+    fn __repr__(&self) -> String {
+        format!("Bool(data={})", if self.0.data { "True" } else { "False" })
+    }
+}
+
+/// `std_msgs.UInt8` — a single unsigned 8-bit integer.
+#[pyclass(
+    name = "UInt8",
+    module = "edgefirst.schemas.std_msgs",
+    frozen,
+    from_py_object
+)]
+#[derive(Clone, Copy)]
+pub struct PyStdUInt8(pub UInt8);
+
+#[pymethods]
+impl PyStdUInt8 {
+    #[new]
+    #[pyo3(signature = (data=0))]
+    fn new(data: u8) -> Self {
+        Self(UInt8 { data })
+    }
+
+    #[getter]
+    fn data(&self) -> u8 {
+        self.0.data
+    }
+
+    fn to_bytes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        cdrfixed_encode(py, &self.0)
+    }
+
+    #[classmethod]
+    fn from_cdr(
+        _cls: &Bound<'_, PyType>,
+        py: Python<'_>,
+        buf: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        Ok(Self(cdrfixed_decode::<UInt8>(py, buf)?))
+    }
+
+    fn __repr__(&self) -> String {
+        format!("UInt8(data={})", self.0.data)
     }
 }
 
@@ -5044,6 +5131,656 @@ impl PyVibration {
     }
 }
 
+// ── edgefirst_msgs.Reason ───────────────────────────────────────────
+
+const NAN_POINT: Point = Point {
+    x: f64::NAN,
+    y: f64::NAN,
+    z: f64::NAN,
+};
+
+const NAN_VECTOR3: Vector3 = Vector3 {
+    x: f64::NAN,
+    y: f64::NAN,
+    z: f64::NAN,
+};
+
+/// `edgefirst_msgs.Reason` — why a navigation service is in a state or
+/// changed its output: a code and the facts that describe it.
+///
+/// **Experimental:** draft schema for testing the navigation prototype;
+/// fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `code` 0 is no reason. Unset text is empty, unset scalars and
+/// `position` are NaN, unset enums and `subject_id` are 0.
+#[pyclass(
+    name = "Reason",
+    module = "edgefirst.schemas.edgefirst_msgs",
+    frozen,
+    from_py_object
+)]
+#[derive(Clone)]
+pub struct PyReason {
+    pub code: u16,
+    pub subject: u8,
+    pub motion: u8,
+    pub side: u8,
+    pub label: String,
+    pub subject_id: u32,
+    pub position: Point,
+    pub distance: f32,
+    pub along: f32,
+    pub time_in: f32,
+    pub time_out: f32,
+    pub eta: f32,
+    pub value: f32,
+    pub limit: f32,
+}
+
+impl PyReason {
+    fn from_view(v: &ReasonView<'_>) -> Self {
+        Self {
+            code: v.code,
+            subject: v.subject,
+            motion: v.motion,
+            side: v.side,
+            label: v.label.to_string(),
+            subject_id: v.subject_id,
+            position: v.position,
+            distance: v.distance,
+            along: v.along,
+            time_in: v.time_in,
+            time_out: v.time_out,
+            eta: v.eta,
+            value: v.value,
+            limit: v.limit,
+        }
+    }
+
+    fn to_view(&self) -> ReasonView<'_> {
+        ReasonView {
+            code: self.code,
+            subject: self.subject,
+            motion: self.motion,
+            side: self.side,
+            label: &self.label,
+            subject_id: self.subject_id,
+            position: self.position,
+            distance: self.distance,
+            along: self.along,
+            time_in: self.time_in,
+            time_out: self.time_out,
+            eta: self.eta,
+            value: self.value,
+            limit: self.limit,
+        }
+    }
+
+    fn encode(&self) -> PyResult<Vec<u8>> {
+        Reason::builder()
+            .code(self.code)
+            .subject(self.subject)
+            .motion(self.motion)
+            .side(self.side)
+            .label(self.label.as_str())
+            .subject_id(self.subject_id)
+            .position(self.position)
+            .distance(self.distance)
+            .along(self.along)
+            .time_in(self.time_in)
+            .time_out(self.time_out)
+            .eta(self.eta)
+            .value(self.value)
+            .limit(self.limit)
+            .build()
+            .map(Reason::into_cdr)
+            .map_err(map_cdr_err)
+    }
+}
+
+#[pymethods]
+impl PyReason {
+    #[classattr]
+    const CODE_NONE: u16 = reason::CODE_NONE;
+    #[classattr]
+    const CODE_GOAL_NOT_FINITE: u16 = reason::CODE_GOAL_NOT_FINITE;
+    #[classattr]
+    const CODE_GOAL_OUTSIDE_GRID: u16 = reason::CODE_GOAL_OUTSIDE_GRID;
+    #[classattr]
+    const CODE_GOAL_OUTSIDE_VIEW: u16 = reason::CODE_GOAL_OUTSIDE_VIEW;
+    #[classattr]
+    const CODE_GOAL_BLOCKED: u16 = reason::CODE_GOAL_BLOCKED;
+    #[classattr]
+    const CODE_GOAL_FRAME_UNKNOWN: u16 = reason::CODE_GOAL_FRAME_UNKNOWN;
+    #[classattr]
+    const CODE_GOAL_BEYOND_GRID: u16 = reason::CODE_GOAL_BEYOND_GRID;
+    #[classattr]
+    const CODE_AT_STANDOFF: u16 = reason::CODE_AT_STANDOFF;
+    #[classattr]
+    const CODE_PATH_BLOCKED: u16 = reason::CODE_PATH_BLOCKED;
+    #[classattr]
+    const CODE_NO_OPENING: u16 = reason::CODE_NO_OPENING;
+    #[classattr]
+    const CODE_START_BLOCKED: u16 = reason::CODE_START_BLOCKED;
+    #[classattr]
+    const CODE_VIEW_OBSTRUCTED: u16 = reason::CODE_VIEW_OBSTRUCTED;
+    #[classattr]
+    const CODE_UNSEEN_FLOOR: u16 = reason::CODE_UNSEEN_FLOOR;
+    #[classattr]
+    const CODE_NO_GRID: u16 = reason::CODE_NO_GRID;
+    #[classattr]
+    const CODE_GRID_REFUSED: u16 = reason::CODE_GRID_REFUSED;
+    #[classattr]
+    const CODE_COLLISION_PREDICTED: u16 = reason::CODE_COLLISION_PREDICTED;
+    #[classattr]
+    const CODE_PASSAGE_CLOSED: u16 = reason::CODE_PASSAGE_CLOSED;
+    #[classattr]
+    const CODE_NEW_GOAL: u16 = reason::CODE_NEW_GOAL;
+    #[classattr]
+    const CODE_REROUTED: u16 = reason::CODE_REROUTED;
+    #[classattr]
+    const CODE_SHORTER_FOUND: u16 = reason::CODE_SHORTER_FOUND;
+    #[classattr]
+    const CODE_OPENED: u16 = reason::CODE_OPENED;
+    #[classattr]
+    const CODE_CUT_BACK: u16 = reason::CODE_CUT_BACK;
+    #[classattr]
+    const CODE_GOAL_CLEARED: u16 = reason::CODE_GOAL_CLEARED;
+    #[classattr]
+    const CODE_FRAME_CHANGED: u16 = reason::CODE_FRAME_CHANGED;
+    #[classattr]
+    const CODE_OFF_PATH: u16 = reason::CODE_OFF_PATH;
+    #[classattr]
+    const CODE_EXTENDED: u16 = reason::CODE_EXTENDED;
+    #[classattr]
+    const CODE_TARGET_SET: u16 = reason::CODE_TARGET_SET;
+    #[classattr]
+    const CODE_TARGET_MOVED: u16 = reason::CODE_TARGET_MOVED;
+    #[classattr]
+    const CODE_PASSAGE_OPENED: u16 = reason::CODE_PASSAGE_OPENED;
+    #[classattr]
+    const CODE_WILL_ENTER: u16 = reason::CODE_WILL_ENTER;
+    #[classattr]
+    const CODE_IN_CORRIDOR: u16 = reason::CODE_IN_CORRIDOR;
+    #[classattr]
+    const CODE_WILL_CLEAR: u16 = reason::CODE_WILL_CLEAR;
+    #[classattr]
+    const CODE_HELD: u16 = reason::CODE_HELD;
+    #[classattr]
+    const CODE_SURFACE_COST: u16 = reason::CODE_SURFACE_COST;
+    #[classattr]
+    const CODE_YIELD: u16 = reason::CODE_YIELD;
+    #[classattr]
+    const CODE_TARGET_HIDDEN: u16 = reason::CODE_TARGET_HIDDEN;
+    #[classattr]
+    const CODE_TARGET_LOST: u16 = reason::CODE_TARGET_LOST;
+    #[classattr]
+    const CODE_TARGET_SILENT: u16 = reason::CODE_TARGET_SILENT;
+    #[classattr]
+    const CODE_UNSEEN_AHEAD: u16 = reason::CODE_UNSEEN_AHEAD;
+    #[classattr]
+    const CODE_KEEPING_VIEW: u16 = reason::CODE_KEEPING_VIEW;
+    #[classattr]
+    const CODE_PASSAGE_AHEAD: u16 = reason::CODE_PASSAGE_AHEAD;
+    #[classattr]
+    const CODE_OBSTACLE_AHEAD: u16 = reason::CODE_OBSTACLE_AHEAD;
+    #[classattr]
+    const CODE_TURN_BLOCKED: u16 = reason::CODE_TURN_BLOCKED;
+    #[classattr]
+    const CODE_DYNAMIC_MARGIN: u16 = reason::CODE_DYNAMIC_MARGIN;
+    #[classattr]
+    const CODE_UNSEEN_DIRECTION: u16 = reason::CODE_UNSEEN_DIRECTION;
+    #[classattr]
+    const CODE_DATA_STALE: u16 = reason::CODE_DATA_STALE;
+    #[classattr]
+    const CODE_NO_POSE: u16 = reason::CODE_NO_POSE;
+    #[classattr]
+    const CODE_BAD_COMMAND: u16 = reason::CODE_BAD_COMMAND;
+    #[classattr]
+    const CODE_OPERATOR_STOP: u16 = reason::CODE_OPERATOR_STOP;
+    #[classattr]
+    const CODE_WAITING: u16 = reason::CODE_WAITING;
+    #[classattr]
+    const CODE_NO_PROGRESS: u16 = reason::CODE_NO_PROGRESS;
+    #[classattr]
+    const CODE_ARRIVED: u16 = reason::CODE_ARRIVED;
+    #[classattr]
+    const CODE_NOT_IN_AUTO: u16 = reason::CODE_NOT_IN_AUTO;
+    #[classattr]
+    const CODE_SPEED_CAPPED: u16 = reason::CODE_SPEED_CAPPED;
+    #[classattr]
+    const CODE_YIELDING: u16 = reason::CODE_YIELDING;
+    #[classattr]
+    const CODE_TURN_LIMITED: u16 = reason::CODE_TURN_LIMITED;
+    #[classattr]
+    const CODE_HOLDING: u16 = reason::CODE_HOLDING;
+    #[classattr]
+    const CODE_AT_PASSAGE: u16 = reason::CODE_AT_PASSAGE;
+    #[classattr]
+    const CODE_MAP_STARTED: u16 = reason::CODE_MAP_STARTED;
+    #[classattr]
+    const CODE_POSES_STARTED: u16 = reason::CODE_POSES_STARTED;
+    #[classattr]
+    const CODE_POSES_LOST: u16 = reason::CODE_POSES_LOST;
+    #[classattr]
+    const CODE_POSES_RESTARTED: u16 = reason::CODE_POSES_RESTARTED;
+    #[classattr]
+    const SUBJECT_NONE: u8 = reason::SUBJECT_NONE;
+    #[classattr]
+    const SUBJECT_OBSTACLE: u8 = reason::SUBJECT_OBSTACLE;
+    #[classattr]
+    const SUBJECT_SURFACE: u8 = reason::SUBJECT_SURFACE;
+    #[classattr]
+    const SUBJECT_VOID: u8 = reason::SUBJECT_VOID;
+    #[classattr]
+    const SUBJECT_UNSEEN: u8 = reason::SUBJECT_UNSEEN;
+    #[classattr]
+    const SUBJECT_HIDDEN: u8 = reason::SUBJECT_HIDDEN;
+    #[classattr]
+    const SUBJECT_GRID_EDGE: u8 = reason::SUBJECT_GRID_EDGE;
+    #[classattr]
+    const SUBJECT_SENSOR: u8 = reason::SUBJECT_SENSOR;
+    #[classattr]
+    const SUBJECT_TARGET: u8 = reason::SUBJECT_TARGET;
+    #[classattr]
+    const SUBJECT_PASSAGE: u8 = reason::SUBJECT_PASSAGE;
+    #[classattr]
+    const MOTION_UNKNOWN: u8 = reason::MOTION_UNKNOWN;
+    #[classattr]
+    const MOTION_STATIONARY: u8 = reason::MOTION_STATIONARY;
+    #[classattr]
+    const MOTION_TOWARDS: u8 = reason::MOTION_TOWARDS;
+    #[classattr]
+    const MOTION_AWAY: u8 = reason::MOTION_AWAY;
+    #[classattr]
+    const MOTION_CROSSING: u8 = reason::MOTION_CROSSING;
+    #[classattr]
+    const MOTION_ALONG: u8 = reason::MOTION_ALONG;
+    #[classattr]
+    const MOTION_AGAINST: u8 = reason::MOTION_AGAINST;
+    #[classattr]
+    const SIDE_UNKNOWN: u8 = reason::SIDE_UNKNOWN;
+    #[classattr]
+    const SIDE_LEFT: u8 = reason::SIDE_LEFT;
+    #[classattr]
+    const SIDE_RIGHT: u8 = reason::SIDE_RIGHT;
+    #[classattr]
+    const SIDE_AHEAD: u8 = reason::SIDE_AHEAD;
+
+    #[new]
+    #[pyo3(signature = (
+        code=0,
+        subject=0,
+        motion=0,
+        side=0,
+        label="",
+        subject_id=0,
+        position=None,
+        distance=f32::NAN,
+        along=f32::NAN,
+        time_in=f32::NAN,
+        time_out=f32::NAN,
+        eta=f32::NAN,
+        value=f32::NAN,
+        limit=f32::NAN,
+    ))]
+    fn new(
+        code: u16,
+        subject: u8,
+        motion: u8,
+        side: u8,
+        label: &str,
+        subject_id: u32,
+        position: Option<PyPoint>,
+        distance: f32,
+        along: f32,
+        time_in: f32,
+        time_out: f32,
+        eta: f32,
+        value: f32,
+        limit: f32,
+    ) -> Self {
+        Self {
+            code,
+            subject,
+            motion,
+            side,
+            label: label.to_string(),
+            subject_id,
+            position: position.map(|p| p.0).unwrap_or(NAN_POINT),
+            distance,
+            along,
+            time_in,
+            time_out,
+            eta,
+            value,
+            limit,
+        }
+    }
+
+    #[classmethod]
+    fn from_cdr(
+        _cls: &Bound<'_, PyType>,
+        _py: Python<'_>,
+        buf: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let pybuf = smart_buffer(buf)?;
+        let view = Reason::from_cdr_as_view(pybuf.as_ref()).map_err(map_cdr_err)?;
+        Ok(Self::from_view(&view))
+    }
+
+    #[getter]
+    fn code(&self) -> u16 {
+        self.code
+    }
+    #[getter]
+    fn subject(&self) -> u8 {
+        self.subject
+    }
+    #[getter]
+    fn motion(&self) -> u8 {
+        self.motion
+    }
+    #[getter]
+    fn side(&self) -> u8 {
+        self.side
+    }
+    #[getter]
+    fn label(&self) -> &str {
+        &self.label
+    }
+    #[getter]
+    fn subject_id(&self) -> u32 {
+        self.subject_id
+    }
+    #[getter]
+    fn position(&self) -> PyPoint {
+        PyPoint(self.position)
+    }
+    #[getter]
+    fn distance(&self) -> f32 {
+        self.distance
+    }
+    #[getter]
+    fn along(&self) -> f32 {
+        self.along
+    }
+    #[getter]
+    fn time_in(&self) -> f32 {
+        self.time_in
+    }
+    #[getter]
+    fn time_out(&self) -> f32 {
+        self.time_out
+    }
+    #[getter]
+    fn eta(&self) -> f32 {
+        self.eta
+    }
+    #[getter]
+    fn value(&self) -> f32 {
+        self.value
+    }
+    #[getter]
+    fn limit(&self) -> f32 {
+        self.limit
+    }
+    #[getter]
+    fn cdr_size(&self) -> PyResult<usize> {
+        Ok(self.encode()?.len())
+    }
+    fn to_bytes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        Ok(PyBytes::new(py, &self.encode()?))
+    }
+}
+
+// ── edgefirst_msgs.Target ───────────────────────────────────────────
+
+/// `edgefirst_msgs.Target` — something for the robot to go to and stay
+/// near, at a position a service estimates.
+///
+/// **Experimental:** draft schema for testing the navigation prototype;
+/// fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `stamp` is the time the position is for and `frame_id` the frame of
+/// `position` and `velocity`, which are on the floor. Unknown scalars,
+/// positions, velocities and covariances are NaN; an unknown label is
+/// empty; an unknown `track_id` is 0. `state` `STATE_NONE` is no target.
+#[pyclass(
+    name = "Target",
+    module = "edgefirst.schemas.edgefirst_msgs",
+    frozen,
+    from_py_object
+)]
+#[derive(Clone)]
+pub struct PyTarget {
+    pub stamp: Time,
+    pub frame_id: String,
+    pub id: u32,
+    pub state: u8,
+    pub sources: u8,
+    pub label: String,
+    pub confidence: f32,
+    pub track_id: u32,
+    pub position: Point,
+    pub velocity: Vector3,
+    pub position_covariance: [f32; 4],
+    pub radius: f32,
+    pub standoff: f32,
+    pub unseen: f32,
+}
+
+impl PyTarget {
+    fn from_view(v: &TargetView<'_>) -> Self {
+        Self {
+            stamp: v.stamp,
+            frame_id: v.frame_id.to_string(),
+            id: v.id,
+            state: v.state,
+            sources: v.sources,
+            label: v.label.to_string(),
+            confidence: v.confidence,
+            track_id: v.track_id,
+            position: v.position,
+            velocity: v.velocity,
+            position_covariance: v.position_covariance,
+            radius: v.radius,
+            standoff: v.standoff,
+            unseen: v.unseen,
+        }
+    }
+
+    fn to_view(&self) -> TargetView<'_> {
+        TargetView {
+            stamp: self.stamp,
+            frame_id: &self.frame_id,
+            id: self.id,
+            state: self.state,
+            sources: self.sources,
+            label: &self.label,
+            confidence: self.confidence,
+            track_id: self.track_id,
+            position: self.position,
+            velocity: self.velocity,
+            position_covariance: self.position_covariance,
+            radius: self.radius,
+            standoff: self.standoff,
+            unseen: self.unseen,
+        }
+    }
+
+    fn encode(&self) -> PyResult<Vec<u8>> {
+        Target::builder()
+            .stamp(self.stamp)
+            .frame_id(self.frame_id.as_str())
+            .id(self.id)
+            .state(self.state)
+            .sources(self.sources)
+            .label(self.label.as_str())
+            .confidence(self.confidence)
+            .track_id(self.track_id)
+            .position(self.position)
+            .velocity(self.velocity)
+            .position_covariance(self.position_covariance)
+            .radius(self.radius)
+            .standoff(self.standoff)
+            .unseen(self.unseen)
+            .build()
+            .map(Target::into_cdr)
+            .map_err(map_cdr_err)
+    }
+}
+
+#[pymethods]
+impl PyTarget {
+    #[classattr]
+    const STATE_NONE: u8 = target::STATE_NONE;
+    #[classattr]
+    const STATE_OBSERVED: u8 = target::STATE_OBSERVED;
+    #[classattr]
+    const STATE_PREDICTED: u8 = target::STATE_PREDICTED;
+    #[classattr]
+    const STATE_LOST: u8 = target::STATE_LOST;
+    #[classattr]
+    const SOURCE_LIDAR: u8 = target::SOURCE_LIDAR;
+    #[classattr]
+    const SOURCE_CAMERA: u8 = target::SOURCE_CAMERA;
+    #[classattr]
+    const SOURCE_RADAR: u8 = target::SOURCE_RADAR;
+    #[classattr]
+    const SOURCE_MARKER: u8 = target::SOURCE_MARKER;
+    #[classattr]
+    const SOURCE_RADIO: u8 = target::SOURCE_RADIO;
+    #[classattr]
+    const SOURCE_OPERATOR: u8 = target::SOURCE_OPERATOR;
+
+    #[new]
+    #[pyo3(signature = (
+        header,
+        id=0,
+        state=0,
+        sources=0,
+        label="",
+        confidence=f32::NAN,
+        track_id=0,
+        position=None,
+        velocity=None,
+        position_covariance=None,
+        radius=f32::NAN,
+        standoff=f32::NAN,
+        unseen=f32::NAN,
+    ))]
+    fn new(
+        header: &PyHeader,
+        id: u32,
+        state: u8,
+        sources: u8,
+        label: &str,
+        confidence: f32,
+        track_id: u32,
+        position: Option<PyPoint>,
+        velocity: Option<PyVector3>,
+        position_covariance: Option<Vec<f32>>,
+        radius: f32,
+        standoff: f32,
+        unseen: f32,
+    ) -> PyResult<Self> {
+        Ok(Self {
+            stamp: header.inner.stamp(),
+            frame_id: header.inner.frame_id().to_string(),
+            id,
+            state,
+            sources,
+            label: label.to_string(),
+            confidence,
+            track_id,
+            position: position.map(|p| p.0).unwrap_or(NAN_POINT),
+            velocity: velocity.map(|v| v.0).unwrap_or(NAN_VECTOR3),
+            position_covariance: extract_f32x4("position_covariance", position_covariance)?,
+            radius,
+            standoff,
+            unseen,
+        })
+    }
+
+    #[classmethod]
+    fn from_cdr(
+        _cls: &Bound<'_, PyType>,
+        _py: Python<'_>,
+        buf: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let pybuf = smart_buffer(buf)?;
+        let view = Target::from_cdr_as_view(pybuf.as_ref()).map_err(map_cdr_err)?;
+        Ok(Self::from_view(&view))
+    }
+
+    #[getter]
+    fn stamp(&self) -> PyTime {
+        PyTime(self.stamp)
+    }
+    #[getter]
+    fn frame_id(&self) -> &str {
+        &self.frame_id
+    }
+    #[getter]
+    fn id(&self) -> u32 {
+        self.id
+    }
+    #[getter]
+    fn state(&self) -> u8 {
+        self.state
+    }
+    #[getter]
+    fn sources(&self) -> u8 {
+        self.sources
+    }
+    #[getter]
+    fn label(&self) -> &str {
+        &self.label
+    }
+    #[getter]
+    fn confidence(&self) -> f32 {
+        self.confidence
+    }
+    #[getter]
+    fn track_id(&self) -> u32 {
+        self.track_id
+    }
+    #[getter]
+    fn position(&self) -> PyPoint {
+        PyPoint(self.position)
+    }
+    #[getter]
+    fn velocity(&self) -> PyVector3 {
+        PyVector3(self.velocity)
+    }
+    #[getter]
+    fn position_covariance(&self) -> Vec<f32> {
+        self.position_covariance.to_vec()
+    }
+    #[getter]
+    fn radius(&self) -> f32 {
+        self.radius
+    }
+    #[getter]
+    fn standoff(&self) -> f32 {
+        self.standoff
+    }
+    #[getter]
+    fn unseen(&self) -> f32 {
+        self.unseen
+    }
+    #[getter]
+    fn cdr_size(&self) -> PyResult<usize> {
+        Ok(self.encode()?.len())
+    }
+    fn to_bytes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        Ok(PyBytes::new(py, &self.encode()?))
+    }
+}
+
 // ── edgefirst_msgs.CostmapStatus (buffer-backed) ────────────────────
 
 /// `edgefirst_msgs.CostmapStatus` — counters and state published by the
@@ -5054,7 +5791,8 @@ impl PyVibration {
 /// breaking changes, until the schema is finalized.
 ///
 /// `stamp` is the stamp of the source scan. Counters count from
-/// `reset_stamp`. Unknown scalars are NaN; unknown enums are 0.
+/// `reset_stamp`. Unknown scalars are NaN; unknown enums are 0. A
+/// `last_change` with code 0 is no reason.
 #[pyclass(
     name = "CostmapStatus",
     module = "edgefirst.schemas.edgefirst_msgs",
@@ -5072,6 +5810,8 @@ impl PyCostmapStatus {
     const FLAG_SINGLE_SCAN: u32 = costmap_status::FLAG_SINGLE_SCAN;
     #[classattr]
     const FLAG_CLASS_MISS: u32 = costmap_status::FLAG_CLASS_MISS;
+    #[classattr]
+    const FLAG_OBSTRUCTED: u32 = costmap_status::FLAG_OBSTRUCTED;
     #[classattr]
     const POSE_SOURCE_UNKNOWN: u8 = costmap_status::POSE_SOURCE_UNKNOWN;
     #[classattr]
@@ -5117,6 +5857,11 @@ impl PyCostmapStatus {
         lidar_health=0,
         camera_health=0,
         imu_health=0,
+        map_stamp=None,
+        last_change=None,
+        last_change_stamp=None,
+        blind_range=f32::NAN,
+        tracks=0,
     ))]
     fn new(
         header: &PyHeader,
@@ -5133,10 +5878,25 @@ impl PyCostmapStatus {
         lidar_health: u8,
         camera_health: u8,
         imu_health: u8,
+        map_stamp: Option<PyTime>,
+        last_change: Option<PyReason>,
+        last_change_stamp: Option<PyTime>,
+        blind_range: f32,
+        tracks: u32,
     ) -> PyResult<Self> {
         let stamp = header.inner.stamp();
         let frame_id = header.inner.frame_id().to_string();
         let reset = reset_stamp
+            .map(|t| t.0)
+            .unwrap_or(Time { sec: 0, nanosec: 0 });
+        let map = map_stamp
+            .map(|t| t.0)
+            .unwrap_or(Time { sec: 0, nanosec: 0 });
+        let change = last_change
+            .as_ref()
+            .map(PyReason::to_view)
+            .unwrap_or_default();
+        let change_stamp = last_change_stamp
             .map(|t| t.0)
             .unwrap_or(Time { sec: 0, nanosec: 0 });
         let inner = CostmapStatus::builder()
@@ -5155,6 +5915,11 @@ impl PyCostmapStatus {
             .lidar_health(lidar_health)
             .camera_health(camera_health)
             .imu_health(imu_health)
+            .map_stamp(map)
+            .last_change(change)
+            .last_change_stamp(change_stamp)
+            .blind_range(blind_range)
+            .tracks(tracks)
             .build()
             .map_err(map_cdr_err)?;
         Ok(Self {
@@ -5234,6 +5999,26 @@ impl PyCostmapStatus {
         self.inner.imu_health()
     }
     #[getter]
+    fn map_stamp(&self) -> PyTime {
+        PyTime(self.inner.map_stamp())
+    }
+    #[getter]
+    fn last_change(&self) -> PyReason {
+        PyReason::from_view(&self.inner.last_change())
+    }
+    #[getter]
+    fn last_change_stamp(&self) -> PyTime {
+        PyTime(self.inner.last_change_stamp())
+    }
+    #[getter]
+    fn blind_range(&self) -> f32 {
+        self.inner.blind_range()
+    }
+    #[getter]
+    fn tracks(&self) -> u32 {
+        self.inner.tracks()
+    }
+    #[getter]
     fn cdr_size(&self) -> usize {
         self.inner.as_cdr().len()
     }
@@ -5253,7 +6038,8 @@ impl PyCostmapStatus {
 ///
 /// `stamp` is the stamp of the scan behind the grid the plan was last
 /// checked against. Counters count from `reset_stamp`. Unknown scalars are
-/// NaN; unknown enums are 0.
+/// NaN; unknown enums are 0. A reason with code 0 is no reason; a `target`
+/// with state 0 is no target. Positions are in `frame_id`.
 #[pyclass(
     name = "PlannerStatus",
     module = "edgefirst.schemas.edgefirst_msgs",
@@ -5280,6 +6066,10 @@ impl PyPlannerStatus {
     #[classattr]
     const STATE_GOAL_BLOCKED: u8 = planner_status::STATE_GOAL_BLOCKED;
     #[classattr]
+    const STATE_GOAL_REFUSED: u8 = planner_status::STATE_GOAL_REFUSED;
+    #[classattr]
+    const STATE_AT_TARGET: u8 = planner_status::STATE_AT_TARGET;
+    #[classattr]
     const TERM_NONE: u8 = planner_status::TERM_NONE;
     #[classattr]
     const TERM_STOPPING_DISTANCE: u8 = planner_status::TERM_STOPPING_DISTANCE;
@@ -5289,6 +6079,14 @@ impl PyPlannerStatus {
     const TERM_CLEARANCE: u8 = planner_status::TERM_CLEARANCE;
     #[classattr]
     const TERM_CURVATURE: u8 = planner_status::TERM_CURVATURE;
+    #[classattr]
+    const TERM_YIELD: u8 = planner_status::TERM_YIELD;
+    #[classattr]
+    const TERM_SEEN_FLOOR: u8 = planner_status::TERM_SEEN_FLOOR;
+    #[classattr]
+    const TERM_TARGET: u8 = planner_status::TERM_TARGET;
+    #[classattr]
+    const TERM_PASSAGE: u8 = planner_status::TERM_PASSAGE;
 
     #[new]
     #[pyo3(signature = (
@@ -5302,6 +6100,17 @@ impl PyPlannerStatus {
         time_to_collision=f32::NAN,
         state=0,
         speed_limit_term=0,
+        changes=0,
+        reroutes=0,
+        holds=0,
+        length=f32::NAN,
+        cost=f32::NAN,
+        cause=None,
+        last_change=None,
+        last_change_stamp=None,
+        advisories=None,
+        suggested_goal=None,
+        target=None,
     ))]
     fn new(
         header: &PyHeader,
@@ -5314,12 +6123,37 @@ impl PyPlannerStatus {
         time_to_collision: f32,
         state: u8,
         speed_limit_term: u8,
+        changes: u32,
+        reroutes: u32,
+        holds: u32,
+        length: f32,
+        cost: f32,
+        cause: Option<PyReason>,
+        last_change: Option<PyReason>,
+        last_change_stamp: Option<PyTime>,
+        advisories: Option<Vec<PyReason>>,
+        suggested_goal: Option<PyPoint>,
+        target: Option<PyTarget>,
     ) -> PyResult<Self> {
         let stamp = header.inner.stamp();
         let frame_id = header.inner.frame_id().to_string();
         let reset = reset_stamp
             .map(|t| t.0)
             .unwrap_or(Time { sec: 0, nanosec: 0 });
+        let cause_view = cause.as_ref().map(PyReason::to_view).unwrap_or_default();
+        let change = last_change
+            .as_ref()
+            .map(PyReason::to_view)
+            .unwrap_or_default();
+        let change_stamp = last_change_stamp
+            .map(|t| t.0)
+            .unwrap_or(Time { sec: 0, nanosec: 0 });
+        let advisory_views: Vec<ReasonView<'_>> = advisories
+            .as_ref()
+            .map(|a| a.iter().map(PyReason::to_view).collect())
+            .unwrap_or_default();
+        let goal = suggested_goal.map(|p| p.0).unwrap_or(NAN_POINT);
+        let target_view = target.as_ref().map(PyTarget::to_view).unwrap_or_default();
         let inner = PlannerStatus::builder()
             .stamp(stamp)
             .frame_id(frame_id.as_str())
@@ -5332,6 +6166,17 @@ impl PyPlannerStatus {
             .time_to_collision(time_to_collision)
             .state(state)
             .speed_limit_term(speed_limit_term)
+            .changes(changes)
+            .reroutes(reroutes)
+            .holds(holds)
+            .length(length)
+            .cost(cost)
+            .cause(cause_view)
+            .last_change(change)
+            .last_change_stamp(change_stamp)
+            .advisories(&advisory_views)
+            .suggested_goal(goal)
+            .target(target_view)
             .build()
             .map_err(map_cdr_err)?;
         Ok(Self {
@@ -5393,6 +6238,1512 @@ impl PyPlannerStatus {
     #[getter]
     fn speed_limit_term(&self) -> u8 {
         self.inner.speed_limit_term()
+    }
+    #[getter]
+    fn changes(&self) -> u32 {
+        self.inner.changes()
+    }
+    #[getter]
+    fn reroutes(&self) -> u32 {
+        self.inner.reroutes()
+    }
+    #[getter]
+    fn holds(&self) -> u32 {
+        self.inner.holds()
+    }
+    #[getter]
+    fn length(&self) -> f32 {
+        self.inner.length()
+    }
+    #[getter]
+    fn cost(&self) -> f32 {
+        self.inner.cost()
+    }
+    #[getter]
+    fn cause(&self) -> PyReason {
+        PyReason::from_view(&self.inner.cause())
+    }
+    #[getter]
+    fn last_change(&self) -> PyReason {
+        PyReason::from_view(&self.inner.last_change())
+    }
+    #[getter]
+    fn last_change_stamp(&self) -> PyTime {
+        PyTime(self.inner.last_change_stamp())
+    }
+    #[getter]
+    fn advisories(&self) -> Vec<PyReason> {
+        self.inner
+            .advisories()
+            .iter()
+            .map(PyReason::from_view)
+            .collect()
+    }
+    #[getter]
+    fn suggested_goal(&self) -> PyPoint {
+        PyPoint(self.inner.suggested_goal())
+    }
+    #[getter]
+    fn target(&self) -> PyTarget {
+        PyTarget::from_view(&self.inner.target())
+    }
+    #[getter]
+    fn cdr_size(&self) -> usize {
+        self.inner.as_cdr().len()
+    }
+    fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, self.inner.as_cdr())
+    }
+}
+
+// ── edgefirst_msgs.ControllerStatus (buffer-backed) ─────────────────
+
+const NAN_TWIST: Twist = Twist {
+    linear: NAN_VECTOR3,
+    angular: NAN_VECTOR3,
+};
+
+/// `edgefirst_msgs.ControllerStatus` — counters and state published by the
+/// controller service each control cycle.
+///
+/// **Experimental:** draft schema for testing the navigation prototype;
+/// fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `stamp` is the time of the control cycle and `frame_id` the frame of the
+/// robot's base, in which the twists are expressed. Counters count from
+/// `reset_stamp`. Unknown scalars and twists are NaN; unknown enums are 0.
+/// A `reason` with code 0 is no reason.
+#[pyclass(
+    name = "ControllerStatus",
+    module = "edgefirst.schemas.edgefirst_msgs",
+    frozen
+)]
+pub struct PyControllerStatus {
+    inner: ControllerStatus<PyBuf>,
+}
+
+#[pymethods]
+impl PyControllerStatus {
+    #[classattr]
+    const MODE_UNKNOWN: u8 = controller_status::MODE_UNKNOWN;
+    #[classattr]
+    const MODE_WATCH: u8 = controller_status::MODE_WATCH;
+    #[classattr]
+    const MODE_DRIVE: u8 = controller_status::MODE_DRIVE;
+    #[classattr]
+    const STATE_UNKNOWN: u8 = controller_status::STATE_UNKNOWN;
+    #[classattr]
+    const STATE_IDLE: u8 = controller_status::STATE_IDLE;
+    #[classattr]
+    const STATE_FOLLOWING: u8 = controller_status::STATE_FOLLOWING;
+    #[classattr]
+    const STATE_YIELDING: u8 = controller_status::STATE_YIELDING;
+    #[classattr]
+    const STATE_BLOCKED: u8 = controller_status::STATE_BLOCKED;
+    #[classattr]
+    const STATE_ARRIVED: u8 = controller_status::STATE_ARRIVED;
+    #[classattr]
+    const STATE_PAUSED: u8 = controller_status::STATE_PAUSED;
+    #[classattr]
+    const STATE_HOLDING: u8 = controller_status::STATE_HOLDING;
+    #[classattr]
+    const STATE_AT_PASSAGE: u8 = controller_status::STATE_AT_PASSAGE;
+    #[classattr]
+    const OWNER_NONE: u8 = controller_status::OWNER_NONE;
+    #[classattr]
+    const OWNER_NAVIGATION: u8 = controller_status::OWNER_NAVIGATION;
+    #[classattr]
+    const OWNER_FOLLOW: u8 = controller_status::OWNER_FOLLOW;
+    #[classattr]
+    const OWNER_TELEOP: u8 = controller_status::OWNER_TELEOP;
+    #[classattr]
+    const OWNER_OPERATOR_STOP: u8 = controller_status::OWNER_OPERATOR_STOP;
+    #[classattr]
+    const ROBOT_MODE_UNKNOWN: u8 = controller_status::ROBOT_MODE_UNKNOWN;
+    #[classattr]
+    const ROBOT_MODE_MANUAL: u8 = controller_status::ROBOT_MODE_MANUAL;
+    #[classattr]
+    const ROBOT_MODE_AUTO: u8 = controller_status::ROBOT_MODE_AUTO;
+    #[classattr]
+    const ROBOT_MODE_HOLD: u8 = controller_status::ROBOT_MODE_HOLD;
+    #[classattr]
+    const ROBOT_MODE_ESTOP: u8 = controller_status::ROBOT_MODE_ESTOP;
+    #[classattr]
+    const VERDICT_UNKNOWN: u8 = controller_status::VERDICT_UNKNOWN;
+    #[classattr]
+    const VERDICT_ADMIT: u8 = controller_status::VERDICT_ADMIT;
+    #[classattr]
+    const VERDICT_SLOWED: u8 = controller_status::VERDICT_SLOWED;
+    #[classattr]
+    const VERDICT_STOPPED: u8 = controller_status::VERDICT_STOPPED;
+    #[classattr]
+    const TERM_NONE: u8 = controller_status::TERM_NONE;
+    #[classattr]
+    const TERM_ROBOT_LIMIT: u8 = controller_status::TERM_ROBOT_LIMIT;
+    #[classattr]
+    const TERM_PLANNER: u8 = controller_status::TERM_PLANNER;
+    #[classattr]
+    const TERM_CURVATURE: u8 = controller_status::TERM_CURVATURE;
+    #[classattr]
+    const TERM_CLEARANCE: u8 = controller_status::TERM_CLEARANCE;
+    #[classattr]
+    const TERM_APPROACH: u8 = controller_status::TERM_APPROACH;
+    #[classattr]
+    const TERM_GUARD: u8 = controller_status::TERM_GUARD;
+    #[classattr]
+    const TERM_TARGET: u8 = controller_status::TERM_TARGET;
+    #[classattr]
+    const TERM_SEEN_FLOOR: u8 = controller_status::TERM_SEEN_FLOOR;
+    #[classattr]
+    const TERM_PASSAGE: u8 = controller_status::TERM_PASSAGE;
+
+    #[new]
+    #[pyo3(signature = (
+        header,
+        reset_stamp=None,
+        stops=0,
+        slowdowns=0,
+        waits=0,
+        blocks=0,
+        mode=0,
+        state=0,
+        owner=0,
+        robot_mode=0,
+        verdict=0,
+        speed_cap_term=0,
+        speed_cap=f32::NAN,
+        free_distance=f32::NAN,
+        cross_track_error=f32::NAN,
+        goal_distance=f32::NAN,
+        target_bearing=f32::NAN,
+        requested=None,
+        sent=None,
+        measured=None,
+        reason=None,
+    ))]
+    fn new(
+        header: &PyHeader,
+        reset_stamp: Option<PyTime>,
+        stops: u32,
+        slowdowns: u32,
+        waits: u32,
+        blocks: u32,
+        mode: u8,
+        state: u8,
+        owner: u8,
+        robot_mode: u8,
+        verdict: u8,
+        speed_cap_term: u8,
+        speed_cap: f32,
+        free_distance: f32,
+        cross_track_error: f32,
+        goal_distance: f32,
+        target_bearing: f32,
+        requested: Option<PyTwist>,
+        sent: Option<PyTwist>,
+        measured: Option<PyTwist>,
+        reason: Option<PyReason>,
+    ) -> PyResult<Self> {
+        let stamp = header.inner.stamp();
+        let frame_id = header.inner.frame_id().to_string();
+        let reset = reset_stamp
+            .map(|t| t.0)
+            .unwrap_or(Time { sec: 0, nanosec: 0 });
+        let reason_view = reason.as_ref().map(PyReason::to_view).unwrap_or_default();
+        let inner = ControllerStatus::builder()
+            .stamp(stamp)
+            .frame_id(frame_id.as_str())
+            .reset_stamp(reset)
+            .stops(stops)
+            .slowdowns(slowdowns)
+            .waits(waits)
+            .blocks(blocks)
+            .mode(mode)
+            .state(state)
+            .owner(owner)
+            .robot_mode(robot_mode)
+            .verdict(verdict)
+            .speed_cap_term(speed_cap_term)
+            .speed_cap(speed_cap)
+            .free_distance(free_distance)
+            .cross_track_error(cross_track_error)
+            .goal_distance(goal_distance)
+            .target_bearing(target_bearing)
+            .requested(requested.map(|t| t.0).unwrap_or(NAN_TWIST))
+            .sent(sent.map(|t| t.0).unwrap_or(NAN_TWIST))
+            .measured(measured.map(|t| t.0).unwrap_or(NAN_TWIST))
+            .reason(reason_view)
+            .build()
+            .map_err(map_cdr_err)?;
+        Ok(Self {
+            inner: inner.map_buffer(PyBuf::Owned),
+        })
+    }
+
+    #[classmethod]
+    fn from_cdr(
+        _cls: &Bound<'_, PyType>,
+        _py: Python<'_>,
+        buf: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let pybuf = smart_buffer(buf)?;
+        let inner = ControllerStatus::from_cdr(pybuf).map_err(map_cdr_err)?;
+        Ok(Self { inner })
+    }
+
+    #[getter]
+    fn stamp(&self) -> PyTime {
+        PyTime(self.inner.stamp())
+    }
+    #[getter]
+    fn frame_id(&self) -> &str {
+        self.inner.frame_id()
+    }
+    #[getter]
+    fn reset_stamp(&self) -> PyTime {
+        PyTime(self.inner.reset_stamp())
+    }
+    #[getter]
+    fn stops(&self) -> u32 {
+        self.inner.stops()
+    }
+    #[getter]
+    fn slowdowns(&self) -> u32 {
+        self.inner.slowdowns()
+    }
+    #[getter]
+    fn waits(&self) -> u32 {
+        self.inner.waits()
+    }
+    #[getter]
+    fn blocks(&self) -> u32 {
+        self.inner.blocks()
+    }
+    #[getter]
+    fn mode(&self) -> u8 {
+        self.inner.mode()
+    }
+    #[getter]
+    fn state(&self) -> u8 {
+        self.inner.state()
+    }
+    #[getter]
+    fn owner(&self) -> u8 {
+        self.inner.owner()
+    }
+    #[getter]
+    fn robot_mode(&self) -> u8 {
+        self.inner.robot_mode()
+    }
+    #[getter]
+    fn verdict(&self) -> u8 {
+        self.inner.verdict()
+    }
+    #[getter]
+    fn speed_cap_term(&self) -> u8 {
+        self.inner.speed_cap_term()
+    }
+    #[getter]
+    fn speed_cap(&self) -> f32 {
+        self.inner.speed_cap()
+    }
+    #[getter]
+    fn free_distance(&self) -> f32 {
+        self.inner.free_distance()
+    }
+    #[getter]
+    fn cross_track_error(&self) -> f32 {
+        self.inner.cross_track_error()
+    }
+    #[getter]
+    fn goal_distance(&self) -> f32 {
+        self.inner.goal_distance()
+    }
+    #[getter]
+    fn target_bearing(&self) -> f32 {
+        self.inner.target_bearing()
+    }
+    #[getter]
+    fn requested(&self) -> PyTwist {
+        PyTwist(self.inner.requested())
+    }
+    #[getter]
+    fn sent(&self) -> PyTwist {
+        PyTwist(self.inner.sent())
+    }
+    #[getter]
+    fn measured(&self) -> PyTwist {
+        PyTwist(self.inner.measured())
+    }
+    #[getter]
+    fn reason(&self) -> PyReason {
+        PyReason::from_view(&self.inner.reason())
+    }
+    #[getter]
+    fn cdr_size(&self) -> usize {
+        self.inner.as_cdr().len()
+    }
+    fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, self.inner.as_cdr())
+    }
+}
+
+// ── edgefirst_msgs.ObstacleTrack ────────────────────────────────────
+
+fn extract_f32x4(name: &str, seq: Option<Vec<f32>>) -> PyResult<[f32; 4]> {
+    match seq {
+        None => Ok([f32::NAN; 4]),
+        Some(v) => <[f32; 4]>::try_from(v.as_slice()).map_err(|_| {
+            PyValueError::new_err(format!("{name}: expected 4 elements, got {}", v.len()))
+        }),
+    }
+}
+
+/// `edgefirst_msgs.ObstacleTrack` — one object on the floor followed from
+/// scan to scan.
+///
+/// **Experimental:** draft schema for testing the navigation prototype;
+/// fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// Positions and velocities are on the floor in the frame of the
+/// `ObstacleTrackArray` that carries the track. Unknown scalars, positions,
+/// velocities and covariances are NaN; unknown enums are 0; an unknown
+/// label is empty.
+#[pyclass(
+    name = "ObstacleTrack",
+    module = "edgefirst.schemas.edgefirst_msgs",
+    frozen,
+    from_py_object
+)]
+#[derive(Clone)]
+pub struct PyObstacleTrack {
+    pub id: u32,
+    pub camera_track_id: u32,
+    pub state: u8,
+    pub sources: u8,
+    pub dynamic: bool,
+    pub label: String,
+    pub confidence: f32,
+    pub position: Point,
+    pub velocity: Vector3,
+    pub position_covariance: [f32; 4],
+    pub velocity_covariance: [f32; 4],
+    pub radius: f32,
+    pub expected_radius: f32,
+    pub length: f32,
+    pub width: f32,
+    pub heading: f32,
+    pub height: f32,
+    pub points: u32,
+    pub age: f32,
+    pub unseen: f32,
+    pub prediction_step: f32,
+    pub prediction: Vec<Point>,
+    pub prediction_sigma: Vec<f32>,
+}
+
+impl PyObstacleTrack {
+    fn from_view(v: &ObstacleTrackView<'_>) -> Self {
+        Self {
+            id: v.id,
+            camera_track_id: v.camera_track_id,
+            state: v.state,
+            sources: v.sources,
+            dynamic: v.dynamic,
+            label: v.label.to_string(),
+            confidence: v.confidence,
+            position: v.position,
+            velocity: v.velocity,
+            position_covariance: v.position_covariance,
+            velocity_covariance: v.velocity_covariance,
+            radius: v.radius,
+            expected_radius: v.expected_radius,
+            length: v.length,
+            width: v.width,
+            heading: v.heading,
+            height: v.height,
+            points: v.points,
+            age: v.age,
+            unseen: v.unseen,
+            prediction_step: v.prediction_step,
+            prediction: v.prediction.to_vec(),
+            prediction_sigma: v.prediction_sigma.to_vec(),
+        }
+    }
+
+    fn to_view(&self) -> ObstacleTrackView<'_> {
+        ObstacleTrackView {
+            id: self.id,
+            camera_track_id: self.camera_track_id,
+            state: self.state,
+            sources: self.sources,
+            dynamic: self.dynamic,
+            label: &self.label,
+            confidence: self.confidence,
+            position: self.position,
+            velocity: self.velocity,
+            position_covariance: self.position_covariance,
+            velocity_covariance: self.velocity_covariance,
+            radius: self.radius,
+            expected_radius: self.expected_radius,
+            length: self.length,
+            width: self.width,
+            heading: self.heading,
+            height: self.height,
+            points: self.points,
+            age: self.age,
+            unseen: self.unseen,
+            prediction_step: self.prediction_step,
+            prediction: PointSeq::new(&self.prediction),
+            prediction_sigma: &self.prediction_sigma,
+        }
+    }
+
+    fn encode(&self) -> PyResult<Vec<u8>> {
+        ObstacleTrack::builder()
+            .id(self.id)
+            .camera_track_id(self.camera_track_id)
+            .state(self.state)
+            .sources(self.sources)
+            .dynamic(self.dynamic)
+            .label(self.label.as_str())
+            .confidence(self.confidence)
+            .position(self.position)
+            .velocity(self.velocity)
+            .position_covariance(self.position_covariance)
+            .velocity_covariance(self.velocity_covariance)
+            .radius(self.radius)
+            .expected_radius(self.expected_radius)
+            .length(self.length)
+            .width(self.width)
+            .heading(self.heading)
+            .height(self.height)
+            .points(self.points)
+            .age(self.age)
+            .unseen(self.unseen)
+            .prediction_step(self.prediction_step)
+            .prediction(&self.prediction)
+            .prediction_sigma(&self.prediction_sigma)
+            .build()
+            .map(ObstacleTrack::into_cdr)
+            .map_err(map_cdr_err)
+    }
+}
+
+#[pymethods]
+impl PyObstacleTrack {
+    #[classattr]
+    const STATE_UNKNOWN: u8 = obstacle_track::STATE_UNKNOWN;
+    #[classattr]
+    const STATE_TENTATIVE: u8 = obstacle_track::STATE_TENTATIVE;
+    #[classattr]
+    const STATE_CONFIRMED: u8 = obstacle_track::STATE_CONFIRMED;
+    #[classattr]
+    const STATE_COASTING: u8 = obstacle_track::STATE_COASTING;
+    #[classattr]
+    const SOURCE_LIDAR: u8 = obstacle_track::SOURCE_LIDAR;
+    #[classattr]
+    const SOURCE_CAMERA: u8 = obstacle_track::SOURCE_CAMERA;
+    #[classattr]
+    const SOURCE_RADAR: u8 = obstacle_track::SOURCE_RADAR;
+
+    #[new]
+    #[pyo3(signature = (
+        id=0,
+        camera_track_id=0,
+        state=0,
+        sources=0,
+        dynamic=false,
+        label="",
+        confidence=f32::NAN,
+        position=None,
+        velocity=None,
+        position_covariance=None,
+        velocity_covariance=None,
+        radius=f32::NAN,
+        expected_radius=f32::NAN,
+        length=f32::NAN,
+        width=f32::NAN,
+        heading=f32::NAN,
+        height=f32::NAN,
+        points=0,
+        age=f32::NAN,
+        unseen=f32::NAN,
+        prediction_step=0.0,
+        prediction=None,
+        prediction_sigma=None,
+    ))]
+    fn new(
+        id: u32,
+        camera_track_id: u32,
+        state: u8,
+        sources: u8,
+        dynamic: bool,
+        label: &str,
+        confidence: f32,
+        position: Option<PyPoint>,
+        velocity: Option<PyVector3>,
+        position_covariance: Option<Vec<f32>>,
+        velocity_covariance: Option<Vec<f32>>,
+        radius: f32,
+        expected_radius: f32,
+        length: f32,
+        width: f32,
+        heading: f32,
+        height: f32,
+        points: u32,
+        age: f32,
+        unseen: f32,
+        prediction_step: f32,
+        prediction: Option<Vec<PyPoint>>,
+        prediction_sigma: Option<Vec<f32>>,
+    ) -> PyResult<Self> {
+        Ok(Self {
+            id,
+            camera_track_id,
+            state,
+            sources,
+            dynamic,
+            label: label.to_string(),
+            confidence,
+            position: position.map(|p| p.0).unwrap_or(NAN_POINT),
+            velocity: velocity.map(|v| v.0).unwrap_or(NAN_VECTOR3),
+            position_covariance: extract_f32x4("position_covariance", position_covariance)?,
+            velocity_covariance: extract_f32x4("velocity_covariance", velocity_covariance)?,
+            radius,
+            expected_radius,
+            length,
+            width,
+            heading,
+            height,
+            points,
+            age,
+            unseen,
+            prediction_step,
+            prediction: prediction
+                .unwrap_or_default()
+                .into_iter()
+                .map(|p| p.0)
+                .collect(),
+            prediction_sigma: prediction_sigma.unwrap_or_default(),
+        })
+    }
+
+    #[classmethod]
+    fn from_cdr(
+        _cls: &Bound<'_, PyType>,
+        _py: Python<'_>,
+        buf: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let pybuf = smart_buffer(buf)?;
+        let view = ObstacleTrack::from_cdr_as_view(pybuf.as_ref()).map_err(map_cdr_err)?;
+        Ok(Self::from_view(&view))
+    }
+
+    #[getter]
+    fn id(&self) -> u32 {
+        self.id
+    }
+    #[getter]
+    fn camera_track_id(&self) -> u32 {
+        self.camera_track_id
+    }
+    #[getter]
+    fn state(&self) -> u8 {
+        self.state
+    }
+    #[getter]
+    fn sources(&self) -> u8 {
+        self.sources
+    }
+    #[getter]
+    fn dynamic(&self) -> bool {
+        self.dynamic
+    }
+    #[getter]
+    fn label(&self) -> &str {
+        &self.label
+    }
+    #[getter]
+    fn confidence(&self) -> f32 {
+        self.confidence
+    }
+    #[getter]
+    fn position(&self) -> PyPoint {
+        PyPoint(self.position)
+    }
+    #[getter]
+    fn velocity(&self) -> PyVector3 {
+        PyVector3(self.velocity)
+    }
+    #[getter]
+    fn position_covariance(&self) -> Vec<f32> {
+        self.position_covariance.to_vec()
+    }
+    #[getter]
+    fn velocity_covariance(&self) -> Vec<f32> {
+        self.velocity_covariance.to_vec()
+    }
+    #[getter]
+    fn radius(&self) -> f32 {
+        self.radius
+    }
+    #[getter]
+    fn expected_radius(&self) -> f32 {
+        self.expected_radius
+    }
+    #[getter]
+    fn length(&self) -> f32 {
+        self.length
+    }
+    #[getter]
+    fn width(&self) -> f32 {
+        self.width
+    }
+    #[getter]
+    fn heading(&self) -> f32 {
+        self.heading
+    }
+    #[getter]
+    fn height(&self) -> f32 {
+        self.height
+    }
+    #[getter]
+    fn points(&self) -> u32 {
+        self.points
+    }
+    #[getter]
+    fn age(&self) -> f32 {
+        self.age
+    }
+    #[getter]
+    fn unseen(&self) -> f32 {
+        self.unseen
+    }
+    #[getter]
+    fn prediction_step(&self) -> f32 {
+        self.prediction_step
+    }
+    #[getter]
+    fn prediction(&self) -> Vec<PyPoint> {
+        self.prediction.iter().copied().map(PyPoint).collect()
+    }
+    #[getter]
+    fn prediction_sigma(&self) -> Vec<f32> {
+        self.prediction_sigma.clone()
+    }
+    #[getter]
+    fn cdr_size(&self) -> PyResult<usize> {
+        Ok(self.encode()?.len())
+    }
+    fn to_bytes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        Ok(PyBytes::new(py, &self.encode()?))
+    }
+}
+
+// ── edgefirst_msgs.ObstacleTrackArray (buffer-backed) ───────────────
+
+/// `edgefirst_msgs.ObstacleTrackArray` — the tracks of one scan, published
+/// by the costmap service before the grid of that scan.
+///
+/// **Experimental:** draft schema for testing the navigation prototype;
+/// fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `stamp` is the stamp of the source scan and `frame_id` the frame the
+/// tracks are expressed in.
+#[pyclass(
+    name = "ObstacleTrackArray",
+    module = "edgefirst.schemas.edgefirst_msgs",
+    frozen
+)]
+pub struct PyObstacleTrackArray {
+    inner: ObstacleTrackArray<PyBuf>,
+}
+
+#[pymethods]
+impl PyObstacleTrackArray {
+    #[new]
+    #[pyo3(signature = (header, tracks=None))]
+    fn new(header: &PyHeader, tracks: Option<Vec<PyObstacleTrack>>) -> PyResult<Self> {
+        let stamp = header.inner.stamp();
+        let frame_id = header.inner.frame_id().to_string();
+        let track_views: Vec<ObstacleTrackView<'_>> = tracks
+            .as_ref()
+            .map(|t| t.iter().map(PyObstacleTrack::to_view).collect())
+            .unwrap_or_default();
+        let inner = ObstacleTrackArray::builder()
+            .stamp(stamp)
+            .frame_id(frame_id.as_str())
+            .tracks(&track_views)
+            .build()
+            .map_err(map_cdr_err)?;
+        Ok(Self {
+            inner: inner.map_buffer(PyBuf::Owned),
+        })
+    }
+
+    #[classmethod]
+    fn from_cdr(
+        _cls: &Bound<'_, PyType>,
+        _py: Python<'_>,
+        buf: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let pybuf = smart_buffer(buf)?;
+        let inner = ObstacleTrackArray::from_cdr(pybuf).map_err(map_cdr_err)?;
+        Ok(Self { inner })
+    }
+
+    #[getter]
+    fn stamp(&self) -> PyTime {
+        PyTime(self.inner.stamp())
+    }
+    #[getter]
+    fn frame_id(&self) -> &str {
+        self.inner.frame_id()
+    }
+    #[getter]
+    fn tracks(&self) -> Vec<PyObstacleTrack> {
+        self.inner
+            .tracks()
+            .iter()
+            .map(PyObstacleTrack::from_view)
+            .collect()
+    }
+    #[getter]
+    fn cdr_size(&self) -> usize {
+        self.inner.as_cdr().len()
+    }
+    fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, self.inner.as_cdr())
+    }
+}
+
+// ── edgefirst_msgs.Passage ──────────────────────────────────────────
+
+/// `edgefirst_msgs.Passage` — a way through that can be open or closed: a
+/// door, a gate, a lift door or a barrier.
+///
+/// **Experimental:** draft schema for testing the navigation prototype;
+/// fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `start` and `end` are the ends of the opening on the floor, in the
+/// frame of the `PassageArray` that carries the passage. Unknown scalars
+/// and positions are NaN; unknown enums are 0; an unknown label is empty.
+#[pyclass(
+    name = "Passage",
+    module = "edgefirst.schemas.edgefirst_msgs",
+    frozen,
+    from_py_object
+)]
+#[derive(Clone)]
+pub struct PyPassage {
+    pub id: u32,
+    pub kind: u8,
+    pub state: u8,
+    pub sources: u8,
+    pub opens: u8,
+    pub label: String,
+    pub confidence: f32,
+    pub start: Point,
+    pub end: Point,
+    pub clear_width: f32,
+    pub swing: f32,
+    pub angle: f32,
+    pub unseen: f32,
+    pub since_change: f32,
+}
+
+impl PyPassage {
+    fn from_view(v: &PassageView<'_>) -> Self {
+        Self {
+            id: v.id,
+            kind: v.kind,
+            state: v.state,
+            sources: v.sources,
+            opens: v.opens,
+            label: v.label.to_string(),
+            confidence: v.confidence,
+            start: v.start,
+            end: v.end,
+            clear_width: v.clear_width,
+            swing: v.swing,
+            angle: v.angle,
+            unseen: v.unseen,
+            since_change: v.since_change,
+        }
+    }
+
+    fn to_view(&self) -> PassageView<'_> {
+        PassageView {
+            id: self.id,
+            kind: self.kind,
+            state: self.state,
+            sources: self.sources,
+            opens: self.opens,
+            label: &self.label,
+            confidence: self.confidence,
+            start: self.start,
+            end: self.end,
+            clear_width: self.clear_width,
+            swing: self.swing,
+            angle: self.angle,
+            unseen: self.unseen,
+            since_change: self.since_change,
+        }
+    }
+
+    fn encode(&self) -> PyResult<Vec<u8>> {
+        Passage::builder()
+            .id(self.id)
+            .kind(self.kind)
+            .state(self.state)
+            .sources(self.sources)
+            .opens(self.opens)
+            .label(self.label.as_str())
+            .confidence(self.confidence)
+            .start(self.start)
+            .end(self.end)
+            .clear_width(self.clear_width)
+            .swing(self.swing)
+            .angle(self.angle)
+            .unseen(self.unseen)
+            .since_change(self.since_change)
+            .build()
+            .map(Passage::into_cdr)
+            .map_err(map_cdr_err)
+    }
+}
+
+#[pymethods]
+impl PyPassage {
+    #[classattr]
+    const KIND_UNKNOWN: u8 = passage::KIND_UNKNOWN;
+    #[classattr]
+    const KIND_OPENING: u8 = passage::KIND_OPENING;
+    #[classattr]
+    const KIND_SWING: u8 = passage::KIND_SWING;
+    #[classattr]
+    const KIND_DOUBLE_SWING: u8 = passage::KIND_DOUBLE_SWING;
+    #[classattr]
+    const KIND_SLIDING: u8 = passage::KIND_SLIDING;
+    #[classattr]
+    const KIND_DOUBLE_SLIDING: u8 = passage::KIND_DOUBLE_SLIDING;
+    #[classattr]
+    const KIND_RISING: u8 = passage::KIND_RISING;
+    #[classattr]
+    const KIND_REVOLVING: u8 = passage::KIND_REVOLVING;
+    #[classattr]
+    const STATE_UNKNOWN: u8 = passage::STATE_UNKNOWN;
+    #[classattr]
+    const STATE_CLOSED: u8 = passage::STATE_CLOSED;
+    #[classattr]
+    const STATE_OPENING: u8 = passage::STATE_OPENING;
+    #[classattr]
+    const STATE_OPEN: u8 = passage::STATE_OPEN;
+    #[classattr]
+    const STATE_CLOSING: u8 = passage::STATE_CLOSING;
+    #[classattr]
+    const STATE_PARTLY_OPEN: u8 = passage::STATE_PARTLY_OPEN;
+    #[classattr]
+    const SOURCE_LIDAR: u8 = passage::SOURCE_LIDAR;
+    #[classattr]
+    const SOURCE_CAMERA: u8 = passage::SOURCE_CAMERA;
+    #[classattr]
+    const SOURCE_RADAR: u8 = passage::SOURCE_RADAR;
+    #[classattr]
+    const SOURCE_MARKER: u8 = passage::SOURCE_MARKER;
+    #[classattr]
+    const SOURCE_RADIO: u8 = passage::SOURCE_RADIO;
+    #[classattr]
+    const SOURCE_OPERATOR: u8 = passage::SOURCE_OPERATOR;
+    #[classattr]
+    const SOURCE_MAP: u8 = passage::SOURCE_MAP;
+    #[classattr]
+    const SOURCE_CONTROLLER: u8 = passage::SOURCE_CONTROLLER;
+    #[classattr]
+    const OPENS_UNKNOWN: u8 = passage::OPENS_UNKNOWN;
+    #[classattr]
+    const OPENS_ON_APPROACH: u8 = passage::OPENS_ON_APPROACH;
+    #[classattr]
+    const OPENS_ON_REQUEST: u8 = passage::OPENS_ON_REQUEST;
+    #[classattr]
+    const OPENS_BY_PUSH: u8 = passage::OPENS_BY_PUSH;
+    #[classattr]
+    const OPENS_BY_PERSON: u8 = passage::OPENS_BY_PERSON;
+    #[classattr]
+    const OPENS_NEVER: u8 = passage::OPENS_NEVER;
+
+    #[new]
+    #[pyo3(signature = (
+        id=0,
+        kind=0,
+        state=0,
+        sources=0,
+        opens=0,
+        label="",
+        confidence=f32::NAN,
+        start=None,
+        end=None,
+        clear_width=f32::NAN,
+        swing=f32::NAN,
+        angle=f32::NAN,
+        unseen=f32::NAN,
+        since_change=f32::NAN,
+    ))]
+    fn new(
+        id: u32,
+        kind: u8,
+        state: u8,
+        sources: u8,
+        opens: u8,
+        label: &str,
+        confidence: f32,
+        start: Option<PyPoint>,
+        end: Option<PyPoint>,
+        clear_width: f32,
+        swing: f32,
+        angle: f32,
+        unseen: f32,
+        since_change: f32,
+    ) -> Self {
+        Self {
+            id,
+            kind,
+            state,
+            sources,
+            opens,
+            label: label.to_string(),
+            confidence,
+            start: start.map(|p| p.0).unwrap_or(NAN_POINT),
+            end: end.map(|p| p.0).unwrap_or(NAN_POINT),
+            clear_width,
+            swing,
+            angle,
+            unseen,
+            since_change,
+        }
+    }
+
+    #[classmethod]
+    fn from_cdr(
+        _cls: &Bound<'_, PyType>,
+        _py: Python<'_>,
+        buf: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let pybuf = smart_buffer(buf)?;
+        let view = Passage::from_cdr_as_view(pybuf.as_ref()).map_err(map_cdr_err)?;
+        Ok(Self::from_view(&view))
+    }
+
+    #[getter]
+    fn id(&self) -> u32 {
+        self.id
+    }
+    #[getter]
+    fn kind(&self) -> u8 {
+        self.kind
+    }
+    #[getter]
+    fn state(&self) -> u8 {
+        self.state
+    }
+    #[getter]
+    fn sources(&self) -> u8 {
+        self.sources
+    }
+    #[getter]
+    fn opens(&self) -> u8 {
+        self.opens
+    }
+    #[getter]
+    fn label(&self) -> &str {
+        &self.label
+    }
+    #[getter]
+    fn confidence(&self) -> f32 {
+        self.confidence
+    }
+    #[getter]
+    fn start(&self) -> PyPoint {
+        PyPoint(self.start)
+    }
+    #[getter]
+    fn end(&self) -> PyPoint {
+        PyPoint(self.end)
+    }
+    #[getter]
+    fn clear_width(&self) -> f32 {
+        self.clear_width
+    }
+    #[getter]
+    fn swing(&self) -> f32 {
+        self.swing
+    }
+    #[getter]
+    fn angle(&self) -> f32 {
+        self.angle
+    }
+    #[getter]
+    fn unseen(&self) -> f32 {
+        self.unseen
+    }
+    #[getter]
+    fn since_change(&self) -> f32 {
+        self.since_change
+    }
+    #[getter]
+    fn cdr_size(&self) -> PyResult<usize> {
+        Ok(self.encode()?.len())
+    }
+    fn to_bytes<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, PyBytes>> {
+        Ok(PyBytes::new(py, &self.encode()?))
+    }
+}
+
+// ── edgefirst_msgs.PassageArray (buffer-backed) ─────────────────────
+
+/// `edgefirst_msgs.PassageArray` — every passage one source knows.
+///
+/// **Experimental:** draft schema for testing the navigation prototype;
+/// fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `stamp` is the time the states are for and `frame_id` the frame the
+/// passages are expressed in. `source` is the name of the publisher; the
+/// `id` of a passage is unique within it.
+#[pyclass(
+    name = "PassageArray",
+    module = "edgefirst.schemas.edgefirst_msgs",
+    frozen
+)]
+pub struct PyPassageArray {
+    inner: PassageArray<PyBuf>,
+}
+
+#[pymethods]
+impl PyPassageArray {
+    #[new]
+    #[pyo3(signature = (header, source="", passages=None))]
+    fn new(header: &PyHeader, source: &str, passages: Option<Vec<PyPassage>>) -> PyResult<Self> {
+        let stamp = header.inner.stamp();
+        let frame_id = header.inner.frame_id().to_string();
+        let passage_views: Vec<PassageView<'_>> = passages
+            .as_ref()
+            .map(|p| p.iter().map(PyPassage::to_view).collect())
+            .unwrap_or_default();
+        let inner = PassageArray::builder()
+            .stamp(stamp)
+            .frame_id(frame_id.as_str())
+            .source(source)
+            .passages(&passage_views)
+            .build()
+            .map_err(map_cdr_err)?;
+        Ok(Self {
+            inner: inner.map_buffer(PyBuf::Owned),
+        })
+    }
+
+    #[classmethod]
+    fn from_cdr(
+        _cls: &Bound<'_, PyType>,
+        _py: Python<'_>,
+        buf: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let pybuf = smart_buffer(buf)?;
+        let inner = PassageArray::from_cdr(pybuf).map_err(map_cdr_err)?;
+        Ok(Self { inner })
+    }
+
+    #[getter]
+    fn stamp(&self) -> PyTime {
+        PyTime(self.inner.stamp())
+    }
+    #[getter]
+    fn frame_id(&self) -> &str {
+        self.inner.frame_id()
+    }
+    #[getter]
+    fn source(&self) -> &str {
+        self.inner.source()
+    }
+    #[getter]
+    fn passages(&self) -> Vec<PyPassage> {
+        self.inner
+            .passages()
+            .iter()
+            .map(PyPassage::from_view)
+            .collect()
+    }
+    #[getter]
+    fn cdr_size(&self) -> usize {
+        self.inner.as_cdr().len()
+    }
+    fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, self.inner.as_cdr())
+    }
+}
+
+// ── edgefirst_msgs.SurfaceGrid (buffer-backed) ──────────────────────
+
+/// `edgefirst_msgs.SurfaceGrid` — the class of floor surface in each cell
+/// of a costmap grid.
+///
+/// **Experimental:** draft schema for testing the navigation prototype;
+/// fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `stamp` is the stamp of the source scan and `frame_id` the frame the
+/// grid is expressed in. `labels` and `cost` have the same length; `data`
+/// holds one index into `labels` per cell, row-major from the grid's
+/// origin, with `CLASS_UNKNOWN` for a cell of no class.
+#[pyclass(
+    name = "SurfaceGrid",
+    module = "edgefirst.schemas.edgefirst_msgs",
+    frozen
+)]
+pub struct PySurfaceGrid {
+    inner: SurfaceGrid<PyBuf>,
+}
+
+#[pymethods]
+impl PySurfaceGrid {
+    #[classattr]
+    const COST_FREE: u8 = surface_grid::COST_FREE;
+    #[classattr]
+    const COST_IMPASSABLE: u8 = surface_grid::COST_IMPASSABLE;
+    #[classattr]
+    const CLASS_UNKNOWN: u8 = surface_grid::CLASS_UNKNOWN;
+
+    #[new]
+    #[pyo3(signature = (header, info=None, labels=None, cost=None, data=None))]
+    fn new(
+        py: Python<'_>,
+        header: &PyHeader,
+        info: Option<PyMapMetaData>,
+        labels: Option<Vec<String>>,
+        cost: Option<Vec<u8>>,
+        data: Option<&Bound<'_, PyAny>>,
+    ) -> PyResult<Self> {
+        let stamp = header.inner.stamp();
+        let frame_id = header.inner.frame_id().to_string();
+        let labels_owned = labels.unwrap_or_default();
+        let cost_owned = cost.unwrap_or_default();
+        let data_owned = data.map(copy_buffer).transpose()?.unwrap_or_default();
+        let meta = info.map(|m| m.0);
+
+        let inner = py.detach(move || {
+            let labels_refs: Vec<&str> = labels_owned.iter().map(String::as_str).collect();
+            let mut b = SurfaceGrid::builder();
+            b.stamp(stamp)
+                .frame_id(frame_id.as_str())
+                .labels(&labels_refs)
+                .cost(&cost_owned)
+                .data(&data_owned);
+            if let Some(m) = meta {
+                b.info(m);
+            }
+            b.build()
+        });
+        let inner = inner.map_err(map_cdr_err)?;
+        Ok(Self {
+            inner: inner.map_buffer(PyBuf::Owned),
+        })
+    }
+
+    #[classmethod]
+    fn from_cdr(
+        _cls: &Bound<'_, PyType>,
+        _py: Python<'_>,
+        buf: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let pybuf = smart_buffer(buf)?;
+        let inner = SurfaceGrid::from_cdr(pybuf).map_err(map_cdr_err)?;
+        Ok(Self { inner })
+    }
+
+    #[getter]
+    fn stamp(&self) -> PyTime {
+        PyTime(self.inner.stamp())
+    }
+    #[getter]
+    fn frame_id(&self) -> &str {
+        self.inner.frame_id()
+    }
+    #[getter]
+    fn info(&self) -> PyMapMetaData {
+        PyMapMetaData(self.inner.info())
+    }
+    #[getter]
+    fn labels(&self) -> Vec<String> {
+        self.inner.labels().into_iter().map(String::from).collect()
+    }
+    #[getter]
+    fn cost<'py>(&self, py: Python<'py>) -> PyResult<Bound<'py, pyo3::types::PyList>> {
+        pyo3::types::PyList::new(py, self.inner.cost())
+    }
+    /// Zero-copy view of the cell data (one class index per cell).
+    #[getter]
+    fn data(slf: Bound<'_, Self>) -> PyResult<Py<BorrowedBuf>> {
+        let py = slf.py();
+        let (ptr, len) = {
+            let s = slf.borrow();
+            let d = s.inner.data();
+            (d.as_ptr(), d.len())
+        };
+        let parent: Py<PyAny> = slf.into_any().unbind();
+        let view = unsafe { BorrowedBuf::new(parent, ptr, len) };
+        Py::new(py, view)
+    }
+    #[getter]
+    fn cdr_size(&self) -> usize {
+        self.inner.as_cdr().len()
+    }
+    fn to_bytes<'py>(&self, py: Python<'py>) -> Bound<'py, PyBytes> {
+        PyBytes::new(py, self.inner.as_cdr())
+    }
+}
+
+// ── edgefirst_msgs.LidarInfo (buffer-backed) ────────────────────────
+
+/// `edgefirst_msgs.LidarInfo` — what a LiDAR is, how it is configured and
+/// what it is known to do.
+///
+/// **Experimental:** draft schema for testing the navigation prototype;
+/// fields, constants and the CDR layout are likely to change, including
+/// breaking changes, until the schema is finalized.
+///
+/// `frame_id` is the frame of the sensor's points. Angles are in radians in
+/// that frame. Unknown text is empty, unknown scalars are NaN, unknown
+/// counts and enums are 0.
+#[pyclass(
+    name = "LidarInfo",
+    module = "edgefirst.schemas.edgefirst_msgs",
+    frozen
+)]
+pub struct PyLidarInfo {
+    inner: LidarInfo<PyBuf>,
+}
+
+#[pymethods]
+impl PyLidarInfo {
+    #[classattr]
+    const TIME_SYNC_UNKNOWN: u8 = lidar_info::TIME_SYNC_UNKNOWN;
+    #[classattr]
+    const TIME_SYNC_NONE: u8 = lidar_info::TIME_SYNC_NONE;
+    #[classattr]
+    const TIME_SYNC_PTP: u8 = lidar_info::TIME_SYNC_PTP;
+    #[classattr]
+    const TIME_SYNC_GPTP: u8 = lidar_info::TIME_SYNC_GPTP;
+
+    #[new]
+    #[pyo3(signature = (
+        header,
+        family="",
+        model="",
+        serial="",
+        firmware="",
+        parameter_names=None,
+        parameter_values=None,
+        time_sync=0,
+        scan_rate=f32::NAN,
+        scan_duration=f32::NAN,
+        points=0,
+        columns=0,
+        rows=0,
+        returns=0,
+        range_min=f32::NAN,
+        range_max=f32::NAN,
+        azimuth_min=f32::NAN,
+        azimuth_max=f32::NAN,
+        elevation_min=f32::NAN,
+        elevation_max=f32::NAN,
+        azimuth_step=f32::NAN,
+        elevation_low=None,
+        elevation_high=None,
+    ))]
+    fn new(
+        header: &PyHeader,
+        family: &str,
+        model: &str,
+        serial: &str,
+        firmware: &str,
+        parameter_names: Option<Vec<String>>,
+        parameter_values: Option<Vec<String>>,
+        time_sync: u8,
+        scan_rate: f32,
+        scan_duration: f32,
+        points: u32,
+        columns: u32,
+        rows: u32,
+        returns: u8,
+        range_min: f32,
+        range_max: f32,
+        azimuth_min: f32,
+        azimuth_max: f32,
+        elevation_min: f32,
+        elevation_max: f32,
+        azimuth_step: f32,
+        elevation_low: Option<Vec<f32>>,
+        elevation_high: Option<Vec<f32>>,
+    ) -> PyResult<Self> {
+        let stamp = header.inner.stamp();
+        let frame_id = header.inner.frame_id().to_string();
+        let names_owned = parameter_names.unwrap_or_default();
+        let names_refs: Vec<&str> = names_owned.iter().map(String::as_str).collect();
+        let values_owned = parameter_values.unwrap_or_default();
+        let values_refs: Vec<&str> = values_owned.iter().map(String::as_str).collect();
+        let low = elevation_low.unwrap_or_default();
+        let high = elevation_high.unwrap_or_default();
+        let inner = LidarInfo::builder()
+            .stamp(stamp)
+            .frame_id(frame_id.as_str())
+            .family(family)
+            .model(model)
+            .serial(serial)
+            .firmware(firmware)
+            .parameter_names(&names_refs)
+            .parameter_values(&values_refs)
+            .time_sync(time_sync)
+            .scan_rate(scan_rate)
+            .scan_duration(scan_duration)
+            .points(points)
+            .columns(columns)
+            .rows(rows)
+            .returns(returns)
+            .range_min(range_min)
+            .range_max(range_max)
+            .azimuth_min(azimuth_min)
+            .azimuth_max(azimuth_max)
+            .elevation_min(elevation_min)
+            .elevation_max(elevation_max)
+            .azimuth_step(azimuth_step)
+            .elevation_low(&low)
+            .elevation_high(&high)
+            .build()
+            .map_err(map_cdr_err)?;
+        Ok(Self {
+            inner: inner.map_buffer(PyBuf::Owned),
+        })
+    }
+
+    #[classmethod]
+    fn from_cdr(
+        _cls: &Bound<'_, PyType>,
+        _py: Python<'_>,
+        buf: &Bound<'_, PyAny>,
+    ) -> PyResult<Self> {
+        let pybuf = smart_buffer(buf)?;
+        let inner = LidarInfo::from_cdr(pybuf).map_err(map_cdr_err)?;
+        Ok(Self { inner })
+    }
+
+    #[getter]
+    fn stamp(&self) -> PyTime {
+        PyTime(self.inner.stamp())
+    }
+    #[getter]
+    fn frame_id(&self) -> &str {
+        self.inner.frame_id()
+    }
+    #[getter]
+    fn family(&self) -> &str {
+        self.inner.family()
+    }
+    #[getter]
+    fn model(&self) -> &str {
+        self.inner.model()
+    }
+    #[getter]
+    fn serial(&self) -> &str {
+        self.inner.serial()
+    }
+    #[getter]
+    fn firmware(&self) -> &str {
+        self.inner.firmware()
+    }
+    #[getter]
+    fn parameter_names(&self) -> Vec<String> {
+        self.inner
+            .parameter_names()
+            .into_iter()
+            .map(String::from)
+            .collect()
+    }
+    #[getter]
+    fn parameter_values(&self) -> Vec<String> {
+        self.inner
+            .parameter_values()
+            .into_iter()
+            .map(String::from)
+            .collect()
+    }
+    #[getter]
+    fn time_sync(&self) -> u8 {
+        self.inner.time_sync()
+    }
+    #[getter]
+    fn scan_rate(&self) -> f32 {
+        self.inner.scan_rate()
+    }
+    #[getter]
+    fn scan_duration(&self) -> f32 {
+        self.inner.scan_duration()
+    }
+    #[getter]
+    fn points(&self) -> u32 {
+        self.inner.points()
+    }
+    #[getter]
+    fn columns(&self) -> u32 {
+        self.inner.columns()
+    }
+    #[getter]
+    fn rows(&self) -> u32 {
+        self.inner.rows()
+    }
+    #[getter]
+    fn returns(&self) -> u8 {
+        self.inner.returns()
+    }
+    #[getter]
+    fn range_min(&self) -> f32 {
+        self.inner.range_min()
+    }
+    #[getter]
+    fn range_max(&self) -> f32 {
+        self.inner.range_max()
+    }
+    #[getter]
+    fn azimuth_min(&self) -> f32 {
+        self.inner.azimuth_min()
+    }
+    #[getter]
+    fn azimuth_max(&self) -> f32 {
+        self.inner.azimuth_max()
+    }
+    #[getter]
+    fn elevation_min(&self) -> f32 {
+        self.inner.elevation_min()
+    }
+    #[getter]
+    fn elevation_max(&self) -> f32 {
+        self.inner.elevation_max()
+    }
+    #[getter]
+    fn azimuth_step(&self) -> f32 {
+        self.inner.azimuth_step()
+    }
+    #[getter]
+    fn elevation_low(&self) -> Vec<f32> {
+        self.inner.elevation_low().to_vec()
+    }
+    #[getter]
+    fn elevation_high(&self) -> Vec<f32> {
+        self.inner.elevation_high().to_vec()
     }
     #[getter]
     fn cdr_size(&self) -> usize {
@@ -8270,6 +10621,8 @@ fn schemas(m: &Bound<'_, PyModule>) -> PyResult<()> {
     let stdm = PyModule::new(py, "std_msgs")?;
     stdm.add_class::<PyHeader>()?;
     stdm.add_class::<PyColorRGBA>()?;
+    stdm.add_class::<PyStdBool>()?;
+    stdm.add_class::<PyStdUInt8>()?;
     m.add_submodule(&stdm)?;
     register_submodule(py, m, "std_msgs", &stdm)?;
 
@@ -8346,8 +10699,17 @@ fn schemas(m: &Bound<'_, PyModule>) -> PyResult<()> {
     edgef.add_class::<PyTrack>()?;
     edgef.add_class::<PyRadarInfo>()?;
     edgef.add_class::<PyVibration>()?;
+    edgef.add_class::<PyReason>()?;
+    edgef.add_class::<PyTarget>()?;
     edgef.add_class::<PyCostmapStatus>()?;
     edgef.add_class::<PyPlannerStatus>()?;
+    edgef.add_class::<PyControllerStatus>()?;
+    edgef.add_class::<PyObstacleTrack>()?;
+    edgef.add_class::<PyObstacleTrackArray>()?;
+    edgef.add_class::<PyPassage>()?;
+    edgef.add_class::<PyPassageArray>()?;
+    edgef.add_class::<PySurfaceGrid>()?;
+    edgef.add_class::<PyLidarInfo>()?;
     edgef.add_class::<PyModelInfo>()?;
     edgef.add_class::<PyDetectBox>()?;
     // Backwards-compatibility alias: the message was exposed as `Box` in the

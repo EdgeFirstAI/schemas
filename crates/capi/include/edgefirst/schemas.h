@@ -18,8 +18,8 @@
  *
  * @section API Patterns
  *
- * **CdrFixed types** (Time, Duration, Vector3, Point, Quaternion, Pose, Transform,
- * Twist, Accel, NavSatStatus):
+ * **CdrFixed types** (Time, Duration, Bool, UInt8, Vector3, Point, Quaternion, Pose,
+ * Transform, Twist, Accel, NavSatStatus):
  *   - `<package>_<type>_encode(buf, cap, &written, ...fields)` -- write CDR to caller buffer
  *   - `<package>_<type>_decode(data, len, ...out_fields)` -- read fields from CDR
  *   - Pass `buf = NULL` to query the required size via `written`.
@@ -63,7 +63,15 @@
  * the parent is freed via its corresponding _free function. Do NOT pass them
  * to edgefirst_msgs_box_free() / edgefirst_msgs_mask_free() — the parent owns their storage. The
  * parent's underlying CDR buffer (passed to the parent's _from_cdr function)
- * must also remain valid for as long as the child pointers are used.
+ * must also remain valid for as long as the child pointers are used. The same
+ * rule applies to the edgefirst_msgs_reason_t handles returned by the
+ * CostmapStatus, PlannerStatus and ControllerStatus getters, to the
+ * edgefirst_msgs_target_t handle returned by
+ * edgefirst_msgs_planner_status_get_target(), to the
+ * edgefirst_msgs_obstacle_track_t handles returned by
+ * edgefirst_msgs_obstacle_track_array_get_track() and to the
+ * edgefirst_msgs_passage_t handles returned by
+ * edgefirst_msgs_passage_array_get_passage().
  *
  * @subsection Example
  * @code
@@ -314,6 +322,68 @@ int builtin_interfaces_duration_encode(uint8_t* buf, size_t cap, size_t* written
  */
 int builtin_interfaces_duration_decode(const uint8_t* data, size_t len,
                         int32_t* sec, uint32_t* nanosec);
+
+/* ============================================================================
+ * std_msgs - Bool (CdrFixed)
+ * ========================================================================= */
+
+/**
+ * @brief Encode a Bool message to CDR.
+ * @param buf Destination buffer, or NULL to query required size
+ * @param cap Capacity of buf in bytes (ignored when buf is NULL)
+ * @param written Receives the number of bytes written (or required)
+ * @param data Value of the message
+ * @return 0 on success, -1 on error
+ *
+ * @par Errors (errno):
+ * - ENOBUFS: buf is non-NULL but cap is too small
+ * - EBADMSG: Encoding failure
+ */
+int std_msgs_bool_encode(uint8_t* buf, size_t cap, size_t* written, bool data);
+
+/**
+ * @brief Decode a Bool message from CDR.
+ * @param data CDR encoded bytes
+ * @param len Length of data
+ * @param value Receives the value (may be NULL)
+ * @return 0 on success, -1 on error
+ *
+ * @par Errors (errno):
+ * - EINVAL: data is NULL
+ * - EBADMSG: Decoding failure, including a data byte other than 0 or 1
+ */
+int std_msgs_bool_decode(const uint8_t* data, size_t len, bool* value);
+
+/* ============================================================================
+ * std_msgs - UInt8 (CdrFixed)
+ * ========================================================================= */
+
+/**
+ * @brief Encode a UInt8 message to CDR.
+ * @param buf Destination buffer, or NULL to query required size
+ * @param cap Capacity of buf in bytes (ignored when buf is NULL)
+ * @param written Receives the number of bytes written (or required)
+ * @param data Value of the message
+ * @return 0 on success, -1 on error
+ *
+ * @par Errors (errno):
+ * - ENOBUFS: buf is non-NULL but cap is too small
+ * - EBADMSG: Encoding failure
+ */
+int std_msgs_uint8_encode(uint8_t* buf, size_t cap, size_t* written, uint8_t data);
+
+/**
+ * @brief Decode a UInt8 message from CDR.
+ * @param data CDR encoded bytes
+ * @param len Length of data
+ * @param value Receives the value (may be NULL)
+ * @return 0 on success, -1 on error
+ *
+ * @par Errors (errno):
+ * - EINVAL: data is NULL
+ * - EBADMSG: Decoding failure
+ */
+int std_msgs_uint8_decode(const uint8_t* data, size_t len, uint8_t* value);
 
 /* ============================================================================
  * geometry_msgs - Vector3 (CdrFixed)
@@ -3682,6 +3752,318 @@ uint32_t edgefirst_msgs_vibration_get_clipping(const edgefirst_msgs_vibration_t*
 const uint8_t* edgefirst_msgs_vibration_as_cdr(const edgefirst_msgs_vibration_t* view, size_t* out_len);
 
 /* =========================================================================
+ * edgefirst_msgs/Reason  (buffer-backed)
+ * =========================================================================
+ */
+/**
+ * @name Reason constants
+ * @{
+ */
+/** code values. */
+#define EDGEFIRST_MSGS_REASON_CODE_NONE                0
+#define EDGEFIRST_MSGS_REASON_CODE_GOAL_NOT_FINITE     1
+#define EDGEFIRST_MSGS_REASON_CODE_GOAL_OUTSIDE_GRID   2
+#define EDGEFIRST_MSGS_REASON_CODE_GOAL_OUTSIDE_VIEW   3
+#define EDGEFIRST_MSGS_REASON_CODE_GOAL_BLOCKED        4
+#define EDGEFIRST_MSGS_REASON_CODE_GOAL_FRAME_UNKNOWN  5
+#define EDGEFIRST_MSGS_REASON_CODE_GOAL_BEYOND_GRID    6
+#define EDGEFIRST_MSGS_REASON_CODE_AT_STANDOFF         7
+#define EDGEFIRST_MSGS_REASON_CODE_PATH_BLOCKED        20
+#define EDGEFIRST_MSGS_REASON_CODE_NO_OPENING          21
+#define EDGEFIRST_MSGS_REASON_CODE_START_BLOCKED       22
+#define EDGEFIRST_MSGS_REASON_CODE_VIEW_OBSTRUCTED     23
+#define EDGEFIRST_MSGS_REASON_CODE_UNSEEN_FLOOR        24
+#define EDGEFIRST_MSGS_REASON_CODE_NO_GRID             25
+#define EDGEFIRST_MSGS_REASON_CODE_GRID_REFUSED        26
+#define EDGEFIRST_MSGS_REASON_CODE_COLLISION_PREDICTED 27
+#define EDGEFIRST_MSGS_REASON_CODE_PASSAGE_CLOSED      28
+#define EDGEFIRST_MSGS_REASON_CODE_NEW_GOAL            40
+#define EDGEFIRST_MSGS_REASON_CODE_REROUTED            41
+#define EDGEFIRST_MSGS_REASON_CODE_SHORTER_FOUND       42
+#define EDGEFIRST_MSGS_REASON_CODE_OPENED              43
+#define EDGEFIRST_MSGS_REASON_CODE_CUT_BACK            44
+#define EDGEFIRST_MSGS_REASON_CODE_GOAL_CLEARED        45
+#define EDGEFIRST_MSGS_REASON_CODE_FRAME_CHANGED       46
+#define EDGEFIRST_MSGS_REASON_CODE_OFF_PATH            47
+#define EDGEFIRST_MSGS_REASON_CODE_EXTENDED            48
+#define EDGEFIRST_MSGS_REASON_CODE_TARGET_SET          49
+#define EDGEFIRST_MSGS_REASON_CODE_TARGET_MOVED        50
+#define EDGEFIRST_MSGS_REASON_CODE_PASSAGE_OPENED      51
+#define EDGEFIRST_MSGS_REASON_CODE_WILL_ENTER          60
+#define EDGEFIRST_MSGS_REASON_CODE_IN_CORRIDOR         61
+#define EDGEFIRST_MSGS_REASON_CODE_WILL_CLEAR          62
+#define EDGEFIRST_MSGS_REASON_CODE_HELD                63
+#define EDGEFIRST_MSGS_REASON_CODE_SURFACE_COST        64
+#define EDGEFIRST_MSGS_REASON_CODE_YIELD               65
+#define EDGEFIRST_MSGS_REASON_CODE_TARGET_HIDDEN       66
+#define EDGEFIRST_MSGS_REASON_CODE_TARGET_LOST         67
+#define EDGEFIRST_MSGS_REASON_CODE_TARGET_SILENT       68
+#define EDGEFIRST_MSGS_REASON_CODE_UNSEEN_AHEAD        69
+#define EDGEFIRST_MSGS_REASON_CODE_KEEPING_VIEW        70
+#define EDGEFIRST_MSGS_REASON_CODE_PASSAGE_AHEAD       71
+#define EDGEFIRST_MSGS_REASON_CODE_OBSTACLE_AHEAD      80
+#define EDGEFIRST_MSGS_REASON_CODE_TURN_BLOCKED        81
+#define EDGEFIRST_MSGS_REASON_CODE_DYNAMIC_MARGIN      82
+#define EDGEFIRST_MSGS_REASON_CODE_UNSEEN_DIRECTION    83
+#define EDGEFIRST_MSGS_REASON_CODE_DATA_STALE          84
+#define EDGEFIRST_MSGS_REASON_CODE_NO_POSE             85
+#define EDGEFIRST_MSGS_REASON_CODE_BAD_COMMAND         86
+#define EDGEFIRST_MSGS_REASON_CODE_OPERATOR_STOP       87
+#define EDGEFIRST_MSGS_REASON_CODE_WAITING             88
+#define EDGEFIRST_MSGS_REASON_CODE_NO_PROGRESS         89
+#define EDGEFIRST_MSGS_REASON_CODE_ARRIVED             90
+#define EDGEFIRST_MSGS_REASON_CODE_NOT_IN_AUTO         91
+#define EDGEFIRST_MSGS_REASON_CODE_SPEED_CAPPED        92
+#define EDGEFIRST_MSGS_REASON_CODE_YIELDING            93
+#define EDGEFIRST_MSGS_REASON_CODE_TURN_LIMITED        94
+#define EDGEFIRST_MSGS_REASON_CODE_HOLDING             95
+#define EDGEFIRST_MSGS_REASON_CODE_AT_PASSAGE          96
+#define EDGEFIRST_MSGS_REASON_CODE_MAP_STARTED         100
+#define EDGEFIRST_MSGS_REASON_CODE_POSES_STARTED       101
+#define EDGEFIRST_MSGS_REASON_CODE_POSES_LOST          102
+#define EDGEFIRST_MSGS_REASON_CODE_POSES_RESTARTED     103
+/** subject values. */
+#define EDGEFIRST_MSGS_REASON_SUBJECT_NONE      0
+#define EDGEFIRST_MSGS_REASON_SUBJECT_OBSTACLE  1
+#define EDGEFIRST_MSGS_REASON_SUBJECT_SURFACE   2
+#define EDGEFIRST_MSGS_REASON_SUBJECT_VOID      3
+#define EDGEFIRST_MSGS_REASON_SUBJECT_UNSEEN    4
+#define EDGEFIRST_MSGS_REASON_SUBJECT_HIDDEN    5
+#define EDGEFIRST_MSGS_REASON_SUBJECT_GRID_EDGE 6
+#define EDGEFIRST_MSGS_REASON_SUBJECT_SENSOR    7
+#define EDGEFIRST_MSGS_REASON_SUBJECT_TARGET    8
+#define EDGEFIRST_MSGS_REASON_SUBJECT_PASSAGE   9
+/** motion values. */
+#define EDGEFIRST_MSGS_REASON_MOTION_UNKNOWN    0
+#define EDGEFIRST_MSGS_REASON_MOTION_STATIONARY 1
+#define EDGEFIRST_MSGS_REASON_MOTION_TOWARDS    2
+#define EDGEFIRST_MSGS_REASON_MOTION_AWAY       3
+#define EDGEFIRST_MSGS_REASON_MOTION_CROSSING   4
+#define EDGEFIRST_MSGS_REASON_MOTION_ALONG      5
+#define EDGEFIRST_MSGS_REASON_MOTION_AGAINST    6
+/** side values. */
+#define EDGEFIRST_MSGS_REASON_SIDE_UNKNOWN 0
+#define EDGEFIRST_MSGS_REASON_SIDE_LEFT    1
+#define EDGEFIRST_MSGS_REASON_SIDE_RIGHT   2
+#define EDGEFIRST_MSGS_REASON_SIDE_AHEAD   3
+/** @} */
+
+/**
+ * @brief Opaque view over an edgefirst_msgs/Reason CDR buffer.
+ *
+ * Why a navigation service is in a state or changed its output: a code and
+ * the facts a consumer needs to describe it. Carried inside CostmapStatus,
+ * PlannerStatus and ControllerStatus.
+ *
+ * Experimental: draft schema for testing the navigation prototype; fields,
+ * constants and the CDR layout are likely to change, including breaking
+ * changes, until the schema is finalized.
+ *
+ * Code 0 is no reason; every other field is then unset. Unset text is "",
+ * unset float fields are NaN, unset enum fields and subject_id are 0. position
+ * is in the frame of the header of the message that carries the reason.
+ *
+ * A handle is either standalone-owned (returned by
+ * edgefirst_msgs_reason_from_cdr() and freed with edgefirst_msgs_reason_free())
+ * or parent-borrowed (returned by
+ * edgefirst_msgs_costmap_status_get_last_change(),
+ * edgefirst_msgs_planner_status_get_cause(),
+ * edgefirst_msgs_planner_status_get_last_change(),
+ * edgefirst_msgs_planner_status_get_advisory() and
+ * edgefirst_msgs_controller_status_get_reason()). A parent-borrowed handle is
+ * valid while the parent handle lives and must NOT be passed to
+ * edgefirst_msgs_reason_free(), which leaves it alone and sets errno=EINVAL.
+ */
+typedef struct edgefirst_msgs_reason_t edgefirst_msgs_reason_t;
+
+/**
+ * @brief Create a Reason view from a standalone CDR buffer.
+ * @param data CDR encoded bytes (borrowed; must outlive the returned handle)
+ * @param len Length of data
+ * @return Opaque handle or NULL on error (errno: EINVAL for NULL data,
+ *         EBADMSG for malformed CDR). Free with edgefirst_msgs_reason_free().
+ */
+edgefirst_msgs_reason_t* edgefirst_msgs_reason_from_cdr(const uint8_t* data, size_t len);
+
+/**
+ * @brief Free a Reason view returned by edgefirst_msgs_reason_from_cdr(). NULL-safe.
+ *
+ * A parent-borrowed handle is not freed; errno is set to EINVAL.
+ */
+void edgefirst_msgs_reason_free(edgefirst_msgs_reason_t* view);
+
+/**
+ * @name Reason getters
+ * Each getter returns 0 (or NULL for label) when @p view is NULL.
+ * @{
+ */
+/** @brief One of the EDGEFIRST_MSGS_REASON_CODE_* values. */
+uint16_t edgefirst_msgs_reason_get_code(const edgefirst_msgs_reason_t* view);
+/** @brief One of the EDGEFIRST_MSGS_REASON_SUBJECT_* values. */
+uint8_t edgefirst_msgs_reason_get_subject(const edgefirst_msgs_reason_t* view);
+/** @brief One of the EDGEFIRST_MSGS_REASON_MOTION_* values. */
+uint8_t edgefirst_msgs_reason_get_motion(const edgefirst_msgs_reason_t* view);
+/** @brief One of the EDGEFIRST_MSGS_REASON_SIDE_* values. */
+uint8_t edgefirst_msgs_reason_get_side(const edgefirst_msgs_reason_t* view);
+/** @brief Label of the subject's class; borrowed from the CDR buffer, valid while the view lives. */
+const char* edgefirst_msgs_reason_get_label(const edgefirst_msgs_reason_t* view);
+/**
+ * @brief Identity of the subject; 0 when unset.
+ *
+ * ObstacleTrack.id for EDGEFIRST_MSGS_REASON_SUBJECT_OBSTACLE, Target.id for
+ * EDGEFIRST_MSGS_REASON_SUBJECT_TARGET, and Passage.id among the costmap's
+ * passages for EDGEFIRST_MSGS_REASON_SUBJECT_PASSAGE.
+ */
+uint32_t edgefirst_msgs_reason_get_subject_id(const edgefirst_msgs_reason_t* view);
+/**
+ * @brief Position of the subject; NaN components when unset.
+ *
+ * Writes through each of @p x, @p y, @p z that is not NULL. Writes nothing
+ * when @p view is NULL.
+ */
+void edgefirst_msgs_reason_get_position(const edgefirst_msgs_reason_t* view, double* x, double* y, double* z);
+/** @brief Distance in metres from the base to the subject along the floor; NaN when unset. */
+float edgefirst_msgs_reason_get_distance(const edgefirst_msgs_reason_t* view);
+/** @brief Distance in metres along the published path from its start; NaN when unset. */
+float edgefirst_msgs_reason_get_along(const edgefirst_msgs_reason_t* view);
+/** @brief Seconds until the subject reaches the path's corridor, 0 when in it now; NaN when unset. */
+float edgefirst_msgs_reason_get_time_in(const edgefirst_msgs_reason_t* view);
+/** @brief Seconds until the subject has left the path's corridor; NaN when unset. */
+float edgefirst_msgs_reason_get_time_out(const edgefirst_msgs_reason_t* view);
+/** @brief Seconds until the base reaches the point `along` the path; NaN when unset. */
+float edgefirst_msgs_reason_get_eta(const edgefirst_msgs_reason_t* view);
+/** @brief Magnitude of the code, in the unit the code names; NaN when unset. */
+float edgefirst_msgs_reason_get_value(const edgefirst_msgs_reason_t* view);
+/** @brief Threshold `value` was compared with; NaN when unset. */
+float edgefirst_msgs_reason_get_limit(const edgefirst_msgs_reason_t* view);
+/** @} */
+
+/* =========================================================================
+ * edgefirst_msgs/Target  (buffer-backed)
+ * =========================================================================
+ */
+/**
+ * @name Target constants
+ * @{
+ */
+/** state values. */
+#define EDGEFIRST_MSGS_TARGET_STATE_NONE      0
+#define EDGEFIRST_MSGS_TARGET_STATE_OBSERVED  1
+#define EDGEFIRST_MSGS_TARGET_STATE_PREDICTED 2
+#define EDGEFIRST_MSGS_TARGET_STATE_LOST      3
+/** sources bitmask values. */
+#define EDGEFIRST_MSGS_TARGET_SOURCE_LIDAR    1
+#define EDGEFIRST_MSGS_TARGET_SOURCE_CAMERA   2
+#define EDGEFIRST_MSGS_TARGET_SOURCE_RADAR    4
+#define EDGEFIRST_MSGS_TARGET_SOURCE_MARKER   8
+#define EDGEFIRST_MSGS_TARGET_SOURCE_RADIO    16
+#define EDGEFIRST_MSGS_TARGET_SOURCE_OPERATOR 32
+/** @} */
+
+/**
+ * @brief Opaque view over an edgefirst_msgs/Target CDR buffer.
+ *
+ * Something for the robot to go to and stay near: a person, a marker, a
+ * radio tag or any other object whose position a service estimates. Published
+ * on its own and carried inside PlannerStatus.
+ *
+ * Experimental: draft schema for testing the navigation prototype; fields,
+ * constants and the CDR layout are likely to change, including breaking
+ * changes, until the schema is finalized.
+ *
+ * The header stamp is the time the position is for. The header frame_id is
+ * the frame of position and velocity. The z of the position is the height
+ * of the floor there. A
+ * state of EDGEFIRST_MSGS_TARGET_STATE_NONE is no target. Unknown float
+ * fields are NaN; an unknown label is ""; an unknown track_id is 0.
+ *
+ * A handle is either standalone-owned (returned by
+ * edgefirst_msgs_target_from_cdr() and freed with edgefirst_msgs_target_free())
+ * or parent-borrowed (returned by edgefirst_msgs_planner_status_get_target()).
+ * A parent-borrowed handle is valid while the parent handle lives and must
+ * NOT be passed to edgefirst_msgs_target_free(), which leaves it alone and
+ * sets errno=EINVAL.
+ */
+typedef struct edgefirst_msgs_target_t edgefirst_msgs_target_t;
+
+/**
+ * @brief Create a Target view from a standalone CDR buffer.
+ * @param data CDR encoded bytes (borrowed; must outlive the returned handle)
+ * @param len Length of data
+ * @return Opaque handle or NULL on error (errno: EINVAL for NULL data,
+ *         EBADMSG for malformed CDR). Free with edgefirst_msgs_target_free().
+ */
+edgefirst_msgs_target_t* edgefirst_msgs_target_from_cdr(const uint8_t* data, size_t len);
+
+/**
+ * @brief Free a Target view returned by edgefirst_msgs_target_from_cdr(). NULL-safe.
+ *
+ * A parent-borrowed handle is not freed; errno is set to EINVAL.
+ */
+void edgefirst_msgs_target_free(edgefirst_msgs_target_t* view);
+
+/**
+ * @name Target getters
+ * Each getter returns 0 (or NULL for frame_id and label) when @p view is
+ * NULL.
+ * @{
+ */
+int32_t edgefirst_msgs_target_get_stamp_sec(const edgefirst_msgs_target_t* view);
+uint32_t edgefirst_msgs_target_get_stamp_nanosec(const edgefirst_msgs_target_t* view);
+/** @brief Header frame_id; borrowed from the CDR buffer, valid while the view lives. */
+const char* edgefirst_msgs_target_get_frame_id(const edgefirst_msgs_target_t* view);
+/** @brief Identity of the target, chosen by its publisher. */
+uint32_t edgefirst_msgs_target_get_id(const edgefirst_msgs_target_t* view);
+/** @brief One of the EDGEFIRST_MSGS_TARGET_STATE_* values. */
+uint8_t edgefirst_msgs_target_get_state(const edgefirst_msgs_target_t* view);
+/** @brief Bitmask of EDGEFIRST_MSGS_TARGET_SOURCE_* values. */
+uint8_t edgefirst_msgs_target_get_sources(const edgefirst_msgs_target_t* view);
+/** @brief Label of the target's class; borrowed from the CDR buffer, valid while the view lives. */
+const char* edgefirst_msgs_target_get_label(const edgefirst_msgs_target_t* view);
+/** @brief Confidence from 0 to 1 that the estimate is of the intended target; NaN when unknown. */
+float edgefirst_msgs_target_get_confidence(const edgefirst_msgs_target_t* view);
+/** @brief ObstacleTrack.id of the target among the costmap's tracks; 0 when unknown. */
+uint32_t edgefirst_msgs_target_get_track_id(const edgefirst_msgs_target_t* view);
+/**
+ * @brief Position of the centre of the target; NaN components when unknown.
+ *
+ * Writes through each of @p x, @p y, @p z that is not NULL. Writes nothing
+ * when @p view is NULL.
+ */
+void edgefirst_msgs_target_get_position(const edgefirst_msgs_target_t* view, double* x, double* y, double* z);
+/**
+ * @brief Velocity in m/s; NaN components when unknown.
+ *
+ * Writes through each of @p x, @p y, @p z that is not NULL. Writes nothing
+ * when @p view is NULL.
+ */
+void edgefirst_msgs_target_get_velocity(const edgefirst_msgs_target_t* view, double* x, double* y, double* z);
+/**
+ * @brief Covariance of position in x and y, 2 by 2, row-major, in m².
+ * @param out Pointer to float[4] to receive the values. Nothing is written
+ *        when @p view or @p out is NULL.
+ */
+void edgefirst_msgs_target_get_position_covariance(const edgefirst_msgs_target_t* view, float* out);
+/** @brief Radius in metres of the target on the floor; NaN when unknown. */
+float edgefirst_msgs_target_get_radius(const edgefirst_msgs_target_t* view);
+/** @brief Distance in metres to keep from position; 0 to go to it, NaN for the receiver's setting. */
+float edgefirst_msgs_target_get_standoff(const edgefirst_msgs_target_t* view);
+/** @brief Seconds since the target was last observed, 0 while observed; NaN when unknown. */
+float edgefirst_msgs_target_get_unseen(const edgefirst_msgs_target_t* view);
+/** @} */
+
+/**
+ * @brief Borrow raw CDR bytes from a standalone-owned handle.
+ * @param view Target handle
+ * @param out_len Receives the length in bytes when not NULL; 0 when NULL is
+ *        returned.
+ * @return Pointer borrowed from the CDR buffer, valid while the view lives.
+ *         NULL when @p view is NULL, and NULL with errno=EINVAL when
+ *         @p view is parent-borrowed.
+ */
+const uint8_t* edgefirst_msgs_target_as_cdr(const edgefirst_msgs_target_t* view, size_t* out_len);
+
+/* =========================================================================
  * edgefirst_msgs/CostmapStatus  (buffer-backed)
  * =========================================================================
  */
@@ -3693,6 +4075,7 @@ const uint8_t* edgefirst_msgs_vibration_as_cdr(const edgefirst_msgs_vibration_t*
 #define EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_POSE_EXTRAPOLATED 1u
 #define EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_SINGLE_SCAN       2u
 #define EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_CLASS_MISS        4u
+#define EDGEFIRST_MSGS_COSTMAP_STATUS_FLAG_OBSTRUCTED        8u
 /** pose_source values. */
 #define EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_UNKNOWN  0
 #define EDGEFIRST_MSGS_COSTMAP_STATUS_POSE_SOURCE_ODOMETRY 1
@@ -3722,7 +4105,8 @@ const uint8_t* edgefirst_msgs_vibration_as_cdr(const edgefirst_msgs_vibration_t*
  * changes, until the schema is finalized.
  *
  * The header stamp is the stamp of the source scan. Counters count from
- * reset_stamp. Unknown float fields are NaN; unknown enum fields are 0.
+ * reset_stamp. Unknown float fields are NaN; unknown enum fields are 0. A
+ * Reason with code 0 is no reason.
  */
 typedef struct edgefirst_msgs_costmap_status_t edgefirst_msgs_costmap_status_t;
 
@@ -3773,6 +4157,22 @@ uint8_t edgefirst_msgs_costmap_status_get_lidar_health(const edgefirst_msgs_cost
 uint8_t edgefirst_msgs_costmap_status_get_camera_health(const edgefirst_msgs_costmap_status_t* view);
 /** @brief One of the EDGEFIRST_MSGS_COSTMAP_STATUS_HEALTH_* values. */
 uint8_t edgefirst_msgs_costmap_status_get_imu_health(const edgefirst_msgs_costmap_status_t* view);
+int32_t edgefirst_msgs_costmap_status_get_map_stamp_sec(const edgefirst_msgs_costmap_status_t* view);
+uint32_t edgefirst_msgs_costmap_status_get_map_stamp_nanosec(const edgefirst_msgs_costmap_status_t* view);
+/**
+ * @brief Why the map last began again.
+ * @return Borrowed edgefirst_msgs_reason_t* whose lifetime is tied to the
+ *         CostmapStatus handle, or NULL when @p view is NULL (errno=EINVAL).
+ *
+ * @warning Do NOT pass the returned pointer to edgefirst_msgs_reason_free().
+ */
+const edgefirst_msgs_reason_t* edgefirst_msgs_costmap_status_get_last_change(const edgefirst_msgs_costmap_status_t* view);
+int32_t edgefirst_msgs_costmap_status_get_last_change_stamp_sec(const edgefirst_msgs_costmap_status_t* view);
+uint32_t edgefirst_msgs_costmap_status_get_last_change_stamp_nanosec(const edgefirst_msgs_costmap_status_t* view);
+/** @brief Distance in metres from the base inside which the floor is below the LiDAR's view; NaN when unknown. */
+float edgefirst_msgs_costmap_status_get_blind_range(const edgefirst_msgs_costmap_status_t* view);
+/** @brief Tracks published for this scan. */
+uint32_t edgefirst_msgs_costmap_status_get_tracks(const edgefirst_msgs_costmap_status_t* view);
 /** @} */
 
 /** @brief Borrow raw CDR bytes from the handle. */
@@ -3794,12 +4194,18 @@ const uint8_t* edgefirst_msgs_costmap_status_as_cdr(const edgefirst_msgs_costmap
 #define EDGEFIRST_MSGS_PLANNER_STATUS_STATE_REPLANNING   4
 #define EDGEFIRST_MSGS_PLANNER_STATUS_STATE_NO_PATH      5
 #define EDGEFIRST_MSGS_PLANNER_STATUS_STATE_GOAL_BLOCKED 6
+#define EDGEFIRST_MSGS_PLANNER_STATUS_STATE_GOAL_REFUSED 7
+#define EDGEFIRST_MSGS_PLANNER_STATUS_STATE_AT_TARGET    8
 /** speed_limit_term values. */
 #define EDGEFIRST_MSGS_PLANNER_STATUS_TERM_NONE              0
 #define EDGEFIRST_MSGS_PLANNER_STATUS_TERM_STOPPING_DISTANCE 1
 #define EDGEFIRST_MSGS_PLANNER_STATUS_TERM_TIME_TO_COLLISION 2
 #define EDGEFIRST_MSGS_PLANNER_STATUS_TERM_CLEARANCE         3
 #define EDGEFIRST_MSGS_PLANNER_STATUS_TERM_CURVATURE         4
+#define EDGEFIRST_MSGS_PLANNER_STATUS_TERM_YIELD             5
+#define EDGEFIRST_MSGS_PLANNER_STATUS_TERM_SEEN_FLOOR        6
+#define EDGEFIRST_MSGS_PLANNER_STATUS_TERM_TARGET            7
+#define EDGEFIRST_MSGS_PLANNER_STATUS_TERM_PASSAGE           8
 /** @} */
 
 /**
@@ -3813,7 +4219,9 @@ const uint8_t* edgefirst_msgs_costmap_status_as_cdr(const edgefirst_msgs_costmap
  *
  * The header stamp is the stamp of the scan behind the grid the plan was last
  * checked against. Counters count from reset_stamp. Unknown float fields are
- * NaN; unknown enum fields are 0.
+ * NaN; unknown enum fields are 0. A Reason with code 0 is no reason. A
+ * Target with state EDGEFIRST_MSGS_TARGET_STATE_NONE is no target.
+ * Positions are in the header frame.
  */
 typedef struct edgefirst_msgs_planner_status_t edgefirst_msgs_planner_status_t;
 
@@ -3856,10 +4264,831 @@ float edgefirst_msgs_planner_status_get_time_to_collision(const edgefirst_msgs_p
 uint8_t edgefirst_msgs_planner_status_get_state(const edgefirst_msgs_planner_status_t* view);
 /** @brief One of the EDGEFIRST_MSGS_PLANNER_STATUS_TERM_* values. */
 uint8_t edgefirst_msgs_planner_status_get_speed_limit_term(const edgefirst_msgs_planner_status_t* view);
+/** @brief Changes of the published path. */
+uint32_t edgefirst_msgs_planner_status_get_changes(const edgefirst_msgs_planner_status_t* view);
+/** @brief Changes of the published path with the code EDGEFIRST_MSGS_REASON_CODE_REROUTED. */
+uint32_t edgefirst_msgs_planner_status_get_reroutes(const edgefirst_msgs_planner_status_t* view);
+/** @brief Paths found and not taken because the current one was kept. */
+uint32_t edgefirst_msgs_planner_status_get_holds(const edgefirst_msgs_planner_status_t* view);
+/** @brief Length in metres of the published path; NaN when there is no path. */
+float edgefirst_msgs_planner_status_get_length(const edgefirst_msgs_planner_status_t* view);
+/** @brief Cost of the published path, in metres of free floor; NaN when there is no path. */
+float edgefirst_msgs_planner_status_get_cost(const edgefirst_msgs_planner_status_t* view);
+/**
+ * @brief Why the state is not EDGEFIRST_MSGS_PLANNER_STATUS_STATE_FOLLOWING; code 0 when it is.
+ * @return Borrowed edgefirst_msgs_reason_t* whose lifetime is tied to the
+ *         PlannerStatus handle, or NULL when @p view is NULL (errno=EINVAL).
+ *
+ * @warning Do NOT pass the returned pointer to edgefirst_msgs_reason_free().
+ */
+const edgefirst_msgs_reason_t* edgefirst_msgs_planner_status_get_cause(const edgefirst_msgs_planner_status_t* view);
+/**
+ * @brief Why the published path last changed.
+ * @return Borrowed edgefirst_msgs_reason_t* whose lifetime is tied to the
+ *         PlannerStatus handle, or NULL when @p view is NULL (errno=EINVAL).
+ *
+ * @warning Do NOT pass the returned pointer to edgefirst_msgs_reason_free().
+ */
+const edgefirst_msgs_reason_t* edgefirst_msgs_planner_status_get_last_change(const edgefirst_msgs_planner_status_t* view);
+int32_t edgefirst_msgs_planner_status_get_last_change_stamp_sec(const edgefirst_msgs_planner_status_t* view);
+uint32_t edgefirst_msgs_planner_status_get_last_change_stamp_nanosec(const edgefirst_msgs_planner_status_t* view);
+/** @brief Number of advisories. */
+uint32_t edgefirst_msgs_planner_status_get_advisories_len(const edgefirst_msgs_planner_status_t* view);
+/**
+ * @brief Get a borrowed view of the i-th advisory, soonest first.
+ * @param view PlannerStatus handle
+ * @param index Zero-based index (must be < edgefirst_msgs_planner_status_get_advisories_len(view))
+ * @return Borrowed edgefirst_msgs_reason_t* whose lifetime is tied to the
+ *         PlannerStatus handle, or NULL on error (errno=EINVAL for NULL
+ *         @p view or @p index out of range).
+ *
+ * @warning Do NOT pass the returned pointer to edgefirst_msgs_reason_free().
+ */
+const edgefirst_msgs_reason_t* edgefirst_msgs_planner_status_get_advisory(const edgefirst_msgs_planner_status_t* view, uint32_t index);
+/**
+ * @brief Nearest position a blocked or refused goal could be moved to; NaN components when there is none.
+ *
+ * Writes through each of @p x, @p y, @p z that is not NULL. Writes nothing
+ * when @p view is NULL.
+ */
+void edgefirst_msgs_planner_status_get_suggested_goal(const edgefirst_msgs_planner_status_t* view, double* x, double* y, double* z);
+/**
+ * @brief The target the planner holds, placed in the header frame; state EDGEFIRST_MSGS_TARGET_STATE_NONE when there is none.
+ * @return Borrowed edgefirst_msgs_target_t* whose lifetime is tied to the
+ *         PlannerStatus handle, or NULL when @p view is NULL (errno=EINVAL).
+ *
+ * @warning Do NOT pass the returned pointer to edgefirst_msgs_target_free().
+ */
+const edgefirst_msgs_target_t* edgefirst_msgs_planner_status_get_target(const edgefirst_msgs_planner_status_t* view);
 /** @} */
 
 /** @brief Borrow raw CDR bytes from the handle. */
 const uint8_t* edgefirst_msgs_planner_status_as_cdr(const edgefirst_msgs_planner_status_t* view, size_t* out_len);
+
+/* =========================================================================
+ * edgefirst_msgs/ObstacleTrack  (buffer-backed)
+ * =========================================================================
+ */
+/**
+ * @name ObstacleTrack constants
+ * @{
+ */
+/** state values. */
+#define EDGEFIRST_MSGS_OBSTACLE_TRACK_STATE_UNKNOWN   0
+#define EDGEFIRST_MSGS_OBSTACLE_TRACK_STATE_TENTATIVE 1
+#define EDGEFIRST_MSGS_OBSTACLE_TRACK_STATE_CONFIRMED 2
+#define EDGEFIRST_MSGS_OBSTACLE_TRACK_STATE_COASTING  3
+/** sources bitmask values. */
+#define EDGEFIRST_MSGS_OBSTACLE_TRACK_SOURCE_LIDAR  1
+#define EDGEFIRST_MSGS_OBSTACLE_TRACK_SOURCE_CAMERA 2
+#define EDGEFIRST_MSGS_OBSTACLE_TRACK_SOURCE_RADAR  4
+/** @} */
+
+/**
+ * @brief Opaque view over an edgefirst_msgs/ObstacleTrack CDR buffer.
+ *
+ * One object on the floor followed from scan to scan. Positions and
+ * velocities are in the frame of the header of the ObstacleTrackArray that
+ * carries the track. The z of a position is the height of the floor there.
+ *
+ * Experimental: draft schema for testing the navigation prototype; fields,
+ * constants and the CDR layout are likely to change, including breaking
+ * changes, until the schema is finalized.
+ *
+ * Unknown float fields are NaN; unknown enum fields are 0; an unknown label
+ * is "".
+ *
+ * A handle is either standalone-owned (returned by
+ * edgefirst_msgs_obstacle_track_from_cdr() and freed with
+ * edgefirst_msgs_obstacle_track_free()) or parent-borrowed (returned by
+ * edgefirst_msgs_obstacle_track_array_get_track()). A parent-borrowed handle is
+ * valid while the parent handle lives and must NOT be passed to
+ * edgefirst_msgs_obstacle_track_free(), which leaves it alone and sets
+ * errno=EINVAL.
+ */
+typedef struct edgefirst_msgs_obstacle_track_t edgefirst_msgs_obstacle_track_t;
+
+/**
+ * @brief Create an ObstacleTrack view from a standalone CDR buffer.
+ * @param data CDR encoded bytes (borrowed; must outlive the returned handle)
+ * @param len Length of data
+ * @return Opaque handle or NULL on error (errno: EINVAL for NULL data,
+ *         EBADMSG for malformed CDR). Free with edgefirst_msgs_obstacle_track_free().
+ */
+edgefirst_msgs_obstacle_track_t* edgefirst_msgs_obstacle_track_from_cdr(const uint8_t* data, size_t len);
+
+/**
+ * @brief Free an ObstacleTrack view returned by edgefirst_msgs_obstacle_track_from_cdr(). NULL-safe.
+ *
+ * A parent-borrowed handle is not freed; errno is set to EINVAL.
+ */
+void edgefirst_msgs_obstacle_track_free(edgefirst_msgs_obstacle_track_t* view);
+
+/**
+ * @name ObstacleTrack getters
+ * Each getter returns 0 (false for dynamic, NULL for label and
+ * prediction_sigma) when @p view is NULL.
+ * @{
+ */
+/** @brief Identity of the track. */
+uint32_t edgefirst_msgs_obstacle_track_get_id(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief The vision model's track of the same object; 0 when there is none. */
+uint32_t edgefirst_msgs_obstacle_track_get_camera_track_id(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief One of the EDGEFIRST_MSGS_OBSTACLE_TRACK_STATE_* values. */
+uint8_t edgefirst_msgs_obstacle_track_get_state(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief Bitmask of EDGEFIRST_MSGS_OBSTACLE_TRACK_SOURCE_* values. */
+uint8_t edgefirst_msgs_obstacle_track_get_sources(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief True when the object is expected to move. */
+bool edgefirst_msgs_obstacle_track_get_dynamic(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief Label of the object's class; borrowed from the CDR buffer, valid while the view lives. */
+const char* edgefirst_msgs_obstacle_track_get_label(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief Share of the track's points that carried the label, 0 to 1; NaN when unknown. */
+float edgefirst_msgs_obstacle_track_get_confidence(const edgefirst_msgs_obstacle_track_t* view);
+/**
+ * @brief Position of the centre of the track.
+ *
+ * Writes through each of @p x, @p y, @p z that is not NULL. Writes nothing
+ * when @p view is NULL.
+ */
+void edgefirst_msgs_obstacle_track_get_position(const edgefirst_msgs_obstacle_track_t* view, double* x, double* y, double* z);
+/**
+ * @brief Velocity in m/s; NaN components until known.
+ *
+ * Writes through each of @p x, @p y, @p z that is not NULL. Writes nothing
+ * when @p view is NULL.
+ */
+void edgefirst_msgs_obstacle_track_get_velocity(const edgefirst_msgs_obstacle_track_t* view, double* x, double* y, double* z);
+/**
+ * @brief Covariance of position in x and y, 2 by 2, row-major, in m².
+ * @param out Pointer to float[4] to receive the values. Nothing is written
+ *        when @p view or @p out is NULL.
+ */
+void edgefirst_msgs_obstacle_track_get_position_covariance(const edgefirst_msgs_obstacle_track_t* view, float* out);
+/**
+ * @brief Covariance of velocity in x and y, 2 by 2, row-major, in (m/s)².
+ * @param out Pointer to float[4] to receive the values. Nothing is written
+ *        when @p view or @p out is NULL.
+ */
+void edgefirst_msgs_obstacle_track_get_velocity_covariance(const edgefirst_msgs_obstacle_track_t* view, float* out);
+/** @brief Radius in metres of the circle on the floor that holds the object; NaN when unknown. */
+float edgefirst_msgs_obstacle_track_get_radius(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief Radius in metres the object's class is expected to have; NaN when unknown. */
+float edgefirst_msgs_obstacle_track_get_expected_radius(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief Length in metres, along heading, of the box on the floor that holds the object; NaN when unknown. */
+float edgefirst_msgs_obstacle_track_get_length(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief Width in metres, across heading, of the box on the floor that holds the object; NaN when unknown. */
+float edgefirst_msgs_obstacle_track_get_width(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief Direction of the box's length, in radians about z from the frame's x axis towards its y axis; NaN when unknown. */
+float edgefirst_msgs_obstacle_track_get_heading(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief Height in metres of the top of the object above the floor; NaN when unknown. */
+float edgefirst_msgs_obstacle_track_get_height(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief Obstacle points of this scan within the radius. */
+uint32_t edgefirst_msgs_obstacle_track_get_points(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief Seconds since the track began; NaN when unknown. */
+float edgefirst_msgs_obstacle_track_get_age(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief Seconds since the track was last matched to a measurement; NaN when unknown. */
+float edgefirst_msgs_obstacle_track_get_unseen(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief Seconds between the entries of prediction; 0 when there is no prediction. */
+float edgefirst_msgs_obstacle_track_get_prediction_step(const edgefirst_msgs_obstacle_track_t* view);
+/** @brief Number of predicted positions. */
+uint32_t edgefirst_msgs_obstacle_track_get_prediction_len(const edgefirst_msgs_obstacle_track_t* view);
+/**
+ * @brief Get the predicted position after @p index + 1 steps.
+ *
+ * Writes through each of @p x, @p y, @p z that is not NULL.
+ * @return 0 on success, -1 on error (errno=EINVAL for NULL @p view or
+ *         @p index out of range).
+ */
+int edgefirst_msgs_obstacle_track_get_prediction(const edgefirst_msgs_obstacle_track_t* view, uint32_t index, double* x, double* y, double* z);
+/**
+ * @brief Standard deviation in metres of each predicted position.
+ * @param out_len Receives the element count (may be NULL).
+ * @return Pointer borrowed from the CDR buffer, valid while the view lives.
+ */
+const float* edgefirst_msgs_obstacle_track_get_prediction_sigma(const edgefirst_msgs_obstacle_track_t* view, size_t* out_len);
+/** @} */
+
+/* =========================================================================
+ * edgefirst_msgs/ObstacleTrackArray  (buffer-backed)
+ * =========================================================================
+ */
+/**
+ * @brief Opaque view over an edgefirst_msgs/ObstacleTrackArray CDR buffer.
+ *
+ * The tracks of one scan.
+ *
+ * Experimental: draft schema for testing the navigation prototype; fields,
+ * constants and the CDR layout are likely to change, including breaking
+ * changes, until the schema is finalized.
+ *
+ * The header stamp is the stamp of the source scan. The header frame_id is
+ * the frame the tracks are expressed in.
+ */
+typedef struct edgefirst_msgs_obstacle_track_array_t edgefirst_msgs_obstacle_track_array_t;
+
+/**
+ * @brief Create an ObstacleTrackArray view from CDR bytes.
+ * @param data CDR encoded bytes (borrowed; must outlive the returned handle)
+ * @param len Length of data
+ * @return Opaque handle or NULL on error (errno: EINVAL for NULL data,
+ *         EBADMSG for malformed CDR). Free with edgefirst_msgs_obstacle_track_array_free().
+ */
+edgefirst_msgs_obstacle_track_array_t* edgefirst_msgs_obstacle_track_array_from_cdr(const uint8_t* data, size_t len);
+
+/** @brief Free an ObstacleTrackArray view. NULL-safe. */
+void edgefirst_msgs_obstacle_track_array_free(edgefirst_msgs_obstacle_track_array_t* view);
+
+/**
+ * @name ObstacleTrackArray getters
+ * Each getter returns 0 (or NULL for frame_id) when @p view is NULL.
+ * @{
+ */
+int32_t edgefirst_msgs_obstacle_track_array_get_stamp_sec(const edgefirst_msgs_obstacle_track_array_t* view);
+uint32_t edgefirst_msgs_obstacle_track_array_get_stamp_nanosec(const edgefirst_msgs_obstacle_track_array_t* view);
+/** @brief Header frame_id; borrowed from the CDR buffer, valid while the view lives. */
+const char* edgefirst_msgs_obstacle_track_array_get_frame_id(const edgefirst_msgs_obstacle_track_array_t* view);
+/** @brief Number of tracks. */
+uint32_t edgefirst_msgs_obstacle_track_array_get_tracks_len(const edgefirst_msgs_obstacle_track_array_t* view);
+/**
+ * @brief Get a borrowed view of the i-th track.
+ * @param view ObstacleTrackArray handle
+ * @param index Zero-based index (must be < edgefirst_msgs_obstacle_track_array_get_tracks_len(view))
+ * @return Borrowed edgefirst_msgs_obstacle_track_t* whose lifetime is tied to the
+ *         ObstacleTrackArray handle, or NULL on error (errno=EINVAL for NULL
+ *         @p view or @p index out of range).
+ *
+ * @warning Do NOT pass the returned pointer to edgefirst_msgs_obstacle_track_free().
+ */
+const edgefirst_msgs_obstacle_track_t* edgefirst_msgs_obstacle_track_array_get_track(const edgefirst_msgs_obstacle_track_array_t* view, uint32_t index);
+/** @} */
+
+/** @brief Borrow raw CDR bytes from the handle. */
+const uint8_t* edgefirst_msgs_obstacle_track_array_as_cdr(const edgefirst_msgs_obstacle_track_array_t* view, size_t* out_len);
+
+/* =========================================================================
+ * edgefirst_msgs/Passage  (buffer-backed)
+ * =========================================================================
+ */
+/**
+ * @name Passage constants
+ * @{
+ */
+/** kind values. */
+#define EDGEFIRST_MSGS_PASSAGE_KIND_UNKNOWN        0
+#define EDGEFIRST_MSGS_PASSAGE_KIND_OPENING        1
+#define EDGEFIRST_MSGS_PASSAGE_KIND_SWING          2
+#define EDGEFIRST_MSGS_PASSAGE_KIND_DOUBLE_SWING   3
+#define EDGEFIRST_MSGS_PASSAGE_KIND_SLIDING        4
+#define EDGEFIRST_MSGS_PASSAGE_KIND_DOUBLE_SLIDING 5
+#define EDGEFIRST_MSGS_PASSAGE_KIND_RISING         6
+#define EDGEFIRST_MSGS_PASSAGE_KIND_REVOLVING      7
+/** state values. */
+#define EDGEFIRST_MSGS_PASSAGE_STATE_UNKNOWN     0
+#define EDGEFIRST_MSGS_PASSAGE_STATE_CLOSED      1
+#define EDGEFIRST_MSGS_PASSAGE_STATE_OPENING     2
+#define EDGEFIRST_MSGS_PASSAGE_STATE_OPEN        3
+#define EDGEFIRST_MSGS_PASSAGE_STATE_CLOSING     4
+#define EDGEFIRST_MSGS_PASSAGE_STATE_PARTLY_OPEN 5
+/** sources bitmask values. */
+#define EDGEFIRST_MSGS_PASSAGE_SOURCE_LIDAR      1
+#define EDGEFIRST_MSGS_PASSAGE_SOURCE_CAMERA     2
+#define EDGEFIRST_MSGS_PASSAGE_SOURCE_RADAR      4
+#define EDGEFIRST_MSGS_PASSAGE_SOURCE_MARKER     8
+#define EDGEFIRST_MSGS_PASSAGE_SOURCE_RADIO      16
+#define EDGEFIRST_MSGS_PASSAGE_SOURCE_OPERATOR   32
+#define EDGEFIRST_MSGS_PASSAGE_SOURCE_MAP        64
+#define EDGEFIRST_MSGS_PASSAGE_SOURCE_CONTROLLER 128
+/** opens values. */
+#define EDGEFIRST_MSGS_PASSAGE_OPENS_UNKNOWN     0
+#define EDGEFIRST_MSGS_PASSAGE_OPENS_ON_APPROACH 1
+#define EDGEFIRST_MSGS_PASSAGE_OPENS_ON_REQUEST  2
+#define EDGEFIRST_MSGS_PASSAGE_OPENS_BY_PUSH     3
+#define EDGEFIRST_MSGS_PASSAGE_OPENS_BY_PERSON   4
+#define EDGEFIRST_MSGS_PASSAGE_OPENS_NEVER       5
+/** @} */
+
+/**
+ * @brief Opaque view over an edgefirst_msgs/Passage CDR buffer.
+ *
+ * A way through that can be open or closed: a door, a gate, a lift door or a
+ * barrier. start and end are on the floor, in the frame of the header of the
+ * PassageArray that carries the passage.
+ *
+ * Experimental: draft schema for testing the navigation prototype; fields,
+ * constants and the CDR layout are likely to change, including breaking
+ * changes, until the schema is finalized.
+ *
+ * Unknown float fields are NaN; unknown enum fields are 0; an unknown label
+ * is "".
+ *
+ * A handle is either standalone-owned (returned by
+ * edgefirst_msgs_passage_from_cdr() and freed with
+ * edgefirst_msgs_passage_free()) or parent-borrowed (returned by
+ * edgefirst_msgs_passage_array_get_passage()). A parent-borrowed handle is
+ * valid while the parent handle lives and must NOT be passed to
+ * edgefirst_msgs_passage_free(), which leaves it alone and sets
+ * errno=EINVAL.
+ */
+typedef struct edgefirst_msgs_passage_t edgefirst_msgs_passage_t;
+
+/**
+ * @brief Create a Passage view from a standalone CDR buffer.
+ * @param data CDR encoded bytes (borrowed; must outlive the returned handle)
+ * @param len Length of data
+ * @return Opaque handle or NULL on error (errno: EINVAL for NULL data,
+ *         EBADMSG for malformed CDR). Free with edgefirst_msgs_passage_free().
+ */
+edgefirst_msgs_passage_t* edgefirst_msgs_passage_from_cdr(const uint8_t* data, size_t len);
+
+/**
+ * @brief Free a Passage view returned by edgefirst_msgs_passage_from_cdr(). NULL-safe.
+ *
+ * A parent-borrowed handle is not freed; errno is set to EINVAL.
+ */
+void edgefirst_msgs_passage_free(edgefirst_msgs_passage_t* view);
+
+/**
+ * @name Passage getters
+ * Each getter returns 0 (NULL for label) when @p view is NULL.
+ * @{
+ */
+/** @brief Identity of the passage, chosen by its publisher. */
+uint32_t edgefirst_msgs_passage_get_id(const edgefirst_msgs_passage_t* view);
+/** @brief One of the EDGEFIRST_MSGS_PASSAGE_KIND_* values. */
+uint8_t edgefirst_msgs_passage_get_kind(const edgefirst_msgs_passage_t* view);
+/** @brief One of the EDGEFIRST_MSGS_PASSAGE_STATE_* values. */
+uint8_t edgefirst_msgs_passage_get_state(const edgefirst_msgs_passage_t* view);
+/** @brief Bitmask of EDGEFIRST_MSGS_PASSAGE_SOURCE_* values. */
+uint8_t edgefirst_msgs_passage_get_sources(const edgefirst_msgs_passage_t* view);
+/** @brief One of the EDGEFIRST_MSGS_PASSAGE_OPENS_* values. */
+uint8_t edgefirst_msgs_passage_get_opens(const edgefirst_msgs_passage_t* view);
+/** @brief Label of the passage's class; borrowed from the CDR buffer, valid while the view lives. */
+const char* edgefirst_msgs_passage_get_label(const edgefirst_msgs_passage_t* view);
+/** @brief Confidence from 0 to 1 that there is a passage here; NaN when unknown. */
+float edgefirst_msgs_passage_get_confidence(const edgefirst_msgs_passage_t* view);
+/**
+ * @brief First end of the opening; NaN components when unknown.
+ *
+ * Writes through each of @p x, @p y, @p z that is not NULL. Writes nothing
+ * when @p view is NULL.
+ */
+void edgefirst_msgs_passage_get_start(const edgefirst_msgs_passage_t* view, double* x, double* y, double* z);
+/**
+ * @brief Second end of the opening; NaN components when unknown.
+ *
+ * Writes through each of @p x, @p y, @p z that is not NULL. Writes nothing
+ * when @p view is NULL.
+ */
+void edgefirst_msgs_passage_get_end(const edgefirst_msgs_passage_t* view, double* x, double* y, double* z);
+/** @brief Width in metres open now; NaN when unknown. */
+float edgefirst_msgs_passage_get_clear_width(const edgefirst_msgs_passage_t* view);
+/**
+ * @brief Angle in radians a leaf turns about its hinge from closed to fully open; NaN when unknown.
+ *
+ * Positive when the leaf at start opens to the left of the line from start
+ * to end. 0 when no leaf swings.
+ */
+float edgefirst_msgs_passage_get_swing(const edgefirst_msgs_passage_t* view);
+/** @brief Angle in radians a leaf is turned from closed now, signed as swing; NaN when unknown. */
+float edgefirst_msgs_passage_get_angle(const edgefirst_msgs_passage_t* view);
+/** @brief Seconds since the passage was last observed; NaN when unknown. */
+float edgefirst_msgs_passage_get_unseen(const edgefirst_msgs_passage_t* view);
+/** @brief Seconds since state last changed; NaN when unknown. */
+float edgefirst_msgs_passage_get_since_change(const edgefirst_msgs_passage_t* view);
+/** @} */
+
+/* =========================================================================
+ * edgefirst_msgs/PassageArray  (buffer-backed)
+ * =========================================================================
+ */
+/**
+ * @brief Opaque view over an edgefirst_msgs/PassageArray CDR buffer.
+ *
+ * Every passage one source knows.
+ *
+ * Experimental: draft schema for testing the navigation prototype; fields,
+ * constants and the CDR layout are likely to change, including breaking
+ * changes, until the schema is finalized.
+ *
+ * The header stamp is the time the states are for. The header frame_id is
+ * the frame the passages are expressed in. A passage absent from a later
+ * array of the same source is no longer known to it.
+ */
+typedef struct edgefirst_msgs_passage_array_t edgefirst_msgs_passage_array_t;
+
+/**
+ * @brief Create a PassageArray view from CDR bytes.
+ * @param data CDR encoded bytes (borrowed; must outlive the returned handle)
+ * @param len Length of data
+ * @return Opaque handle or NULL on error (errno: EINVAL for NULL data,
+ *         EBADMSG for malformed CDR). Free with edgefirst_msgs_passage_array_free().
+ */
+edgefirst_msgs_passage_array_t* edgefirst_msgs_passage_array_from_cdr(const uint8_t* data, size_t len);
+
+/** @brief Free a PassageArray view. NULL-safe. */
+void edgefirst_msgs_passage_array_free(edgefirst_msgs_passage_array_t* view);
+
+/**
+ * @name PassageArray getters
+ * Each getter returns 0 (or NULL for frame_id and source) when @p view is NULL.
+ * @{
+ */
+int32_t edgefirst_msgs_passage_array_get_stamp_sec(const edgefirst_msgs_passage_array_t* view);
+uint32_t edgefirst_msgs_passage_array_get_stamp_nanosec(const edgefirst_msgs_passage_array_t* view);
+/** @brief Header frame_id; borrowed from the CDR buffer, valid while the view lives. */
+const char* edgefirst_msgs_passage_array_get_frame_id(const edgefirst_msgs_passage_array_t* view);
+/** @brief Name of the publisher; borrowed from the CDR buffer, valid while the view lives. */
+const char* edgefirst_msgs_passage_array_get_source(const edgefirst_msgs_passage_array_t* view);
+/** @brief Number of passages. */
+uint32_t edgefirst_msgs_passage_array_get_passages_len(const edgefirst_msgs_passage_array_t* view);
+/**
+ * @brief Get a borrowed view of the i-th passage.
+ * @param view PassageArray handle
+ * @param index Zero-based index (must be < edgefirst_msgs_passage_array_get_passages_len(view))
+ * @return Borrowed edgefirst_msgs_passage_t* whose lifetime is tied to the
+ *         PassageArray handle, or NULL on error (errno=EINVAL for NULL
+ *         @p view or @p index out of range).
+ *
+ * @warning Do NOT pass the returned pointer to edgefirst_msgs_passage_free().
+ */
+const edgefirst_msgs_passage_t* edgefirst_msgs_passage_array_get_passage(const edgefirst_msgs_passage_array_t* view, uint32_t index);
+/** @} */
+
+/** @brief Borrow raw CDR bytes from the handle. */
+const uint8_t* edgefirst_msgs_passage_array_as_cdr(const edgefirst_msgs_passage_array_t* view, size_t* out_len);
+
+/* =========================================================================
+ * edgefirst_msgs/SurfaceGrid  (buffer-backed)
+ * =========================================================================
+ */
+/**
+ * @name SurfaceGrid constants
+ * @{
+ */
+/** cost values. */
+#define EDGEFIRST_MSGS_SURFACE_GRID_COST_FREE       0
+#define EDGEFIRST_MSGS_SURFACE_GRID_COST_IMPASSABLE 100
+/** data values. */
+#define EDGEFIRST_MSGS_SURFACE_GRID_CLASS_UNKNOWN 255
+/** @} */
+
+/**
+ * @brief Opaque view over an edgefirst_msgs/SurfaceGrid CDR buffer.
+ *
+ * The class of floor surface in each cell of a costmap grid.
+ *
+ * Experimental: draft schema for testing the navigation prototype; fields,
+ * constants and the CDR layout are likely to change, including breaking
+ * changes, until the schema is finalized.
+ *
+ * The header stamp is the stamp of the source scan. The header frame_id is
+ * the frame the grid is expressed in. info describes the same cells as the
+ * costmap grid of the same stamp. labels and cost have the same length.
+ */
+typedef struct edgefirst_msgs_surface_grid_t edgefirst_msgs_surface_grid_t;
+
+/**
+ * @brief Create a SurfaceGrid view from CDR bytes.
+ * @param data CDR encoded bytes (borrowed; must outlive the returned handle)
+ * @param len Length of data
+ * @return Opaque handle or NULL on error (errno: EINVAL for NULL data,
+ *         EBADMSG for malformed CDR). Free with edgefirst_msgs_surface_grid_free().
+ */
+edgefirst_msgs_surface_grid_t* edgefirst_msgs_surface_grid_from_cdr(const uint8_t* data, size_t len);
+
+/** @brief Free a SurfaceGrid view. NULL-safe. */
+void edgefirst_msgs_surface_grid_free(edgefirst_msgs_surface_grid_t* view);
+
+/**
+ * @name SurfaceGrid getters
+ * Each getter returns 0 (or NULL for pointers) when @p view is NULL.
+ * @{
+ */
+int32_t edgefirst_msgs_surface_grid_get_stamp_sec(const edgefirst_msgs_surface_grid_t* view);
+uint32_t edgefirst_msgs_surface_grid_get_stamp_nanosec(const edgefirst_msgs_surface_grid_t* view);
+/** @brief Header frame_id; borrowed from the CDR buffer, valid while the view lives. */
+const char* edgefirst_msgs_surface_grid_get_frame_id(const edgefirst_msgs_surface_grid_t* view);
+/**
+ * @brief Get the MapMetaData info block of the grid.
+ *
+ * Writes through each output pointer that is not NULL. Writes nothing when
+ * @p view is NULL.
+ */
+void edgefirst_msgs_surface_grid_get_info(
+    const edgefirst_msgs_surface_grid_t* view,
+    int32_t* map_load_time_sec, uint32_t* map_load_time_nanosec,
+    float* resolution, uint32_t* width, uint32_t* height,
+    double* origin_px, double* origin_py, double* origin_pz,
+    double* origin_ox, double* origin_oy, double* origin_oz, double* origin_ow);
+/** @brief Number of surface class labels. */
+uint32_t edgefirst_msgs_surface_grid_get_labels_len(const edgefirst_msgs_surface_grid_t* view);
+/**
+ * @brief Get the label of the surface class at @p index.
+ * @return String borrowed from the CDR buffer, valid while the view lives,
+ *         or NULL when @p view is NULL or @p index is out of range
+ *         (errno=EINVAL for an index out of range).
+ */
+const char* edgefirst_msgs_surface_grid_get_label(const edgefirst_msgs_surface_grid_t* view, uint32_t index);
+/**
+ * @brief Cost of crossing each class, indexed as the labels.
+ * @param out_len Receives the element count (may be NULL).
+ * @return Pointer borrowed from the CDR buffer, valid while the view lives.
+ */
+const uint8_t* edgefirst_msgs_surface_grid_get_cost(const edgefirst_msgs_surface_grid_t* view, size_t* out_len);
+/**
+ * @brief Index into the labels of each cell's class, row-major from the grid's origin.
+ * @param out_len Receives the element count (may be NULL).
+ * @return Pointer borrowed from the CDR buffer, valid while the view lives.
+ */
+const uint8_t* edgefirst_msgs_surface_grid_get_data(const edgefirst_msgs_surface_grid_t* view, size_t* out_len);
+/** @} */
+
+/** @brief Borrow raw CDR bytes from the handle. */
+const uint8_t* edgefirst_msgs_surface_grid_as_cdr(const edgefirst_msgs_surface_grid_t* view, size_t* out_len);
+
+/* =========================================================================
+ * edgefirst_msgs/LidarInfo  (buffer-backed)
+ * =========================================================================
+ */
+/**
+ * @name LidarInfo constants
+ * @{
+ */
+/** time_sync values. */
+#define EDGEFIRST_MSGS_LIDAR_INFO_TIME_SYNC_UNKNOWN 0
+#define EDGEFIRST_MSGS_LIDAR_INFO_TIME_SYNC_NONE    1
+#define EDGEFIRST_MSGS_LIDAR_INFO_TIME_SYNC_PTP     2
+#define EDGEFIRST_MSGS_LIDAR_INFO_TIME_SYNC_GPTP    3
+/** @} */
+
+/**
+ * @brief Opaque view over an edgefirst_msgs/LidarInfo CDR buffer.
+ *
+ * What a LiDAR is, how it is configured and what it is known to do.
+ *
+ * Experimental: draft schema for testing the navigation prototype; fields,
+ * constants and the CDR layout are likely to change, including breaking
+ * changes, until the schema is finalized.
+ *
+ * The header frame_id is the frame of the sensor's points. Angles are in
+ * radians in that frame: azimuth about z from x towards y, elevation up from
+ * the x-y plane. Unknown text is "", unknown float fields are NaN, unknown
+ * counts and enum fields are 0.
+ */
+typedef struct edgefirst_msgs_lidar_info_t edgefirst_msgs_lidar_info_t;
+
+/**
+ * @brief Create a LidarInfo view from CDR bytes.
+ * @param data CDR encoded bytes (borrowed; must outlive the returned handle)
+ * @param len Length of data
+ * @return Opaque handle or NULL on error (errno: EINVAL for NULL data,
+ *         EBADMSG for malformed CDR). Free with edgefirst_msgs_lidar_info_free().
+ */
+edgefirst_msgs_lidar_info_t* edgefirst_msgs_lidar_info_from_cdr(const uint8_t* data, size_t len);
+
+/** @brief Free a LidarInfo view. NULL-safe. */
+void edgefirst_msgs_lidar_info_free(edgefirst_msgs_lidar_info_t* view);
+
+/**
+ * @name LidarInfo getters
+ * Each getter returns 0 (or NULL for pointers) when @p view is NULL. Strings
+ * and arrays are borrowed from the CDR buffer and valid while the view lives.
+ * @{
+ */
+int32_t edgefirst_msgs_lidar_info_get_stamp_sec(const edgefirst_msgs_lidar_info_t* view);
+uint32_t edgefirst_msgs_lidar_info_get_stamp_nanosec(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Header frame_id. */
+const char* edgefirst_msgs_lidar_info_get_frame_id(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Family of the device. */
+const char* edgefirst_msgs_lidar_info_get_family(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Model of the device. */
+const char* edgefirst_msgs_lidar_info_get_model(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Serial number of the device. */
+const char* edgefirst_msgs_lidar_info_get_serial(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Firmware version of the device. */
+const char* edgefirst_msgs_lidar_info_get_firmware(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Number of parameter names. */
+uint32_t edgefirst_msgs_lidar_info_get_parameter_names_len(const edgefirst_msgs_lidar_info_t* view);
+/**
+ * @brief Get the parameter name at @p index.
+ * @return Borrowed string, or NULL when @p view is NULL or @p index is out
+ *         of range (errno=EINVAL for an index out of range).
+ */
+const char* edgefirst_msgs_lidar_info_get_parameter_name(const edgefirst_msgs_lidar_info_t* view, uint32_t index);
+/** @brief Number of parameter values. */
+uint32_t edgefirst_msgs_lidar_info_get_parameter_values_len(const edgefirst_msgs_lidar_info_t* view);
+/**
+ * @brief Get the value, as text, of the parameter at @p index.
+ * @return Borrowed string, or NULL when @p view is NULL or @p index is out
+ *         of range (errno=EINVAL for an index out of range).
+ */
+const char* edgefirst_msgs_lidar_info_get_parameter_value(const edgefirst_msgs_lidar_info_t* view, uint32_t index);
+/** @brief One of the EDGEFIRST_MSGS_LIDAR_INFO_TIME_SYNC_* values. */
+uint8_t edgefirst_msgs_lidar_info_get_time_sync(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Scans per second; NaN when unknown. */
+float edgefirst_msgs_lidar_info_get_scan_rate(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Seconds from the first point of a scan to its last; NaN when unknown. */
+float edgefirst_msgs_lidar_info_get_scan_duration(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Most points a scan holds. */
+uint32_t edgefirst_msgs_lidar_info_get_points(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Points in a row of an organized scan; 0 when the scan is not organized. */
+uint32_t edgefirst_msgs_lidar_info_get_columns(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Rows of an organized scan; 0 when the scan is not organized. */
+uint32_t edgefirst_msgs_lidar_info_get_rows(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Returns kept for each ray. */
+uint8_t edgefirst_msgs_lidar_info_get_returns(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Nearest range measured, in metres; NaN when unknown. */
+float edgefirst_msgs_lidar_info_get_range_min(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Farthest range measured, in metres; NaN when unknown. */
+float edgefirst_msgs_lidar_info_get_range_max(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Lower bound of the horizontal field of view, in radians; NaN when unknown. */
+float edgefirst_msgs_lidar_info_get_azimuth_min(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Upper bound of the horizontal field of view, in radians; NaN when unknown. */
+float edgefirst_msgs_lidar_info_get_azimuth_max(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Lower bound of the vertical field of view where it is widest, in radians; NaN when unknown. */
+float edgefirst_msgs_lidar_info_get_elevation_min(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Upper bound of the vertical field of view where it is widest, in radians; NaN when unknown. */
+float edgefirst_msgs_lidar_info_get_elevation_max(const edgefirst_msgs_lidar_info_t* view);
+/** @brief Angle in radians between the entries of elevation_low and elevation_high; 0 when the field of view is a rectangle. */
+float edgefirst_msgs_lidar_info_get_azimuth_step(const edgefirst_msgs_lidar_info_t* view);
+/**
+ * @brief Lowest ray at azimuth_min, azimuth_min + azimuth_step, and so on, in radians.
+ * @param out_len Receives the element count (may be NULL).
+ */
+const float* edgefirst_msgs_lidar_info_get_elevation_low(const edgefirst_msgs_lidar_info_t* view, size_t* out_len);
+/**
+ * @brief Highest ray at the same azimuths as elevation_low, in radians.
+ * @param out_len Receives the element count (may be NULL).
+ */
+const float* edgefirst_msgs_lidar_info_get_elevation_high(const edgefirst_msgs_lidar_info_t* view, size_t* out_len);
+/** @} */
+
+/** @brief Borrow raw CDR bytes from the handle. */
+const uint8_t* edgefirst_msgs_lidar_info_as_cdr(const edgefirst_msgs_lidar_info_t* view, size_t* out_len);
+
+/* =========================================================================
+ * edgefirst_msgs/ControllerStatus  (buffer-backed)
+ * =========================================================================
+ */
+/**
+ * @name ControllerStatus constants
+ * @{
+ */
+/** mode values. */
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_MODE_UNKNOWN 0
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_MODE_WATCH   1
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_MODE_DRIVE   2
+/** state values. */
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_UNKNOWN    0
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_IDLE       1
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_FOLLOWING  2
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_YIELDING   3
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_BLOCKED    4
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_ARRIVED    5
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_PAUSED     6
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_HOLDING    7
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_AT_PASSAGE 8
+/** owner values. */
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_OWNER_NONE          0
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_OWNER_NAVIGATION    1
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_OWNER_FOLLOW        2
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_OWNER_TELEOP        3
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_OWNER_OPERATOR_STOP 4
+/** robot_mode values. */
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_ROBOT_MODE_UNKNOWN 0
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_ROBOT_MODE_MANUAL  1
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_ROBOT_MODE_AUTO    2
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_ROBOT_MODE_HOLD    3
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_ROBOT_MODE_ESTOP   4
+/** verdict values. */
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_VERDICT_UNKNOWN 0
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_VERDICT_ADMIT   1
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_VERDICT_SLOWED  2
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_VERDICT_STOPPED 3
+/** speed_cap_term values. */
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_TERM_NONE        0
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_TERM_ROBOT_LIMIT 1
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_TERM_PLANNER     2
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_TERM_CURVATURE   3
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_TERM_CLEARANCE   4
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_TERM_APPROACH    5
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_TERM_GUARD       6
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_TERM_TARGET      7
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_TERM_SEEN_FLOOR  8
+#define EDGEFIRST_MSGS_CONTROLLER_STATUS_TERM_PASSAGE     9
+/** @} */
+
+/**
+ * @brief Opaque view over an edgefirst_msgs/ControllerStatus CDR buffer.
+ *
+ * Counters and state published by the controller service each control cycle.
+ *
+ * Experimental: draft schema for testing the navigation prototype; fields,
+ * constants and the CDR layout are likely to change, including breaking
+ * changes, until the schema is finalized.
+ *
+ * The header stamp is the time of the control cycle. The header frame_id is
+ * the frame of the robot's base; the twists are expressed in it. Counters
+ * count from reset_stamp. Unknown float fields are NaN; unknown enum fields
+ * are 0. A Reason with code 0 is no reason.
+ */
+typedef struct edgefirst_msgs_controller_status_t edgefirst_msgs_controller_status_t;
+
+/**
+ * @brief Create a ControllerStatus view from CDR bytes.
+ * @param data CDR encoded bytes (borrowed; must outlive the returned handle)
+ * @param len Length of data
+ * @return Opaque handle or NULL on error (errno: EINVAL for NULL data,
+ *         EBADMSG for malformed CDR). Free with edgefirst_msgs_controller_status_free().
+ */
+edgefirst_msgs_controller_status_t* edgefirst_msgs_controller_status_from_cdr(const uint8_t* data, size_t len);
+
+/** @brief Free a ControllerStatus view. NULL-safe. */
+void edgefirst_msgs_controller_status_free(edgefirst_msgs_controller_status_t* view);
+
+/**
+ * @name ControllerStatus getters
+ * Each getter returns 0 (or NULL for frame_id) when @p view is NULL.
+ * @{
+ */
+int32_t edgefirst_msgs_controller_status_get_stamp_sec(const edgefirst_msgs_controller_status_t* view);
+uint32_t edgefirst_msgs_controller_status_get_stamp_nanosec(const edgefirst_msgs_controller_status_t* view);
+/** @brief Header frame_id; borrowed from the CDR buffer, valid while the view lives. */
+const char* edgefirst_msgs_controller_status_get_frame_id(const edgefirst_msgs_controller_status_t* view);
+int32_t edgefirst_msgs_controller_status_get_reset_stamp_sec(const edgefirst_msgs_controller_status_t* view);
+uint32_t edgefirst_msgs_controller_status_get_reset_stamp_nanosec(const edgefirst_msgs_controller_status_t* view);
+/** @brief Commands stopped by the guard. */
+uint32_t edgefirst_msgs_controller_status_get_stops(const edgefirst_msgs_controller_status_t* view);
+/** @brief Commands slowed by the guard. */
+uint32_t edgefirst_msgs_controller_status_get_slowdowns(const edgefirst_msgs_controller_status_t* view);
+/** @brief Times the robot stopped short to let a tracked obstacle pass. */
+uint32_t edgefirst_msgs_controller_status_get_waits(const edgefirst_msgs_controller_status_t* view);
+/** @brief Times the supervisor entered EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_BLOCKED. */
+uint32_t edgefirst_msgs_controller_status_get_blocks(const edgefirst_msgs_controller_status_t* view);
+/** @brief One of the EDGEFIRST_MSGS_CONTROLLER_STATUS_MODE_* values. */
+uint8_t edgefirst_msgs_controller_status_get_mode(const edgefirst_msgs_controller_status_t* view);
+/** @brief One of the EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_* values. */
+uint8_t edgefirst_msgs_controller_status_get_state(const edgefirst_msgs_controller_status_t* view);
+/** @brief One of the EDGEFIRST_MSGS_CONTROLLER_STATUS_OWNER_* values. */
+uint8_t edgefirst_msgs_controller_status_get_owner(const edgefirst_msgs_controller_status_t* view);
+/** @brief One of the EDGEFIRST_MSGS_CONTROLLER_STATUS_ROBOT_MODE_* values. */
+uint8_t edgefirst_msgs_controller_status_get_robot_mode(const edgefirst_msgs_controller_status_t* view);
+/** @brief One of the EDGEFIRST_MSGS_CONTROLLER_STATUS_VERDICT_* values. */
+uint8_t edgefirst_msgs_controller_status_get_verdict(const edgefirst_msgs_controller_status_t* view);
+/** @brief One of the EDGEFIRST_MSGS_CONTROLLER_STATUS_TERM_* values. */
+uint8_t edgefirst_msgs_controller_status_get_speed_cap_term(const edgefirst_msgs_controller_status_t* view);
+/** @brief Speed in m/s the follower is held to; NaN when there is none. */
+float edgefirst_msgs_controller_status_get_speed_cap(const edgefirst_msgs_controller_status_t* view);
+/** @brief Distance in metres the swept footprint is clear for; NaN when unknown. */
+float edgefirst_msgs_controller_status_get_free_distance(const edgefirst_msgs_controller_status_t* view);
+/** @brief Distance in metres of the base from the path; NaN when there is no path. */
+float edgefirst_msgs_controller_status_get_cross_track_error(const edgefirst_msgs_controller_status_t* view);
+/** @brief Distance in metres from the base to the goal; NaN when there is no goal. */
+float edgefirst_msgs_controller_status_get_goal_distance(const edgefirst_msgs_controller_status_t* view);
+/** @brief Bearing in radians of the target's position from the way the base faces, positive to the left; NaN when there is no target. */
+float edgefirst_msgs_controller_status_get_target_bearing(const edgefirst_msgs_controller_status_t* view);
+/**
+ * @brief Command asked for by the owner; NaN components when there is none.
+ *
+ * Linear components are in m/s and angular components in rad/s. Writes
+ * through each output pointer that is not NULL. Writes nothing when
+ * @p view is NULL.
+ */
+void edgefirst_msgs_controller_status_get_requested(const edgefirst_msgs_controller_status_t* view,
+    double* lx, double* ly, double* lz,
+    double* ax, double* ay, double* az);
+/**
+ * @brief Command sent to the robot; NaN components when there is none.
+ *
+ * Linear components are in m/s and angular components in rad/s. Writes
+ * through each output pointer that is not NULL. Writes nothing when
+ * @p view is NULL.
+ */
+void edgefirst_msgs_controller_status_get_sent(const edgefirst_msgs_controller_status_t* view,
+    double* lx, double* ly, double* lz,
+    double* ax, double* ay, double* az);
+/**
+ * @brief Motion the robot reports; NaN components when unknown.
+ *
+ * Linear components are in m/s and angular components in rad/s. Writes
+ * through each output pointer that is not NULL. Writes nothing when
+ * @p view is NULL.
+ */
+void edgefirst_msgs_controller_status_get_measured(const edgefirst_msgs_controller_status_t* view,
+    double* lx, double* ly, double* lz,
+    double* ax, double* ay, double* az);
+/**
+ * @brief Why the latest command was stopped or slowed, or why the state is not EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_FOLLOWING; code 0 when neither.
+ * @return Borrowed edgefirst_msgs_reason_t* whose lifetime is tied to the
+ *         ControllerStatus handle, or NULL when @p view is NULL (errno=EINVAL).
+ *
+ * @warning Do NOT pass the returned pointer to edgefirst_msgs_reason_free().
+ */
+const edgefirst_msgs_reason_t* edgefirst_msgs_controller_status_get_reason(const edgefirst_msgs_controller_status_t* view);
+/** @} */
+
+/** @brief Borrow raw CDR bytes from the handle. */
+const uint8_t* edgefirst_msgs_controller_status_as_cdr(const edgefirst_msgs_controller_status_t* view, size_t* out_len);
 
 /* ============================================================================
  * edgefirst_msgs - Mask (builder, 3.2.0+)
@@ -4212,6 +5441,208 @@ int  edgefirst_msgs_vibration_builder_encode_into(edgefirst_msgs_vibration_build
                                        size_t* out_len);
 
 /* ============================================================================
+ * edgefirst_msgs - Reason (builder)
+ * ========================================================================= */
+/**
+ * C-POD descriptor for a Reason. Used for the cause, last_change and
+ * advisories fields of the CostmapStatus and PlannerStatus builders and the
+ * reason field of the ControllerStatus builder.
+ *
+ * `label` is a BORROWED NUL-terminated C string: the backing storage must
+ * remain valid until the consuming builder is finalised (build /
+ * encode_into) or freed. It must be valid non-NULL UTF-8; NULL or invalid
+ * UTF-8 causes the subsequent `build` / `encode_into` call to fail with `-1`
+ * and `errno = EINVAL`.
+ *
+ * Initialise with edgefirst_msgs_reason_elem_init() to start from the unset reason.
+ */
+typedef struct edgefirst_msgs_reason_elem_s {
+    uint16_t code;
+    uint8_t  subject;
+    uint8_t  motion;
+    uint8_t  side;
+    const char* label;
+    uint32_t subject_id;
+    double   position_x;
+    double   position_y;
+    double   position_z;
+    float    distance;
+    float    along;
+    float    time_in;
+    float    time_out;
+    float    eta;
+    float    value;
+    float    limit;
+} edgefirst_msgs_reason_elem_t;
+
+/**
+ * @brief Fill @p elem with the unset reason.
+ *
+ * Code, enums and subject_id are 0, label is "", and position and the float
+ * fields are NaN. No-op when @p elem is NULL.
+ */
+void edgefirst_msgs_reason_elem_init(edgefirst_msgs_reason_elem_t* elem);
+
+/** @brief Opaque builder handle for edgefirst_msgs/Reason messages. */
+typedef struct edgefirst_msgs_reason_builder_s edgefirst_msgs_reason_builder_t;
+
+/**
+ * @brief Allocate a new Reason builder.
+ *
+ * Code, enums and subject_id default to 0; label defaults to ""; position and
+ * the float fields default to NaN.
+ * Must be freed with edgefirst_msgs_reason_builder_free.
+ */
+edgefirst_msgs_reason_builder_t* edgefirst_msgs_reason_builder_new(void);
+
+/** @brief Free a Reason builder. NULL-safe. */
+void edgefirst_msgs_reason_builder_free(edgefirst_msgs_reason_builder_t* b);
+
+void edgefirst_msgs_reason_builder_set_code(edgefirst_msgs_reason_builder_t* b, uint16_t v);
+void edgefirst_msgs_reason_builder_set_subject(edgefirst_msgs_reason_builder_t* b, uint8_t v);
+void edgefirst_msgs_reason_builder_set_motion(edgefirst_msgs_reason_builder_t* b, uint8_t v);
+void edgefirst_msgs_reason_builder_set_side(edgefirst_msgs_reason_builder_t* b, uint8_t v);
+/**
+ * @brief Set the label string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_reason_builder_set_label(edgefirst_msgs_reason_builder_t* b, const char* s);
+void edgefirst_msgs_reason_builder_set_subject_id(edgefirst_msgs_reason_builder_t* b, uint32_t v);
+/** @brief Set position (x, y, z). */
+void edgefirst_msgs_reason_builder_set_position(edgefirst_msgs_reason_builder_t* b, double x, double y, double z);
+void edgefirst_msgs_reason_builder_set_distance(edgefirst_msgs_reason_builder_t* b, float v);
+void edgefirst_msgs_reason_builder_set_along(edgefirst_msgs_reason_builder_t* b, float v);
+void edgefirst_msgs_reason_builder_set_time_in(edgefirst_msgs_reason_builder_t* b, float v);
+void edgefirst_msgs_reason_builder_set_time_out(edgefirst_msgs_reason_builder_t* b, float v);
+void edgefirst_msgs_reason_builder_set_eta(edgefirst_msgs_reason_builder_t* b, float v);
+void edgefirst_msgs_reason_builder_set_value(edgefirst_msgs_reason_builder_t* b, float v);
+void edgefirst_msgs_reason_builder_set_limit(edgefirst_msgs_reason_builder_t* b, float v);
+
+/**
+ * @brief Build a Reason CDR message into a heap allocation.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, EBADMSG for
+ *         encoding error). Release with edgefirst_schemas_bytes_free().
+ */
+int  edgefirst_msgs_reason_builder_build(edgefirst_msgs_reason_builder_t* b, uint8_t** out_bytes, size_t* out_len);
+
+/**
+ * @brief Encode a Reason CDR message into a caller-supplied buffer.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, ENOBUFS for
+ *         buffer too small, EBADMSG for encoding error).
+ */
+int  edgefirst_msgs_reason_builder_encode_into(edgefirst_msgs_reason_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
+
+/* ============================================================================
+ * edgefirst_msgs - Target (builder)
+ * ========================================================================= */
+/**
+ * C-POD descriptor for a Target. Used for the target field of the
+ * PlannerStatus builder.
+ *
+ * `frame_id` and `label` are BORROWED NUL-terminated C strings: the backing
+ * storage must remain valid until the consuming builder is finalised (build /
+ * encode_into) or freed. Each must be valid non-NULL UTF-8; NULL or invalid
+ * UTF-8 causes the subsequent `build` / `encode_into` call to fail with `-1`
+ * and `errno = EINVAL`.
+ *
+ * Initialise with edgefirst_msgs_target_elem_init() to start from no target.
+ */
+typedef struct edgefirst_msgs_target_elem_s {
+    int32_t  stamp_sec;
+    uint32_t stamp_nanosec;
+    const char* frame_id;
+    uint32_t id;
+    uint8_t  state;
+    uint8_t  sources;
+    const char* label;
+    float    confidence;
+    uint32_t track_id;
+    double   position_x;
+    double   position_y;
+    double   position_z;
+    double   velocity_x;
+    double   velocity_y;
+    double   velocity_z;
+    float    position_covariance[4];
+    float    radius;
+    float    standoff;
+    float    unseen;
+} edgefirst_msgs_target_elem_t;
+
+/**
+ * @brief Fill @p elem with no target.
+ *
+ * The stamp, id, state, sources and track_id are 0, frame_id and label are
+ * "", and every float field is NaN. No-op when @p elem is NULL.
+ */
+void edgefirst_msgs_target_elem_init(edgefirst_msgs_target_elem_t* elem);
+
+/** @brief Opaque builder handle for edgefirst_msgs/Target messages. */
+typedef struct edgefirst_msgs_target_builder_s edgefirst_msgs_target_builder_t;
+
+/**
+ * @brief Allocate a new Target builder.
+ *
+ * The stamp, id, state, sources and track_id default to 0; frame_id and
+ * label default to ""; every float field defaults to NaN.
+ * Must be freed with edgefirst_msgs_target_builder_free.
+ */
+edgefirst_msgs_target_builder_t* edgefirst_msgs_target_builder_new(void);
+
+/** @brief Free a Target builder. NULL-safe. */
+void edgefirst_msgs_target_builder_free(edgefirst_msgs_target_builder_t* b);
+
+/** @brief Set the header stamp (sec, nanosec). */
+void edgefirst_msgs_target_builder_set_stamp(edgefirst_msgs_target_builder_t* b, int32_t sec, uint32_t nanosec);
+
+/**
+ * @brief Set the header frame_id string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_target_builder_set_frame_id(edgefirst_msgs_target_builder_t* b, const char* s);
+
+void edgefirst_msgs_target_builder_set_id(edgefirst_msgs_target_builder_t* b, uint32_t v);
+void edgefirst_msgs_target_builder_set_state(edgefirst_msgs_target_builder_t* b, uint8_t v);
+void edgefirst_msgs_target_builder_set_sources(edgefirst_msgs_target_builder_t* b, uint8_t v);
+/**
+ * @brief Set the label string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_target_builder_set_label(edgefirst_msgs_target_builder_t* b, const char* s);
+void edgefirst_msgs_target_builder_set_confidence(edgefirst_msgs_target_builder_t* b, float v);
+void edgefirst_msgs_target_builder_set_track_id(edgefirst_msgs_target_builder_t* b, uint32_t v);
+/** @brief Set position (x, y, z). */
+void edgefirst_msgs_target_builder_set_position(edgefirst_msgs_target_builder_t* b, double x, double y, double z);
+/** @brief Set velocity (x, y, z) in m/s. */
+void edgefirst_msgs_target_builder_set_velocity(edgefirst_msgs_target_builder_t* b, double x, double y, double z);
+/**
+ * @brief Copy 4 float position covariance values (row-major 2x2).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder or
+ *         NULL @p cov).
+ */
+int  edgefirst_msgs_target_builder_set_position_covariance(edgefirst_msgs_target_builder_t* b, const float* cov);
+void edgefirst_msgs_target_builder_set_radius(edgefirst_msgs_target_builder_t* b, float v);
+void edgefirst_msgs_target_builder_set_standoff(edgefirst_msgs_target_builder_t* b, float v);
+void edgefirst_msgs_target_builder_set_unseen(edgefirst_msgs_target_builder_t* b, float v);
+
+/**
+ * @brief Build a Target CDR message into a heap allocation.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, EBADMSG for
+ *         encoding error). Release with edgefirst_schemas_bytes_free().
+ */
+int  edgefirst_msgs_target_builder_build(edgefirst_msgs_target_builder_t* b, uint8_t** out_bytes, size_t* out_len);
+
+/**
+ * @brief Encode a Target CDR message into a caller-supplied buffer.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, ENOBUFS for
+ *         buffer too small, EBADMSG for encoding error).
+ */
+int  edgefirst_msgs_target_builder_encode_into(edgefirst_msgs_target_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
+
+/* ============================================================================
  * edgefirst_msgs - CostmapStatus (builder)
  * ========================================================================= */
 
@@ -4221,7 +5652,8 @@ typedef struct edgefirst_msgs_costmap_status_builder_s edgefirst_msgs_costmap_st
 /**
  * @brief Allocate a new CostmapStatus builder.
  *
- * Counters, flags and enums default to 0; trusted_range defaults to NaN.
+ * Counters, flags, enums and stamps default to 0; trusted_range and
+ * blind_range default to NaN; last_change defaults to the unset reason.
  * Must be freed with edgefirst_msgs_costmap_status_builder_free.
  */
 edgefirst_msgs_costmap_status_builder_t* edgefirst_msgs_costmap_status_builder_new(void);
@@ -4255,17 +5687,38 @@ void edgefirst_msgs_costmap_status_builder_set_lidar_health(edgefirst_msgs_costm
 void edgefirst_msgs_costmap_status_builder_set_camera_health(edgefirst_msgs_costmap_status_builder_t* b, uint8_t v);
 void edgefirst_msgs_costmap_status_builder_set_imu_health(edgefirst_msgs_costmap_status_builder_t* b, uint8_t v);
 
+/** @brief Set map_stamp (sec, nanosec). */
+void edgefirst_msgs_costmap_status_builder_set_map_stamp(edgefirst_msgs_costmap_status_builder_t* b, int32_t sec, uint32_t nanosec);
+
+/**
+ * @brief Set the last_change reason.
+ *
+ * BORROWED — @p reason and its label must remain valid until the next call
+ * of this setter, build, encode_into, or free. NULL selects the unset
+ * reason.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder).
+ */
+int  edgefirst_msgs_costmap_status_builder_set_last_change(edgefirst_msgs_costmap_status_builder_t* b, const edgefirst_msgs_reason_elem_t* reason);
+
+/** @brief Set last_change_stamp (sec, nanosec). */
+void edgefirst_msgs_costmap_status_builder_set_last_change_stamp(edgefirst_msgs_costmap_status_builder_t* b, int32_t sec, uint32_t nanosec);
+
+void edgefirst_msgs_costmap_status_builder_set_blind_range(edgefirst_msgs_costmap_status_builder_t* b, float v);
+void edgefirst_msgs_costmap_status_builder_set_tracks(edgefirst_msgs_costmap_status_builder_t* b, uint32_t v);
+
 /**
  * @brief Build a CostmapStatus CDR message into a heap allocation.
- * @return 0 on success, -1 on error (errno: EINVAL for NULL args, EBADMSG for
- *         encoding error). Release with edgefirst_schemas_bytes_free().
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args or an
+ *         invalid last_change label, EBADMSG for encoding error). Release
+ *         with edgefirst_schemas_bytes_free().
  */
 int  edgefirst_msgs_costmap_status_builder_build(edgefirst_msgs_costmap_status_builder_t* b, uint8_t** out_bytes, size_t* out_len);
 
 /**
  * @brief Encode a CostmapStatus CDR message into a caller-supplied buffer.
- * @return 0 on success, -1 on error (errno: EINVAL for NULL args, ENOBUFS for
- *         buffer too small, EBADMSG for encoding error).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args or an
+ *         invalid last_change label, ENOBUFS for buffer too small, EBADMSG
+ *         for encoding error).
  */
 int  edgefirst_msgs_costmap_status_builder_encode_into(edgefirst_msgs_costmap_status_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
 
@@ -4279,7 +5732,7 @@ typedef struct edgefirst_msgs_planner_status_builder_s edgefirst_msgs_planner_st
 /**
  * @brief Allocate a new PlannerStatus builder.
  *
- * Counters, flags and enums default to 0; known_free_length, speed_limit, time_to_collision default to NaN.
+ * Counters, flags, enums and stamps default to 0; length, cost, known_free_length, speed_limit, time_to_collision and suggested_goal default to NaN; cause and last_change default to the unset reason; advisories defaults to empty; target defaults to no target.
  * Must be freed with edgefirst_msgs_planner_status_builder_free.
  */
 edgefirst_msgs_planner_status_builder_t* edgefirst_msgs_planner_status_builder_new(void);
@@ -4308,20 +5761,730 @@ void edgefirst_msgs_planner_status_builder_set_speed_limit(edgefirst_msgs_planne
 void edgefirst_msgs_planner_status_builder_set_time_to_collision(edgefirst_msgs_planner_status_builder_t* b, float v);
 void edgefirst_msgs_planner_status_builder_set_state(edgefirst_msgs_planner_status_builder_t* b, uint8_t v);
 void edgefirst_msgs_planner_status_builder_set_speed_limit_term(edgefirst_msgs_planner_status_builder_t* b, uint8_t v);
+void edgefirst_msgs_planner_status_builder_set_changes(edgefirst_msgs_planner_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_planner_status_builder_set_reroutes(edgefirst_msgs_planner_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_planner_status_builder_set_holds(edgefirst_msgs_planner_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_planner_status_builder_set_length(edgefirst_msgs_planner_status_builder_t* b, float v);
+void edgefirst_msgs_planner_status_builder_set_cost(edgefirst_msgs_planner_status_builder_t* b, float v);
+
+/**
+ * @brief Set the cause reason.
+ *
+ * BORROWED — @p reason and its label must remain valid until the next call
+ * of this setter, build, encode_into, or free. NULL selects the unset
+ * reason.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder).
+ */
+int  edgefirst_msgs_planner_status_builder_set_cause(edgefirst_msgs_planner_status_builder_t* b, const edgefirst_msgs_reason_elem_t* reason);
+
+/**
+ * @brief Set the last_change reason.
+ *
+ * BORROWED — @p reason and its label must remain valid until the next call
+ * of this setter, build, encode_into, or free. NULL selects the unset
+ * reason.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder).
+ */
+int  edgefirst_msgs_planner_status_builder_set_last_change(edgefirst_msgs_planner_status_builder_t* b, const edgefirst_msgs_reason_elem_t* reason);
+
+/** @brief Set last_change_stamp (sec, nanosec). */
+void edgefirst_msgs_planner_status_builder_set_last_change_stamp(edgefirst_msgs_planner_status_builder_t* b, int32_t sec, uint32_t nanosec);
+
+/**
+ * @brief Set the advisories sequence.
+ *
+ * BORROWED — @p advisories and each element's label must remain valid until
+ * the next call of this setter, build, encode_into, or free.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL handle
+ *         or NULL pointer with non-zero count).
+ */
+int  edgefirst_msgs_planner_status_builder_set_advisories(edgefirst_msgs_planner_status_builder_t* b, const edgefirst_msgs_reason_elem_t* advisories, size_t count);
+
+/** @brief Set suggested_goal (x, y, z). */
+void edgefirst_msgs_planner_status_builder_set_suggested_goal(edgefirst_msgs_planner_status_builder_t* b, double x, double y, double z);
+
+/**
+ * @brief Set the target.
+ *
+ * BORROWED — @p target, its frame_id and its label must remain valid until
+ * the next call of this setter, build, encode_into, or free. NULL selects no
+ * target.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder).
+ */
+int  edgefirst_msgs_planner_status_builder_set_target(edgefirst_msgs_planner_status_builder_t* b, const edgefirst_msgs_target_elem_t* target);
 
 /**
  * @brief Build a PlannerStatus CDR message into a heap allocation.
- * @return 0 on success, -1 on error (errno: EINVAL for NULL args, EBADMSG for
- *         encoding error). Release with edgefirst_schemas_bytes_free().
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, an
+ *         invalid reason label or an invalid target frame_id or label,
+ *         EBADMSG for encoding error). Release with
+ *         edgefirst_schemas_bytes_free().
  */
 int  edgefirst_msgs_planner_status_builder_build(edgefirst_msgs_planner_status_builder_t* b, uint8_t** out_bytes, size_t* out_len);
 
 /**
  * @brief Encode a PlannerStatus CDR message into a caller-supplied buffer.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, an
+ *         invalid reason label or an invalid target frame_id or label,
+ *         ENOBUFS for buffer too small, EBADMSG for encoding error).
+ */
+int  edgefirst_msgs_planner_status_builder_encode_into(edgefirst_msgs_planner_status_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
+
+/* ============================================================================
+ * edgefirst_msgs - ObstacleTrack (builder)
+ * ========================================================================= */
+/**
+ * C-POD descriptor for an ObstacleTrack. Used for the `tracks` sequence of
+ * the ObstacleTrackArray builder.
+ *
+ * `label` is a BORROWED NUL-terminated C string, `prediction` points at
+ * `prediction_count` * 3 contiguous doubles (x, y, z per position) and
+ * `prediction_sigma` at `prediction_sigma_count` floats, both BORROWED: the
+ * backing storage must remain valid until the consuming builder is
+ * finalised (build / encode_into) or freed.
+ *
+ * `label` must be valid non-NULL UTF-8, and `prediction` /
+ * `prediction_sigma` must be non-NULL when their count is not 0; otherwise
+ * the subsequent `build` / `encode_into` call fails with `-1` and
+ * `errno = EINVAL`.
+ *
+ * Initialise with edgefirst_msgs_obstacle_track_elem_init() to start from the unknown track.
+ */
+typedef struct edgefirst_msgs_obstacle_track_elem_s {
+    uint32_t id;
+    uint32_t camera_track_id;
+    uint8_t  state;
+    uint8_t  sources;
+    bool     dynamic;
+    const char* label;
+    float    confidence;
+    double   position_x;
+    double   position_y;
+    double   position_z;
+    double   velocity_x;
+    double   velocity_y;
+    double   velocity_z;
+    float    position_covariance[4];
+    float    velocity_covariance[4];
+    float    radius;
+    float    expected_radius;
+    float    length;
+    float    width;
+    float    heading;
+    float    height;
+    uint32_t points;
+    float    age;
+    float    unseen;
+    float    prediction_step;
+    const double* prediction;
+    size_t   prediction_count;
+    const float* prediction_sigma;
+    size_t   prediction_sigma_count;
+} edgefirst_msgs_obstacle_track_elem_t;
+
+/**
+ * @brief Fill @p elem with the unknown track.
+ *
+ * Counters, enums, dynamic and prediction_step are 0, label is "", the
+ * sequences are empty, and every other float field is NaN. No-op when
+ * @p elem is NULL.
+ */
+void edgefirst_msgs_obstacle_track_elem_init(edgefirst_msgs_obstacle_track_elem_t* elem);
+
+/** @brief Opaque builder handle for edgefirst_msgs/ObstacleTrack messages. */
+typedef struct edgefirst_msgs_obstacle_track_builder_s edgefirst_msgs_obstacle_track_builder_t;
+
+/**
+ * @brief Allocate a new ObstacleTrack builder.
+ *
+ * Counters, enums, dynamic and prediction_step default to 0; label defaults
+ * to ""; the sequences default to empty; every other float field defaults to
+ * NaN.
+ * Must be freed with edgefirst_msgs_obstacle_track_builder_free.
+ */
+edgefirst_msgs_obstacle_track_builder_t* edgefirst_msgs_obstacle_track_builder_new(void);
+
+/** @brief Free an ObstacleTrack builder. NULL-safe. */
+void edgefirst_msgs_obstacle_track_builder_free(edgefirst_msgs_obstacle_track_builder_t* b);
+
+void edgefirst_msgs_obstacle_track_builder_set_id(edgefirst_msgs_obstacle_track_builder_t* b, uint32_t v);
+void edgefirst_msgs_obstacle_track_builder_set_camera_track_id(edgefirst_msgs_obstacle_track_builder_t* b, uint32_t v);
+void edgefirst_msgs_obstacle_track_builder_set_state(edgefirst_msgs_obstacle_track_builder_t* b, uint8_t v);
+void edgefirst_msgs_obstacle_track_builder_set_sources(edgefirst_msgs_obstacle_track_builder_t* b, uint8_t v);
+void edgefirst_msgs_obstacle_track_builder_set_dynamic(edgefirst_msgs_obstacle_track_builder_t* b, bool v);
+/**
+ * @brief Set the label string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_obstacle_track_builder_set_label(edgefirst_msgs_obstacle_track_builder_t* b, const char* s);
+void edgefirst_msgs_obstacle_track_builder_set_confidence(edgefirst_msgs_obstacle_track_builder_t* b, float v);
+/** @brief Set position (x, y, z). */
+void edgefirst_msgs_obstacle_track_builder_set_position(edgefirst_msgs_obstacle_track_builder_t* b, double x, double y, double z);
+/** @brief Set velocity (x, y, z) in m/s. */
+void edgefirst_msgs_obstacle_track_builder_set_velocity(edgefirst_msgs_obstacle_track_builder_t* b, double x, double y, double z);
+/**
+ * @brief Copy 4 float position covariance values (row-major 2x2).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder or
+ *         NULL @p cov).
+ */
+int  edgefirst_msgs_obstacle_track_builder_set_position_covariance(edgefirst_msgs_obstacle_track_builder_t* b, const float* cov);
+/**
+ * @brief Copy 4 float velocity covariance values (row-major 2x2).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder or
+ *         NULL @p cov).
+ */
+int  edgefirst_msgs_obstacle_track_builder_set_velocity_covariance(edgefirst_msgs_obstacle_track_builder_t* b, const float* cov);
+void edgefirst_msgs_obstacle_track_builder_set_radius(edgefirst_msgs_obstacle_track_builder_t* b, float v);
+void edgefirst_msgs_obstacle_track_builder_set_expected_radius(edgefirst_msgs_obstacle_track_builder_t* b, float v);
+void edgefirst_msgs_obstacle_track_builder_set_length(edgefirst_msgs_obstacle_track_builder_t* b, float v);
+void edgefirst_msgs_obstacle_track_builder_set_width(edgefirst_msgs_obstacle_track_builder_t* b, float v);
+void edgefirst_msgs_obstacle_track_builder_set_heading(edgefirst_msgs_obstacle_track_builder_t* b, float v);
+void edgefirst_msgs_obstacle_track_builder_set_height(edgefirst_msgs_obstacle_track_builder_t* b, float v);
+void edgefirst_msgs_obstacle_track_builder_set_points(edgefirst_msgs_obstacle_track_builder_t* b, uint32_t v);
+void edgefirst_msgs_obstacle_track_builder_set_age(edgefirst_msgs_obstacle_track_builder_t* b, float v);
+void edgefirst_msgs_obstacle_track_builder_set_unseen(edgefirst_msgs_obstacle_track_builder_t* b, float v);
+void edgefirst_msgs_obstacle_track_builder_set_prediction_step(edgefirst_msgs_obstacle_track_builder_t* b, float v);
+/**
+ * @brief Set the predicted positions.
+ *
+ * @p xyz points at @p count * 3 contiguous doubles (x, y, z per position).
+ * BORROWED until the next call of this setter, build, encode_into, or free.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL handle
+ *         or NULL pointer with non-zero count).
+ */
+int  edgefirst_msgs_obstacle_track_builder_set_prediction(edgefirst_msgs_obstacle_track_builder_t* b, const double* xyz, size_t count);
+/**
+ * @brief Set the standard deviation of each predicted position.
+ *
+ * BORROWED until the next call of this setter, build, encode_into, or free.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL handle
+ *         or NULL pointer with non-zero len).
+ */
+int  edgefirst_msgs_obstacle_track_builder_set_prediction_sigma(edgefirst_msgs_obstacle_track_builder_t* b, const float* data, size_t len);
+
+/**
+ * @brief Build an ObstacleTrack CDR message into a heap allocation.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, EBADMSG for
+ *         encoding error). Release with edgefirst_schemas_bytes_free().
+ */
+int  edgefirst_msgs_obstacle_track_builder_build(edgefirst_msgs_obstacle_track_builder_t* b, uint8_t** out_bytes, size_t* out_len);
+
+/**
+ * @brief Encode an ObstacleTrack CDR message into a caller-supplied buffer.
  * @return 0 on success, -1 on error (errno: EINVAL for NULL args, ENOBUFS for
  *         buffer too small, EBADMSG for encoding error).
  */
-int  edgefirst_msgs_planner_status_builder_encode_into(edgefirst_msgs_planner_status_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
+int  edgefirst_msgs_obstacle_track_builder_encode_into(edgefirst_msgs_obstacle_track_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
+
+/* ============================================================================
+ * edgefirst_msgs - ObstacleTrackArray (builder)
+ * ========================================================================= */
+
+/** @brief Opaque builder handle for edgefirst_msgs/ObstacleTrackArray messages. */
+typedef struct edgefirst_msgs_obstacle_track_array_builder_s edgefirst_msgs_obstacle_track_array_builder_t;
+
+/**
+ * @brief Allocate a new ObstacleTrackArray builder.
+ *
+ * The stamp defaults to 0, frame_id to "" and tracks to empty.
+ * Must be freed with edgefirst_msgs_obstacle_track_array_builder_free.
+ */
+edgefirst_msgs_obstacle_track_array_builder_t* edgefirst_msgs_obstacle_track_array_builder_new(void);
+
+/** @brief Free an ObstacleTrackArray builder. NULL-safe. */
+void edgefirst_msgs_obstacle_track_array_builder_free(edgefirst_msgs_obstacle_track_array_builder_t* b);
+
+/** @brief Set the header stamp (sec, nanosec). */
+void edgefirst_msgs_obstacle_track_array_builder_set_stamp(edgefirst_msgs_obstacle_track_array_builder_t* b, int32_t sec, uint32_t nanosec);
+
+/**
+ * @brief Set the header frame_id string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_obstacle_track_array_builder_set_frame_id(edgefirst_msgs_obstacle_track_array_builder_t* b, const char* s);
+
+/**
+ * @brief Set the tracks sequence.
+ *
+ * BORROWED — @p tracks and each element's label, prediction and
+ * prediction_sigma must remain valid until the next call of this setter,
+ * build, encode_into, or free.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL handle
+ *         or NULL pointer with non-zero count).
+ */
+int  edgefirst_msgs_obstacle_track_array_builder_set_tracks(edgefirst_msgs_obstacle_track_array_builder_t* b, const edgefirst_msgs_obstacle_track_elem_t* tracks, size_t count);
+
+/**
+ * @brief Build an ObstacleTrackArray CDR message into a heap allocation.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args or an
+ *         invalid track descriptor, EBADMSG for encoding error). Release
+ *         with edgefirst_schemas_bytes_free().
+ */
+int  edgefirst_msgs_obstacle_track_array_builder_build(edgefirst_msgs_obstacle_track_array_builder_t* b, uint8_t** out_bytes, size_t* out_len);
+
+/**
+ * @brief Encode an ObstacleTrackArray CDR message into a caller-supplied buffer.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args or an
+ *         invalid track descriptor, ENOBUFS for buffer too small, EBADMSG
+ *         for encoding error).
+ */
+int  edgefirst_msgs_obstacle_track_array_builder_encode_into(edgefirst_msgs_obstacle_track_array_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
+
+/* ============================================================================
+ * edgefirst_msgs - Passage (builder)
+ * ========================================================================= */
+/**
+ * C-POD descriptor for a Passage. Used for the `passages` sequence of the
+ * PassageArray builder.
+ *
+ * `label` is a BORROWED NUL-terminated C string: the backing storage must
+ * remain valid until the consuming builder is finalised (build /
+ * encode_into) or freed. It must be valid non-NULL UTF-8; NULL or invalid
+ * UTF-8 causes the subsequent `build` / `encode_into` call to fail with `-1`
+ * and `errno = EINVAL`.
+ *
+ * Initialise with edgefirst_msgs_passage_elem_init() to start from the unknown passage.
+ */
+typedef struct edgefirst_msgs_passage_elem_s {
+    uint32_t id;
+    uint8_t  kind;
+    uint8_t  state;
+    uint8_t  sources;
+    uint8_t  opens;
+    const char* label;
+    float    confidence;
+    double   start_x;
+    double   start_y;
+    double   start_z;
+    double   end_x;
+    double   end_y;
+    double   end_z;
+    float    clear_width;
+    float    swing;
+    float    angle;
+    float    unseen;
+    float    since_change;
+} edgefirst_msgs_passage_elem_t;
+
+/**
+ * @brief Fill @p elem with the unknown passage.
+ *
+ * The id and enums are 0, label is "", and start, end and the float fields
+ * are NaN. No-op when @p elem is NULL.
+ */
+void edgefirst_msgs_passage_elem_init(edgefirst_msgs_passage_elem_t* elem);
+
+/** @brief Opaque builder handle for edgefirst_msgs/Passage messages. */
+typedef struct edgefirst_msgs_passage_builder_s edgefirst_msgs_passage_builder_t;
+
+/**
+ * @brief Allocate a new Passage builder.
+ *
+ * The id and enums default to 0; label defaults to ""; start, end and the
+ * float fields default to NaN.
+ * Must be freed with edgefirst_msgs_passage_builder_free.
+ */
+edgefirst_msgs_passage_builder_t* edgefirst_msgs_passage_builder_new(void);
+
+/** @brief Free a Passage builder. NULL-safe. */
+void edgefirst_msgs_passage_builder_free(edgefirst_msgs_passage_builder_t* b);
+
+void edgefirst_msgs_passage_builder_set_id(edgefirst_msgs_passage_builder_t* b, uint32_t v);
+void edgefirst_msgs_passage_builder_set_kind(edgefirst_msgs_passage_builder_t* b, uint8_t v);
+void edgefirst_msgs_passage_builder_set_state(edgefirst_msgs_passage_builder_t* b, uint8_t v);
+void edgefirst_msgs_passage_builder_set_sources(edgefirst_msgs_passage_builder_t* b, uint8_t v);
+void edgefirst_msgs_passage_builder_set_opens(edgefirst_msgs_passage_builder_t* b, uint8_t v);
+/**
+ * @brief Set the label string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_passage_builder_set_label(edgefirst_msgs_passage_builder_t* b, const char* s);
+void edgefirst_msgs_passage_builder_set_confidence(edgefirst_msgs_passage_builder_t* b, float v);
+/** @brief Set start (x, y, z). */
+void edgefirst_msgs_passage_builder_set_start(edgefirst_msgs_passage_builder_t* b, double x, double y, double z);
+/** @brief Set end (x, y, z). */
+void edgefirst_msgs_passage_builder_set_end(edgefirst_msgs_passage_builder_t* b, double x, double y, double z);
+void edgefirst_msgs_passage_builder_set_clear_width(edgefirst_msgs_passage_builder_t* b, float v);
+void edgefirst_msgs_passage_builder_set_swing(edgefirst_msgs_passage_builder_t* b, float v);
+void edgefirst_msgs_passage_builder_set_angle(edgefirst_msgs_passage_builder_t* b, float v);
+void edgefirst_msgs_passage_builder_set_unseen(edgefirst_msgs_passage_builder_t* b, float v);
+void edgefirst_msgs_passage_builder_set_since_change(edgefirst_msgs_passage_builder_t* b, float v);
+
+/**
+ * @brief Build a Passage CDR message into a heap allocation.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, EBADMSG for
+ *         encoding error). Release with edgefirst_schemas_bytes_free().
+ */
+int  edgefirst_msgs_passage_builder_build(edgefirst_msgs_passage_builder_t* b, uint8_t** out_bytes, size_t* out_len);
+
+/**
+ * @brief Encode a Passage CDR message into a caller-supplied buffer.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, ENOBUFS for
+ *         buffer too small, EBADMSG for encoding error).
+ */
+int  edgefirst_msgs_passage_builder_encode_into(edgefirst_msgs_passage_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
+
+/* ============================================================================
+ * edgefirst_msgs - PassageArray (builder)
+ * ========================================================================= */
+
+/** @brief Opaque builder handle for edgefirst_msgs/PassageArray messages. */
+typedef struct edgefirst_msgs_passage_array_builder_s edgefirst_msgs_passage_array_builder_t;
+
+/**
+ * @brief Allocate a new PassageArray builder.
+ *
+ * The stamp defaults to 0, frame_id and source to "" and passages to empty.
+ * Must be freed with edgefirst_msgs_passage_array_builder_free.
+ */
+edgefirst_msgs_passage_array_builder_t* edgefirst_msgs_passage_array_builder_new(void);
+
+/** @brief Free a PassageArray builder. NULL-safe. */
+void edgefirst_msgs_passage_array_builder_free(edgefirst_msgs_passage_array_builder_t* b);
+
+/** @brief Set the header stamp (sec, nanosec). */
+void edgefirst_msgs_passage_array_builder_set_stamp(edgefirst_msgs_passage_array_builder_t* b, int32_t sec, uint32_t nanosec);
+
+/**
+ * @brief Set the header frame_id string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_passage_array_builder_set_frame_id(edgefirst_msgs_passage_array_builder_t* b, const char* s);
+
+/**
+ * @brief Set the source string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_passage_array_builder_set_source(edgefirst_msgs_passage_array_builder_t* b, const char* s);
+
+/**
+ * @brief Set the passages sequence, of at most 256 passages.
+ *
+ * BORROWED — @p passages and each element's label must remain valid until
+ * the next call of this setter, build, encode_into, or free.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL handle
+ *         or NULL pointer with non-zero count).
+ */
+int  edgefirst_msgs_passage_array_builder_set_passages(edgefirst_msgs_passage_array_builder_t* b, const edgefirst_msgs_passage_elem_t* passages, size_t count);
+
+/**
+ * @brief Build a PassageArray CDR message into a heap allocation.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args or an
+ *         invalid passage descriptor, EBADMSG for encoding error). Release
+ *         with edgefirst_schemas_bytes_free().
+ */
+int  edgefirst_msgs_passage_array_builder_build(edgefirst_msgs_passage_array_builder_t* b, uint8_t** out_bytes, size_t* out_len);
+
+/**
+ * @brief Encode a PassageArray CDR message into a caller-supplied buffer.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args or an
+ *         invalid passage descriptor, ENOBUFS for buffer too small, EBADMSG
+ *         for encoding error).
+ */
+int  edgefirst_msgs_passage_array_builder_encode_into(edgefirst_msgs_passage_array_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
+
+/* ============================================================================
+ * edgefirst_msgs - SurfaceGrid (builder)
+ * ========================================================================= */
+
+/** @brief Opaque builder handle for edgefirst_msgs/SurfaceGrid messages. */
+typedef struct edgefirst_msgs_surface_grid_builder_s edgefirst_msgs_surface_grid_builder_t;
+
+/**
+ * @brief Allocate a new SurfaceGrid builder.
+ *
+ * The stamp and every info field default to 0, frame_id to "" and the
+ * sequences to empty.
+ * Must be freed with edgefirst_msgs_surface_grid_builder_free.
+ */
+edgefirst_msgs_surface_grid_builder_t* edgefirst_msgs_surface_grid_builder_new(void);
+
+/** @brief Free a SurfaceGrid builder. NULL-safe. */
+void edgefirst_msgs_surface_grid_builder_free(edgefirst_msgs_surface_grid_builder_t* b);
+
+/** @brief Set the header stamp (sec, nanosec). */
+void edgefirst_msgs_surface_grid_builder_set_stamp(edgefirst_msgs_surface_grid_builder_t* b, int32_t sec, uint32_t nanosec);
+
+/**
+ * @brief Set the header frame_id string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_surface_grid_builder_set_frame_id(edgefirst_msgs_surface_grid_builder_t* b, const char* s);
+
+/**
+ * @brief Set the MapMetaData info block.
+ *
+ *  Takes map_load_time (sec, nanosec), resolution in metres per cell, width
+ *  and height in cells, and the origin pose (position x/y/z + orientation
+ *  x/y/z/w).
+ */
+void edgefirst_msgs_surface_grid_builder_set_info(
+    edgefirst_msgs_surface_grid_builder_t* b,
+    int32_t  map_load_time_sec, uint32_t map_load_time_nanosec,
+    float    resolution, uint32_t width, uint32_t height,
+    double   origin_px, double origin_py, double origin_pz,
+    double   origin_ox, double origin_oy, double origin_oz, double origin_ow);
+
+/**
+ * @brief Set the labels of the surface classes.
+ *
+ * Each C string is copied into builder-owned storage, so the caller's array
+ * and strings need only remain valid for the duration of this call. A count
+ * of 0 clears the sequence.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL handle, NULL
+ *         array with non-zero count, NULL element or invalid UTF-8).
+ */
+int  edgefirst_msgs_surface_grid_builder_set_labels(edgefirst_msgs_surface_grid_builder_t* b, const char* const* strings, size_t count);
+
+/**
+ * @brief Set the cost of crossing each class, indexed as the labels.
+ *
+ * BORROWED until the next call of this setter, build, encode_into, or free.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL handle
+ *         or NULL pointer with non-zero len).
+ */
+int  edgefirst_msgs_surface_grid_builder_set_cost(edgefirst_msgs_surface_grid_builder_t* b, const uint8_t* data, size_t len);
+
+/**
+ * @brief Set the class index of each cell, row-major from the grid's origin.
+ *
+ * BORROWED until the next call of this setter, build, encode_into, or free.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL handle
+ *         or NULL pointer with non-zero len).
+ */
+int  edgefirst_msgs_surface_grid_builder_set_data(edgefirst_msgs_surface_grid_builder_t* b, const uint8_t* data, size_t len);
+
+/**
+ * @brief Build a SurfaceGrid CDR message into a heap allocation.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, EBADMSG for
+ *         encoding error). Release with edgefirst_schemas_bytes_free().
+ */
+int  edgefirst_msgs_surface_grid_builder_build(edgefirst_msgs_surface_grid_builder_t* b, uint8_t** out_bytes, size_t* out_len);
+
+/**
+ * @brief Encode a SurfaceGrid CDR message into a caller-supplied buffer.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, ENOBUFS for
+ *         buffer too small, EBADMSG for encoding error).
+ */
+int  edgefirst_msgs_surface_grid_builder_encode_into(edgefirst_msgs_surface_grid_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
+
+/* ============================================================================
+ * edgefirst_msgs - LidarInfo (builder)
+ * ========================================================================= */
+
+/** @brief Opaque builder handle for edgefirst_msgs/LidarInfo messages. */
+typedef struct edgefirst_msgs_lidar_info_builder_s edgefirst_msgs_lidar_info_builder_t;
+
+/**
+ * @brief Allocate a new LidarInfo builder.
+ *
+ * Counts, time_sync and the stamp default to 0; strings default to ""; the
+ * sequences default to empty; every float field defaults to NaN.
+ * Must be freed with edgefirst_msgs_lidar_info_builder_free.
+ */
+edgefirst_msgs_lidar_info_builder_t* edgefirst_msgs_lidar_info_builder_new(void);
+
+/** @brief Free a LidarInfo builder. NULL-safe. */
+void edgefirst_msgs_lidar_info_builder_free(edgefirst_msgs_lidar_info_builder_t* b);
+
+/** @brief Set the header stamp (sec, nanosec). */
+void edgefirst_msgs_lidar_info_builder_set_stamp(edgefirst_msgs_lidar_info_builder_t* b, int32_t sec, uint32_t nanosec);
+
+/**
+ * @brief Set the header frame_id string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_lidar_info_builder_set_frame_id(edgefirst_msgs_lidar_info_builder_t* b, const char* s);
+
+/**
+ * @brief Set the family string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_lidar_info_builder_set_family(edgefirst_msgs_lidar_info_builder_t* b, const char* s);
+
+/**
+ * @brief Set the model string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_lidar_info_builder_set_model(edgefirst_msgs_lidar_info_builder_t* b, const char* s);
+
+/**
+ * @brief Set the serial string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_lidar_info_builder_set_serial(edgefirst_msgs_lidar_info_builder_t* b, const char* s);
+
+/**
+ * @brief Set the firmware string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_lidar_info_builder_set_firmware(edgefirst_msgs_lidar_info_builder_t* b, const char* s);
+
+/**
+ * @brief Set the parameter names.
+ *
+ * Each C string is copied into builder-owned storage, so the caller's array
+ * and strings need only remain valid for the duration of this call. A count
+ * of 0 clears the sequence.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL handle, NULL
+ *         array with non-zero count, NULL element or invalid UTF-8).
+ */
+int  edgefirst_msgs_lidar_info_builder_set_parameter_names(edgefirst_msgs_lidar_info_builder_t* b, const char* const* strings, size_t count);
+
+/**
+ * @brief Set the parameter values, in the order of the names.
+ *
+ * Each C string is copied into builder-owned storage, so the caller's array
+ * and strings need only remain valid for the duration of this call. A count
+ * of 0 clears the sequence.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL handle, NULL
+ *         array with non-zero count, NULL element or invalid UTF-8).
+ */
+int  edgefirst_msgs_lidar_info_builder_set_parameter_values(edgefirst_msgs_lidar_info_builder_t* b, const char* const* strings, size_t count);
+
+void edgefirst_msgs_lidar_info_builder_set_time_sync(edgefirst_msgs_lidar_info_builder_t* b, uint8_t v);
+void edgefirst_msgs_lidar_info_builder_set_scan_rate(edgefirst_msgs_lidar_info_builder_t* b, float v);
+void edgefirst_msgs_lidar_info_builder_set_scan_duration(edgefirst_msgs_lidar_info_builder_t* b, float v);
+void edgefirst_msgs_lidar_info_builder_set_points(edgefirst_msgs_lidar_info_builder_t* b, uint32_t v);
+void edgefirst_msgs_lidar_info_builder_set_columns(edgefirst_msgs_lidar_info_builder_t* b, uint32_t v);
+void edgefirst_msgs_lidar_info_builder_set_rows(edgefirst_msgs_lidar_info_builder_t* b, uint32_t v);
+void edgefirst_msgs_lidar_info_builder_set_returns(edgefirst_msgs_lidar_info_builder_t* b, uint8_t v);
+void edgefirst_msgs_lidar_info_builder_set_range_min(edgefirst_msgs_lidar_info_builder_t* b, float v);
+void edgefirst_msgs_lidar_info_builder_set_range_max(edgefirst_msgs_lidar_info_builder_t* b, float v);
+void edgefirst_msgs_lidar_info_builder_set_azimuth_min(edgefirst_msgs_lidar_info_builder_t* b, float v);
+void edgefirst_msgs_lidar_info_builder_set_azimuth_max(edgefirst_msgs_lidar_info_builder_t* b, float v);
+void edgefirst_msgs_lidar_info_builder_set_elevation_min(edgefirst_msgs_lidar_info_builder_t* b, float v);
+void edgefirst_msgs_lidar_info_builder_set_elevation_max(edgefirst_msgs_lidar_info_builder_t* b, float v);
+void edgefirst_msgs_lidar_info_builder_set_azimuth_step(edgefirst_msgs_lidar_info_builder_t* b, float v);
+
+/**
+ * @brief Set the lowest ray at each azimuth.
+ *
+ * BORROWED until the next call of this setter, build, encode_into, or free.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL handle
+ *         or NULL pointer with non-zero len).
+ */
+int  edgefirst_msgs_lidar_info_builder_set_elevation_low(edgefirst_msgs_lidar_info_builder_t* b, const float* data, size_t len);
+
+/**
+ * @brief Set the highest ray at each azimuth.
+ *
+ * BORROWED until the next call of this setter, build, encode_into, or free.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL handle
+ *         or NULL pointer with non-zero len).
+ */
+int  edgefirst_msgs_lidar_info_builder_set_elevation_high(edgefirst_msgs_lidar_info_builder_t* b, const float* data, size_t len);
+
+/**
+ * @brief Build a LidarInfo CDR message into a heap allocation.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, EBADMSG for
+ *         encoding error). Release with edgefirst_schemas_bytes_free().
+ */
+int  edgefirst_msgs_lidar_info_builder_build(edgefirst_msgs_lidar_info_builder_t* b, uint8_t** out_bytes, size_t* out_len);
+
+/**
+ * @brief Encode a LidarInfo CDR message into a caller-supplied buffer.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args, ENOBUFS for
+ *         buffer too small, EBADMSG for encoding error).
+ */
+int  edgefirst_msgs_lidar_info_builder_encode_into(edgefirst_msgs_lidar_info_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
+
+/* ============================================================================
+ * edgefirst_msgs - ControllerStatus (builder)
+ * ========================================================================= */
+
+/** @brief Opaque builder handle for edgefirst_msgs/ControllerStatus messages. */
+typedef struct edgefirst_msgs_controller_status_builder_s edgefirst_msgs_controller_status_builder_t;
+
+/**
+ * @brief Allocate a new ControllerStatus builder.
+ *
+ * Counters, enums and stamps default to 0; speed_cap, free_distance, cross_track_error, goal_distance, target_bearing and every component of requested, sent and measured default to NaN; reason defaults to the unset reason.
+ * Must be freed with edgefirst_msgs_controller_status_builder_free.
+ */
+edgefirst_msgs_controller_status_builder_t* edgefirst_msgs_controller_status_builder_new(void);
+
+/** @brief Free a ControllerStatus builder. NULL-safe. */
+void edgefirst_msgs_controller_status_builder_free(edgefirst_msgs_controller_status_builder_t* b);
+
+/** @brief Set the header stamp (sec, nanosec). */
+void edgefirst_msgs_controller_status_builder_set_stamp(edgefirst_msgs_controller_status_builder_t* b, int32_t sec, uint32_t nanosec);
+
+/**
+ * @brief Set the header frame_id string (copied into the builder).
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder, NULL
+ *         string or invalid UTF-8).
+ */
+int  edgefirst_msgs_controller_status_builder_set_frame_id(edgefirst_msgs_controller_status_builder_t* b, const char* s);
+
+/** @brief Set reset_stamp (sec, nanosec). */
+void edgefirst_msgs_controller_status_builder_set_reset_stamp(edgefirst_msgs_controller_status_builder_t* b, int32_t sec, uint32_t nanosec);
+
+void edgefirst_msgs_controller_status_builder_set_stops(edgefirst_msgs_controller_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_controller_status_builder_set_slowdowns(edgefirst_msgs_controller_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_controller_status_builder_set_waits(edgefirst_msgs_controller_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_controller_status_builder_set_blocks(edgefirst_msgs_controller_status_builder_t* b, uint32_t v);
+void edgefirst_msgs_controller_status_builder_set_mode(edgefirst_msgs_controller_status_builder_t* b, uint8_t v);
+void edgefirst_msgs_controller_status_builder_set_state(edgefirst_msgs_controller_status_builder_t* b, uint8_t v);
+void edgefirst_msgs_controller_status_builder_set_owner(edgefirst_msgs_controller_status_builder_t* b, uint8_t v);
+void edgefirst_msgs_controller_status_builder_set_robot_mode(edgefirst_msgs_controller_status_builder_t* b, uint8_t v);
+void edgefirst_msgs_controller_status_builder_set_verdict(edgefirst_msgs_controller_status_builder_t* b, uint8_t v);
+void edgefirst_msgs_controller_status_builder_set_speed_cap_term(edgefirst_msgs_controller_status_builder_t* b, uint8_t v);
+void edgefirst_msgs_controller_status_builder_set_speed_cap(edgefirst_msgs_controller_status_builder_t* b, float v);
+void edgefirst_msgs_controller_status_builder_set_free_distance(edgefirst_msgs_controller_status_builder_t* b, float v);
+void edgefirst_msgs_controller_status_builder_set_cross_track_error(edgefirst_msgs_controller_status_builder_t* b, float v);
+void edgefirst_msgs_controller_status_builder_set_goal_distance(edgefirst_msgs_controller_status_builder_t* b, float v);
+void edgefirst_msgs_controller_status_builder_set_target_bearing(edgefirst_msgs_controller_status_builder_t* b, float v);
+
+/** @brief Set requested (linear x, y, z in m/s; angular x, y, z in rad/s). */
+void edgefirst_msgs_controller_status_builder_set_requested(edgefirst_msgs_controller_status_builder_t* b,
+    double lx, double ly, double lz,
+    double ax, double ay, double az);
+/** @brief Set sent (linear x, y, z in m/s; angular x, y, z in rad/s). */
+void edgefirst_msgs_controller_status_builder_set_sent(edgefirst_msgs_controller_status_builder_t* b,
+    double lx, double ly, double lz,
+    double ax, double ay, double az);
+/** @brief Set measured (linear x, y, z in m/s; angular x, y, z in rad/s). */
+void edgefirst_msgs_controller_status_builder_set_measured(edgefirst_msgs_controller_status_builder_t* b,
+    double lx, double ly, double lz,
+    double ax, double ay, double az);
+
+/**
+ * @brief Set the reason.
+ *
+ * BORROWED — @p reason and its label must remain valid until the next call
+ * of this setter, build, encode_into, or free. NULL selects the unset
+ * reason.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL builder).
+ */
+int  edgefirst_msgs_controller_status_builder_set_reason(edgefirst_msgs_controller_status_builder_t* b, const edgefirst_msgs_reason_elem_t* reason);
+
+/**
+ * @brief Build a ControllerStatus CDR message into a heap allocation.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args or an
+ *         invalid reason label, EBADMSG for encoding error). Release with
+ *         edgefirst_schemas_bytes_free().
+ */
+int  edgefirst_msgs_controller_status_builder_build(edgefirst_msgs_controller_status_builder_t* b, uint8_t** out_bytes, size_t* out_len);
+
+/**
+ * @brief Encode a ControllerStatus CDR message into a caller-supplied buffer.
+ * @return 0 on success, -1 on error (errno: EINVAL for NULL args or an
+ *         invalid reason label, ENOBUFS for buffer too small, EBADMSG for
+ *         encoding error).
+ */
+int  edgefirst_msgs_controller_status_builder_encode_into(edgefirst_msgs_controller_status_builder_t* b, uint8_t* buf, size_t cap, size_t* out_len);
 
 /* ============================================================================
  * foxglove_msgs - CompressedVideo (builder, 3.2.0+)
@@ -6145,6 +8308,10 @@ int32_t edgefirst_msgs_costmap_status_set_source_mode(uint8_t* buf, size_t len, 
 int32_t edgefirst_msgs_costmap_status_set_lidar_health(uint8_t* buf, size_t len, uint8_t v);
 int32_t edgefirst_msgs_costmap_status_set_camera_health(uint8_t* buf, size_t len, uint8_t v);
 int32_t edgefirst_msgs_costmap_status_set_imu_health(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_costmap_status_set_map_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+int32_t edgefirst_msgs_costmap_status_set_last_change_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+int32_t edgefirst_msgs_costmap_status_set_blind_range(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_costmap_status_set_tracks(uint8_t* buf, size_t len, uint32_t v);
 /** @} */
 
 /* ---- edgefirst_msgs - PlannerStatus ---- */
@@ -6171,6 +8338,255 @@ int32_t edgefirst_msgs_planner_status_set_speed_limit(uint8_t* buf, size_t len, 
 int32_t edgefirst_msgs_planner_status_set_time_to_collision(uint8_t* buf, size_t len, float v);
 int32_t edgefirst_msgs_planner_status_set_state(uint8_t* buf, size_t len, uint8_t v);
 int32_t edgefirst_msgs_planner_status_set_speed_limit_term(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_planner_status_set_changes(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_planner_status_set_reroutes(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_planner_status_set_holds(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_planner_status_set_length(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_planner_status_set_cost(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_planner_status_set_last_change_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+int32_t edgefirst_msgs_planner_status_set_suggested_goal(uint8_t* buf, size_t len, double x, double y, double z);
+/** @} */
+
+/* ---- edgefirst_msgs - Reason ---- */
+
+/**
+ * @name Reason in-place setters
+ *
+ * Each setter re-parses the buffer to locate the field offset, then writes
+ * the value directly.
+ *
+ * @p buf is the CDR buffer to mutate; @p len is its length in bytes (must
+ * match the encoded CDR length). Each returns 0 on success, -1 on error
+ * (errno: EINVAL for NULL buf, EBADMSG if buf is not a valid encoded
+ * Reason). @p buf holds a standalone Reason message.
+ * @{
+ */
+int32_t edgefirst_msgs_reason_set_code(uint8_t* buf, size_t len, uint16_t v);
+int32_t edgefirst_msgs_reason_set_subject(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_reason_set_motion(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_reason_set_side(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_reason_set_subject_id(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_reason_set_position(uint8_t* buf, size_t len, double x, double y, double z);
+int32_t edgefirst_msgs_reason_set_distance(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_reason_set_along(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_reason_set_time_in(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_reason_set_time_out(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_reason_set_eta(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_reason_set_value(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_reason_set_limit(uint8_t* buf, size_t len, float v);
+/** @} */
+
+/* ---- edgefirst_msgs - Target ---- */
+
+/**
+ * @name Target in-place setters
+ *
+ * Each setter re-parses the buffer to locate the field offset, then writes
+ * the value directly.
+ *
+ * @p buf is the CDR buffer to mutate; @p len is its length in bytes (must
+ * match the encoded CDR length). Each returns 0 on success, -1 on error
+ * (errno: EINVAL for NULL buf, EBADMSG if buf is not a valid encoded
+ * Target). @p buf holds a standalone Target message. The covariance setter
+ * reads 4 floats from @p cov and also fails with EINVAL when it is NULL.
+ * @{
+ */
+int32_t edgefirst_msgs_target_set_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+int32_t edgefirst_msgs_target_set_id(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_target_set_state(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_target_set_sources(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_target_set_confidence(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_target_set_track_id(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_target_set_position(uint8_t* buf, size_t len, double x, double y, double z);
+int32_t edgefirst_msgs_target_set_velocity(uint8_t* buf, size_t len, double x, double y, double z);
+int32_t edgefirst_msgs_target_set_position_covariance(uint8_t* buf, size_t len, const float* cov);
+int32_t edgefirst_msgs_target_set_radius(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_target_set_standoff(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_target_set_unseen(uint8_t* buf, size_t len, float v);
+/** @} */
+
+/* ---- edgefirst_msgs - ObstacleTrack ---- */
+
+/**
+ * @name ObstacleTrack in-place setters
+ *
+ * Each setter re-parses the buffer to locate the field offset, then writes
+ * the value directly.
+ *
+ * @p buf is the CDR buffer to mutate; @p len is its length in bytes (must
+ * match the encoded CDR length). Each returns 0 on success, -1 on error
+ * (errno: EINVAL for NULL buf, EBADMSG if buf is not a valid encoded
+ * ObstacleTrack). @p buf holds a standalone ObstacleTrack message. The covariance setters
+ * read 4 floats from @p cov and also fail with EINVAL when it is NULL.
+ * @{
+ */
+int32_t edgefirst_msgs_obstacle_track_set_id(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_obstacle_track_set_camera_track_id(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_obstacle_track_set_state(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_obstacle_track_set_sources(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_obstacle_track_set_dynamic(uint8_t* buf, size_t len, bool v);
+int32_t edgefirst_msgs_obstacle_track_set_confidence(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_obstacle_track_set_position(uint8_t* buf, size_t len, double x, double y, double z);
+int32_t edgefirst_msgs_obstacle_track_set_velocity(uint8_t* buf, size_t len, double x, double y, double z);
+int32_t edgefirst_msgs_obstacle_track_set_position_covariance(uint8_t* buf, size_t len, const float* cov);
+int32_t edgefirst_msgs_obstacle_track_set_velocity_covariance(uint8_t* buf, size_t len, const float* cov);
+int32_t edgefirst_msgs_obstacle_track_set_radius(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_obstacle_track_set_expected_radius(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_obstacle_track_set_length(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_obstacle_track_set_width(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_obstacle_track_set_heading(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_obstacle_track_set_height(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_obstacle_track_set_points(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_obstacle_track_set_age(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_obstacle_track_set_unseen(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_obstacle_track_set_prediction_step(uint8_t* buf, size_t len, float v);
+/** @} */
+
+/* ---- edgefirst_msgs - ObstacleTrackArray ---- */
+
+/**
+ * @name ObstacleTrackArray in-place setters
+ *
+ * Each setter re-parses the buffer to locate the field offset, then writes
+ * the value directly.
+ *
+ * @p buf is the CDR buffer to mutate; @p len is its length in bytes (must
+ * match the encoded CDR length). Each returns 0 on success, -1 on error
+ * (errno: EINVAL for NULL buf, EBADMSG if buf is not a valid encoded
+ * ObstacleTrackArray).
+ * @{
+ */
+int32_t edgefirst_msgs_obstacle_track_array_set_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+/** @} */
+
+/* ---- edgefirst_msgs - Passage ---- */
+
+/**
+ * @name Passage in-place setters
+ *
+ * Each setter re-parses the buffer to locate the field offset, then writes
+ * the value directly.
+ *
+ * @p buf is the CDR buffer to mutate; @p len is its length in bytes (must
+ * match the encoded CDR length). Each returns 0 on success, -1 on error
+ * (errno: EINVAL for NULL buf, EBADMSG if buf is not a valid encoded
+ * Passage). @p buf holds a standalone Passage message.
+ * @{
+ */
+int32_t edgefirst_msgs_passage_set_id(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_passage_set_kind(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_passage_set_state(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_passage_set_sources(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_passage_set_opens(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_passage_set_confidence(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_passage_set_start(uint8_t* buf, size_t len, double x, double y, double z);
+int32_t edgefirst_msgs_passage_set_end(uint8_t* buf, size_t len, double x, double y, double z);
+int32_t edgefirst_msgs_passage_set_clear_width(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_passage_set_swing(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_passage_set_angle(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_passage_set_unseen(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_passage_set_since_change(uint8_t* buf, size_t len, float v);
+/** @} */
+
+/* ---- edgefirst_msgs - PassageArray ---- */
+
+/**
+ * @name PassageArray in-place setters
+ *
+ * Each setter re-parses the buffer to locate the field offset, then writes
+ * the value directly.
+ *
+ * @p buf is the CDR buffer to mutate; @p len is its length in bytes (must
+ * match the encoded CDR length). Each returns 0 on success, -1 on error
+ * (errno: EINVAL for NULL buf, EBADMSG if buf is not a valid encoded
+ * PassageArray).
+ * @{
+ */
+int32_t edgefirst_msgs_passage_array_set_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+/** @} */
+
+/* ---- edgefirst_msgs - SurfaceGrid ---- */
+
+/**
+ * @name SurfaceGrid in-place setters
+ *
+ * Each setter re-parses the buffer to locate the field offset, then writes
+ * the value directly.
+ *
+ * @p buf is the CDR buffer to mutate; @p len is its length in bytes (must
+ * match the encoded CDR length). Each returns 0 on success, -1 on error
+ * (errno: EINVAL for NULL buf, EBADMSG if buf is not a valid encoded
+ * SurfaceGrid).
+ * @{
+ */
+int32_t edgefirst_msgs_surface_grid_set_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+/** @} */
+
+/* ---- edgefirst_msgs - LidarInfo ---- */
+
+/**
+ * @name LidarInfo in-place setters
+ *
+ * Each setter re-parses the buffer to locate the field offset, then writes
+ * the value directly.
+ *
+ * @p buf is the CDR buffer to mutate; @p len is its length in bytes (must
+ * match the encoded CDR length). Each returns 0 on success, -1 on error
+ * (errno: EINVAL for NULL buf, EBADMSG if buf is not a valid encoded
+ * LidarInfo).
+ * @{
+ */
+int32_t edgefirst_msgs_lidar_info_set_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+int32_t edgefirst_msgs_lidar_info_set_time_sync(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_lidar_info_set_scan_rate(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_lidar_info_set_scan_duration(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_lidar_info_set_points(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_lidar_info_set_columns(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_lidar_info_set_rows(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_lidar_info_set_returns(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_lidar_info_set_range_min(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_lidar_info_set_range_max(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_lidar_info_set_azimuth_min(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_lidar_info_set_azimuth_max(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_lidar_info_set_elevation_min(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_lidar_info_set_elevation_max(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_lidar_info_set_azimuth_step(uint8_t* buf, size_t len, float v);
+/** @} */
+
+/* ---- edgefirst_msgs - ControllerStatus ---- */
+
+/**
+ * @name ControllerStatus in-place setters
+ *
+ * Each setter re-parses the buffer to locate the field offset, then writes
+ * the value directly.
+ *
+ * @p buf is the CDR buffer to mutate; @p len is its length in bytes (must
+ * match the encoded CDR length). Each returns 0 on success, -1 on error
+ * (errno: EINVAL for NULL buf, EBADMSG if buf is not a valid encoded
+ * ControllerStatus).
+ * @{
+ */
+int32_t edgefirst_msgs_controller_status_set_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+int32_t edgefirst_msgs_controller_status_set_reset_stamp(uint8_t* buf, size_t len, int32_t sec, uint32_t nsec);
+int32_t edgefirst_msgs_controller_status_set_stops(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_controller_status_set_slowdowns(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_controller_status_set_waits(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_controller_status_set_blocks(uint8_t* buf, size_t len, uint32_t v);
+int32_t edgefirst_msgs_controller_status_set_mode(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_controller_status_set_state(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_controller_status_set_owner(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_controller_status_set_robot_mode(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_controller_status_set_verdict(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_controller_status_set_speed_cap_term(uint8_t* buf, size_t len, uint8_t v);
+int32_t edgefirst_msgs_controller_status_set_speed_cap(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_controller_status_set_free_distance(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_controller_status_set_cross_track_error(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_controller_status_set_goal_distance(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_controller_status_set_target_bearing(uint8_t* buf, size_t len, float v);
+int32_t edgefirst_msgs_controller_status_set_requested(uint8_t* buf, size_t len, double lx, double ly, double lz, double ax, double ay, double az);
+int32_t edgefirst_msgs_controller_status_set_sent(uint8_t* buf, size_t len, double lx, double ly, double lz, double ax, double ay, double az);
+int32_t edgefirst_msgs_controller_status_set_measured(uint8_t* buf, size_t len, double lx, double ly, double lz, double ax, double ay, double az);
 /** @} */
 
 /* ---- foxglove_msgs - FoxgloveCompressedVideo ---- */
