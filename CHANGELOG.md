@@ -28,7 +28,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - The CDR layout of `edgefirst_msgs/PlannerStatus` changed: `changes`, `reroutes` and `holds` follow `inputs_skipped`, `state` follows them, `length` and `cost` precede `known_free_length`, `speed_limit_term` sits between `speed_limit` and `time_to_collision`, and the reasons, `last_change_stamp`, `advisories`, `suggested_goal` and `target` end the message. 4.2.0 cannot read the new layout: it decodes wrong values from it without an error. This release rejects 4.2.0 messages as truncated.
 - The CDR layout of `edgefirst_msgs/CostmapStatus` changed: the new fields follow `imu_health`, so the message is longer and of variable size. This release rejects 4.2.0 messages as truncated. 4.2.0 reads the fields it knows from the new layout and none of the new ones.
-- The `PlannerStatus.msg` and `CostmapStatus.msg` definitions changed, so recorded MCAP schemas and ROS 2 type hashes for both types differ from 4.2.0.
+- The `PlannerStatus.msg` and `CostmapStatus.msg` definitions changed, so recorded MCAP schemas and ROS 2 type hashes for both types differ from 4.2.0. A consumer that bundles copies of the definitions, such as a recorder, has to take both new definitions, with the `Reason.msg` and `Target.msg` they depend on, before it records messages in the new layout.
 - The Python constructors of `CostmapStatus` and `PlannerStatus` take the new fields as keyword arguments after the existing ones.
 - `PlannerStatus.STATE_GOAL_BLOCKED` now means that the goal cannot be reached now and stays set.
 
