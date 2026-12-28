@@ -166,6 +166,11 @@ fn reason_constants_keep_their_numbers() {
             ("CODE_TURN_LIMITED", reason::CODE_TURN_LIMITED.into(), 94),
             ("CODE_HOLDING", reason::CODE_HOLDING.into(), 95),
             ("CODE_AT_PASSAGE", reason::CODE_AT_PASSAGE.into(), 96),
+            (
+                "CODE_MANUAL_OVERRIDE",
+                reason::CODE_MANUAL_OVERRIDE.into(),
+                97,
+            ),
             ("CODE_MAP_STARTED", reason::CODE_MAP_STARTED.into(), 100),
             ("CODE_POSES_STARTED", reason::CODE_POSES_STARTED.into(), 101),
             ("CODE_POSES_LOST", reason::CODE_POSES_LOST.into(), 102),

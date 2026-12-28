@@ -5358,6 +5358,8 @@ impl PyReason {
     #[classattr]
     const CODE_AT_PASSAGE: u16 = reason::CODE_AT_PASSAGE;
     #[classattr]
+    const CODE_MANUAL_OVERRIDE: u16 = reason::CODE_MANUAL_OVERRIDE;
+    #[classattr]
     const CODE_MAP_STARTED: u16 = reason::CODE_MAP_STARTED;
     #[classattr]
     const CODE_POSES_STARTED: u16 = reason::CODE_POSES_STARTED;

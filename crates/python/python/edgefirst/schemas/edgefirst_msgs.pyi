@@ -666,6 +666,7 @@ class Reason:
     CODE_TURN_LIMITED: ClassVar[int]
     CODE_HOLDING: ClassVar[int]
     CODE_AT_PASSAGE: ClassVar[int]
+    CODE_MANUAL_OVERRIDE: ClassVar[int]
     CODE_MAP_STARTED: ClassVar[int]
     CODE_POSES_STARTED: ClassVar[int]
     CODE_POSES_LOST: ClassVar[int]
