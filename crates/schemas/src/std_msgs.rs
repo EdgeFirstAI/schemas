@@ -3,7 +3,9 @@
 
 //! ROS 2 `std_msgs` message types.
 //!
+//! - `Bool` — CdrFixed, 1 byte
 //! - `ColorRGBA` — CdrFixed, 16 bytes (4 × f32)
+//! - `UInt8` — CdrFixed, 1 byte
 //! - `Header` — buffer-backed, contains stamp + frame_id
 
 use crate::builtin_interfaces::Time;
@@ -40,6 +42,49 @@ impl CdrFixed for ColorRGBA {
         sizer.size_f32();
         sizer.size_f32();
         sizer.size_f32();
+    }
+}
+
+/// `std_msgs/msg/Bool`. A byte other than 0 or 1 is rejected on decode
+/// with [`CdrError::InvalidBool`].
+#[derive(PartialEq, Clone, Copy, Debug)]
+pub struct Bool {
+    pub data: bool,
+}
+
+impl CdrFixed for Bool {
+    const CDR_SIZE: usize = 1;
+    fn read_cdr(cursor: &mut CdrCursor<'_>) -> Result<Self, CdrError> {
+        Ok(Bool {
+            data: cursor.read_bool()?,
+        })
+    }
+    fn write_cdr(&self, writer: &mut CdrWriter<'_>) {
+        writer.write_bool(self.data);
+    }
+    fn size_cdr(sizer: &mut CdrSizer) {
+        sizer.size_bool();
+    }
+}
+
+/// `std_msgs/msg/UInt8`.
+#[derive(PartialEq, Clone, Copy, Debug)]
+pub struct UInt8 {
+    pub data: u8,
+}
+
+impl CdrFixed for UInt8 {
+    const CDR_SIZE: usize = 1;
+    fn read_cdr(cursor: &mut CdrCursor<'_>) -> Result<Self, CdrError> {
+        Ok(UInt8 {
+            data: cursor.read_u8()?,
+        })
+    }
+    fn write_cdr(&self, writer: &mut CdrWriter<'_>) {
+        writer.write_u8(self.data);
+    }
+    fn size_cdr(sizer: &mut CdrSizer) {
+        sizer.size_u8();
     }
 }
 
@@ -215,12 +260,17 @@ impl<B: AsRef<[u8]> + AsMut<[u8]>> Header<B> {
 
 /// Check if a type name is supported by this module.
 pub fn is_type_supported(type_name: &str) -> bool {
-    matches!(type_name, "Header" | "ColorRGBA")
+    matches!(type_name, "Header" | "ColorRGBA" | "Bool" | "UInt8")
 }
 
 /// List all type schema names in this module.
 pub fn list_types() -> &'static [&'static str] {
-    &["std_msgs/msg/Header", "std_msgs/msg/ColorRGBA"]
+    &[
+        "std_msgs/msg/Header",
+        "std_msgs/msg/ColorRGBA",
+        "std_msgs/msg/Bool",
+        "std_msgs/msg/UInt8",
+    ]
 }
 
 // SchemaType implementations
@@ -228,6 +278,14 @@ use crate::schema_registry::SchemaType;
 
 impl SchemaType for ColorRGBA {
     const SCHEMA_NAME: &'static str = "std_msgs/msg/ColorRGBA";
+}
+
+impl SchemaType for Bool {
+    const SCHEMA_NAME: &str = "std_msgs/msg/Bool";
+}
+
+impl SchemaType for UInt8 {
+    const SCHEMA_NAME: &str = "std_msgs/msg/UInt8";
 }
 
 #[cfg(test)]
@@ -300,5 +358,56 @@ mod tests {
             let decoded: ColorRGBA = decode_fixed(&bytes).unwrap();
             assert_eq!(color, decoded, "failed for case: {}", name);
         }
+    }
+
+    #[test]
+    fn bool_roundtrip() {
+        for data in [false, true] {
+            let bytes = encode_fixed(&Bool { data }).unwrap();
+            assert_eq!(bytes.len(), CDR_HEADER_SIZE + Bool::CDR_SIZE);
+            assert_eq!(bytes[CDR_HEADER_SIZE], u8::from(data));
+            assert_eq!(decode_fixed::<Bool>(&bytes).unwrap(), Bool { data });
+        }
+    }
+
+    #[test]
+    fn bool_rejects_a_byte_that_is_not_a_bool() {
+        let mut bytes = encode_fixed(&Bool { data: true }).unwrap();
+        for byte in 2..=u8::MAX {
+            bytes[CDR_HEADER_SIZE] = byte;
+            assert!(matches!(
+                decode_fixed::<Bool>(&bytes),
+                Err(CdrError::InvalidBool(v)) if v == byte
+            ));
+        }
+    }
+
+    #[test]
+    fn uint8_roundtrip() {
+        for data in [0, 1, 127, 128, u8::MAX] {
+            let bytes = encode_fixed(&UInt8 { data }).unwrap();
+            assert_eq!(bytes.len(), CDR_HEADER_SIZE + UInt8::CDR_SIZE);
+            assert_eq!(bytes[CDR_HEADER_SIZE], data);
+            assert_eq!(decode_fixed::<UInt8>(&bytes).unwrap(), UInt8 { data });
+        }
+    }
+
+    #[test]
+    fn fixed_types_reject_a_buffer_without_data() {
+        let header = &encode_fixed(&UInt8 { data: 1 }).unwrap()[..CDR_HEADER_SIZE];
+        assert!(decode_fixed::<Bool>(header).is_err());
+        assert!(decode_fixed::<UInt8>(header).is_err());
+    }
+
+    #[test]
+    fn fixed_types_are_registered() {
+        for name in ["Bool", "ColorRGBA", "Header", "UInt8"] {
+            assert!(is_type_supported(name), "{name}");
+            let schema = format!("std_msgs/msg/{name}");
+            assert!(list_types().contains(&schema.as_str()), "{schema}");
+            assert!(crate::schema_registry::is_supported(&schema), "{schema}");
+        }
+        assert_eq!(Bool::SCHEMA_NAME, "std_msgs/msg/Bool");
+        assert_eq!(UInt8::SCHEMA_NAME, "std_msgs/msg/UInt8");
     }
 }

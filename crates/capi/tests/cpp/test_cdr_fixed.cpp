@@ -2,6 +2,10 @@
 #include "catch.hpp"
 #include <edgefirst/schemas.hpp>
 
+#include <cstdio>
+#include <string>
+#include <vector>
+
 namespace ef = edgefirst::schemas;
 using ef::builtin_interfaces::Time;
 using ef::builtin_interfaces::Duration;
@@ -47,6 +51,8 @@ using ef::geometry_msgs::PoseArrayView;
 using ef::geometry_msgs::PoseArrayBuilder;
 using ef::geometry_msgs::TransformStampedView;
 using ef::geometry_msgs::TransformStampedBuilder;
+using ef::std_msgs::Bool;
+using ef::std_msgs::UInt8;
 using ef::std_msgs::Header;
 using ef::std_msgs::HeaderView;
 using ef::std_msgs::HeaderBuilder;
@@ -177,6 +183,122 @@ TEST_CASE("Time decode error", "[cdr_fixed][time]") {
     ef::span<const std::uint8_t> empty{};
     auto result = Time::decode(empty);
     REQUIRE_FALSE(result.has_value());
+}
+
+// ---------------------------------------------------------------------------
+// Bool
+// ---------------------------------------------------------------------------
+
+static std::vector<std::uint8_t> read_fixture(const std::string& relpath) {
+    std::vector<std::uint8_t> buf(64);
+    std::FILE* f = std::fopen(relpath.c_str(), "rb");
+    REQUIRE(f != nullptr);
+    buf.resize(std::fread(buf.data(), 1, buf.size(), f));
+    std::fclose(f);
+    return buf;
+}
+
+TEST_CASE("Bool decodes and reproduces golden fixture", "[cdr_fixed][bool]") {
+    const auto golden = read_fixture("testdata/cdr/std_msgs/Bool.cdr");
+    REQUIRE(golden.size() == 5);
+    auto decoded = Bool::decode(ef::span<const std::uint8_t>{golden.data(), golden.size()});
+    REQUIRE(decoded.has_value());
+    CHECK(decoded->data == true);
+
+    auto sz = decoded->encoded_size();
+    REQUIRE(sz.has_value());
+    REQUIRE(*sz == golden.size());
+    std::vector<std::uint8_t> buf(golden.size());
+    auto written = decoded->encode(ef::span<std::uint8_t>{buf.data(), buf.size()});
+    REQUIRE(written.has_value());
+    CHECK(*written == golden.size());
+    CHECK(buf == golden);
+}
+
+TEST_CASE("Bool roundtrip", "[cdr_fixed][bool]") {
+    CHECK(Bool{}.data == false);
+    for (bool v : {false, true}) {
+        std::uint8_t buf[16]{};
+        auto written = Bool{v}.encode(ef::span<std::uint8_t>{buf, sizeof(buf)});
+        REQUIRE(written.has_value());
+        REQUIRE(*written == 5);
+        auto decoded = Bool::decode(ef::span<const std::uint8_t>{buf, *written});
+        REQUIRE(decoded.has_value());
+        CHECK(decoded->data == v);
+    }
+}
+
+TEST_CASE("Bool decode rejects a byte other than 0 or 1", "[cdr_fixed][bool]") {
+    auto bytes = read_fixture("testdata/cdr/std_msgs/Bool.cdr");
+    REQUIRE(bytes.size() == 5);
+    for (std::uint8_t v : {std::uint8_t{2}, std::uint8_t{0xFF}}) {
+        bytes.back() = v;
+        auto decoded = Bool::decode(ef::span<const std::uint8_t>{bytes.data(), bytes.size()});
+        REQUIRE_FALSE(decoded.has_value());
+        CHECK(decoded.error().code == EBADMSG);
+    }
+}
+
+TEST_CASE("Bool buffer too small", "[cdr_fixed][bool]") {
+    std::uint8_t buf[4]{};
+    auto result = Bool{true}.encode(ef::span<std::uint8_t>{buf, sizeof(buf)});
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().code == ENOBUFS);
+}
+
+TEST_CASE("Bool decode error", "[cdr_fixed][bool]") {
+    const auto golden = read_fixture("testdata/cdr/std_msgs/Bool.cdr");
+    auto result = Bool::decode(ef::span<const std::uint8_t>{golden.data(), golden.size() - 1});
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().code == EBADMSG);
+}
+
+// ---------------------------------------------------------------------------
+// UInt8
+// ---------------------------------------------------------------------------
+
+TEST_CASE("UInt8 decodes and reproduces golden fixture", "[cdr_fixed][uint8]") {
+    const auto golden = read_fixture("testdata/cdr/std_msgs/UInt8.cdr");
+    REQUIRE(golden.size() == 5);
+    auto decoded = UInt8::decode(ef::span<const std::uint8_t>{golden.data(), golden.size()});
+    REQUIRE(decoded.has_value());
+    CHECK(decoded->data == 200);
+
+    auto sz = decoded->encoded_size();
+    REQUIRE(sz.has_value());
+    REQUIRE(*sz == golden.size());
+    std::vector<std::uint8_t> buf(golden.size());
+    auto written = decoded->encode(ef::span<std::uint8_t>{buf.data(), buf.size()});
+    REQUIRE(written.has_value());
+    CHECK(*written == golden.size());
+    CHECK(buf == golden);
+}
+
+TEST_CASE("UInt8 roundtrip", "[cdr_fixed][uint8]") {
+    CHECK(UInt8{}.data == 0);
+    for (std::uint8_t v : {std::uint8_t{0}, std::uint8_t{1}, std::uint8_t{2}, std::uint8_t{255}}) {
+        std::uint8_t buf[16]{};
+        auto written = UInt8{v}.encode(ef::span<std::uint8_t>{buf, sizeof(buf)});
+        REQUIRE(written.has_value());
+        REQUIRE(*written == 5);
+        auto decoded = UInt8::decode(ef::span<const std::uint8_t>{buf, *written});
+        REQUIRE(decoded.has_value());
+        CHECK(decoded->data == v);
+    }
+}
+
+TEST_CASE("UInt8 buffer too small", "[cdr_fixed][uint8]") {
+    std::uint8_t buf[4]{};
+    auto result = UInt8{200}.encode(ef::span<std::uint8_t>{buf, sizeof(buf)});
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().code == ENOBUFS);
+}
+
+TEST_CASE("UInt8 decode error", "[cdr_fixed][uint8]") {
+    const auto golden = read_fixture("testdata/cdr/std_msgs/UInt8.cdr");
+    auto result = UInt8::decode(ef::span<const std::uint8_t>{golden.data(), golden.size() - 1});
+    REQUIRE_FALSE(result.has_value());
+    CHECK(result.error().code == EBADMSG);
 }
 
 // ---------------------------------------------------------------------------

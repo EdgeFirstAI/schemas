@@ -36,7 +36,7 @@ pub mod geometry_msgs;
 pub mod nav_msgs;
 /// ROS 2 sensor message types.
 pub mod sensor_msgs;
-/// ROS 2 standard message types (Header, ColorRGBA).
+/// ROS 2 standard message types (Header, ColorRGBA, Bool, UInt8).
 pub mod std_msgs;
 
 /// MAVLink/MAVROS message types.

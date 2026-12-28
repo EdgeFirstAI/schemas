@@ -95,7 +95,7 @@ This is **NOT** included:
 ```
 EdgeFirst Perception Schemas
 ├── ROS2 Common Interfaces (standard)
-│   ├── std_msgs (Header, String, primitives)
+│   ├── std_msgs (Header, ColorRGBA, Bool, UInt8)
 │   ├── geometry_msgs (Pose, Transform, Twist, etc.)
 │   ├── sensor_msgs (PointCloud2, Image, CameraInfo, Imu, etc.)
 │   ├── nav_msgs (MapMetaData, GridCells, OccupancyGrid, Odometry, Path)
@@ -209,7 +209,16 @@ edgefirst_msgs/msg/
 ├── Date.msg
 ├── LocalTime.msg
 ├── CostmapStatus.msg      # experimental
-└── PlannerStatus.msg      # experimental
+├── PlannerStatus.msg      # experimental
+├── ControllerStatus.msg   # experimental
+├── Reason.msg             # experimental
+├── Target.msg             # experimental
+├── ObstacleTrack.msg      # experimental
+├── ObstacleTrackArray.msg # experimental
+├── Passage.msg            # experimental
+├── PassageArray.msg       # experimental
+├── SurfaceGrid.msg        # experimental
+└── LidarInfo.msg          # experimental
 ```
 
 ---

@@ -52,6 +52,7 @@ jobs:
             ros-${{ matrix.ros_distro }}-rosidl-default-runtime \
             ros-${{ matrix.ros_distro }}-std-msgs \
             ros-${{ matrix.ros_distro }}-geometry-msgs \
+            ros-${{ matrix.ros_distro }}-nav-msgs \
             fakeroot \
             debhelper \
             devscripts

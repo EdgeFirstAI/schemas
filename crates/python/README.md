@@ -98,7 +98,7 @@ img2 = Image.deserialize(buf)            buf = img.to_bytes()
 | `Foo.deserialize(buf)` | `Foo.from_cdr(buf)` |
 | `msg.data` returning `bytes` | `msg.data` returning `BorrowedBuf` (zero-copy view); use `.tobytes()` for the old shape |
 | `from_schema()`, `decode_pcd()`, `colormap()`, registry helpers | **removed** — the legacy module survives only at `benches/python/legacy/` for benchmark parity |
-| `std_msgs.{String, Int32, Float64, …}` primitive wrappers | **removed** — these were pycdr2-generated single-value wrappers; pass raw Python values instead |
+| `std_msgs.{String, Int32, Float64, …}` primitive wrappers | **removed** — these were pycdr2-generated single-value wrappers; pass raw Python values instead. `std_msgs.Bool` and `std_msgs.UInt8` are message classes with a `data` property |
 | Mutable dataclass-style instances | Frozen pyclasses; rebuild instead of mutate |
 
 ### What stays the same
