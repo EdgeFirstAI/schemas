@@ -501,7 +501,7 @@ def _assert_empty_header(msg):
 @pytest.mark.parametrize(
     "cls,count",
     [
-        (Reason, 83),
+        (Reason, 84),
         (Target, 10),
         (CostmapStatus, 18),
         (PlannerStatus, 18),
@@ -639,6 +639,7 @@ class TestReason:
         assert Reason.CODE_TURN_LIMITED == 94
         assert Reason.CODE_HOLDING == 95
         assert Reason.CODE_AT_PASSAGE == 96
+        assert Reason.CODE_MANUAL_OVERRIDE == 97
         assert Reason.CODE_POSES_RESTARTED == 103
         assert Reason.SUBJECT_NONE == 0
         assert Reason.SUBJECT_SENSOR == 7

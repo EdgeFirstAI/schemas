@@ -7280,6 +7280,7 @@ struct ReasonConstants {
     static constexpr std::uint16_t CODE_TURN_LIMITED        = 94;
     static constexpr std::uint16_t CODE_HOLDING             = 95;
     static constexpr std::uint16_t CODE_AT_PASSAGE          = 96;
+    static constexpr std::uint16_t CODE_MANUAL_OVERRIDE     = 97;
     static constexpr std::uint16_t CODE_MAP_STARTED         = 100;
     static constexpr std::uint16_t CODE_POSES_STARTED       = 101;
     static constexpr std::uint16_t CODE_POSES_LOST          = 102;

@@ -151,6 +151,7 @@ TEST_CASE("ReasonView constants match the schema", "[reason]") {
     STATIC_REQUIRE(ReasonView::CODE_TURN_LIMITED == 94);
     STATIC_REQUIRE(ReasonView::CODE_HOLDING == 95);
     STATIC_REQUIRE(ReasonView::CODE_AT_PASSAGE == 96);
+    STATIC_REQUIRE(ReasonView::CODE_MANUAL_OVERRIDE == 97);
     STATIC_REQUIRE(ReasonView::CODE_MAP_STARTED == 100);
     STATIC_REQUIRE(ReasonView::CODE_POSES_STARTED == 101);
     STATIC_REQUIRE(ReasonView::CODE_POSES_LOST == 102);

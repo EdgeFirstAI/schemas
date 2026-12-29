@@ -3844,6 +3844,9 @@ pub mod reason {
     /// Controller: stopped short of a passage that is not open. `value` is
     /// the time stopped and `limit` the wait limit, in seconds.
     pub const CODE_AT_PASSAGE: u16 = 96;
+    /// Controller: the base is driven from its transmitter while the
+    /// motion controller is in its automatic mode.
+    pub const CODE_MANUAL_OVERRIDE: u16 = 97;
 
     /// Costmap: the service started or was reset.
     pub const CODE_MAP_STARTED: u16 = 100;
