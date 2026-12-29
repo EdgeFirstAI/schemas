@@ -501,11 +501,11 @@ def _assert_empty_header(msg):
 @pytest.mark.parametrize(
     "cls,count",
     [
-        (Reason, 84),
+        (Reason, 85),
         (Target, 10),
         (CostmapStatus, 18),
         (PlannerStatus, 18),
-        (ControllerStatus, 36),
+        (ControllerStatus, 37),
         (ObstacleTrack, 7),
         (Passage, 28),
         (SurfaceGrid, 3),
@@ -640,6 +640,7 @@ class TestReason:
         assert Reason.CODE_HOLDING == 95
         assert Reason.CODE_AT_PASSAGE == 96
         assert Reason.CODE_MANUAL_OVERRIDE == 97
+        assert Reason.CODE_PREVIEW == 98
         assert Reason.CODE_POSES_RESTARTED == 103
         assert Reason.SUBJECT_NONE == 0
         assert Reason.SUBJECT_SENSOR == 7
@@ -1303,6 +1304,7 @@ class TestControllerStatus:
         assert ControllerStatus.MODE_UNKNOWN == 0
         assert ControllerStatus.MODE_WATCH == 1
         assert ControllerStatus.MODE_DRIVE == 2
+        assert ControllerStatus.MODE_PREVIEW == 3
         assert ControllerStatus.STATE_UNKNOWN == 0
         assert ControllerStatus.STATE_IDLE == 1
         assert ControllerStatus.STATE_FOLLOWING == 2

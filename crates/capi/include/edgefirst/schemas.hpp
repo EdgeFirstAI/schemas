@@ -7281,6 +7281,7 @@ struct ReasonConstants {
     static constexpr std::uint16_t CODE_HOLDING             = 95;
     static constexpr std::uint16_t CODE_AT_PASSAGE          = 96;
     static constexpr std::uint16_t CODE_MANUAL_OVERRIDE     = 97;
+    static constexpr std::uint16_t CODE_PREVIEW             = 98;
     static constexpr std::uint16_t CODE_MAP_STARTED         = 100;
     static constexpr std::uint16_t CODE_POSES_STARTED       = 101;
     static constexpr std::uint16_t CODE_POSES_LOST          = 102;
@@ -8499,6 +8500,7 @@ public:
     static constexpr std::uint8_t MODE_UNKNOWN = 0;
     static constexpr std::uint8_t MODE_WATCH   = 1;
     static constexpr std::uint8_t MODE_DRIVE   = 2;
+    static constexpr std::uint8_t MODE_PREVIEW = 3;
 
     // state
     static constexpr std::uint8_t STATE_UNKNOWN    = 0;

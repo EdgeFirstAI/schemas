@@ -171,6 +171,7 @@ fn reason_constants_keep_their_numbers() {
                 reason::CODE_MANUAL_OVERRIDE.into(),
                 97,
             ),
+            ("CODE_PREVIEW", reason::CODE_PREVIEW.into(), 98),
             ("CODE_MAP_STARTED", reason::CODE_MAP_STARTED.into(), 100),
             ("CODE_POSES_STARTED", reason::CODE_POSES_STARTED.into(), 101),
             ("CODE_POSES_LOST", reason::CODE_POSES_LOST.into(), 102),
@@ -337,6 +338,7 @@ fn controller_status_constants_keep_their_numbers() {
             ("MODE_UNKNOWN", controller_status::MODE_UNKNOWN.into(), 0),
             ("MODE_WATCH", controller_status::MODE_WATCH.into(), 1),
             ("MODE_DRIVE", controller_status::MODE_DRIVE.into(), 2),
+            ("MODE_PREVIEW", controller_status::MODE_PREVIEW.into(), 3),
             ("STATE_UNKNOWN", controller_status::STATE_UNKNOWN.into(), 0),
             ("STATE_IDLE", controller_status::STATE_IDLE.into(), 1),
             (

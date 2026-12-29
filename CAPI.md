@@ -1741,7 +1741,7 @@ A handle from `edgefirst_msgs_reason_from_cdr` is freed with `edgefirst_msgs_rea
 | `code` (planner: why the state is not a clear path) | `EDGEFIRST_MSGS_REASON_CODE_PATH_BLOCKED` (20), `_NO_OPENING` (21), `_START_BLOCKED` (22), `_VIEW_OBSTRUCTED` (23), `_UNSEEN_FLOOR` (24), `_NO_GRID` (25), `_GRID_REFUSED` (26), `_COLLISION_PREDICTED` (27), `_PASSAGE_CLOSED` (28) |
 | `code` (planner: why the published path changed) | `EDGEFIRST_MSGS_REASON_CODE_NEW_GOAL` (40), `_REROUTED` (41), `_SHORTER_FOUND` (42), `_OPENED` (43), `_CUT_BACK` (44), `_GOAL_CLEARED` (45), `_FRAME_CHANGED` (46), `_OFF_PATH` (47), `_EXTENDED` (48), `_TARGET_SET` (49), `_TARGET_MOVED` (50), `_PASSAGE_OPENED` (51) |
 | `code` (planner: what may affect the path and has not changed it) | `EDGEFIRST_MSGS_REASON_CODE_WILL_ENTER` (60), `_IN_CORRIDOR` (61), `_WILL_CLEAR` (62), `_HELD` (63), `_SURFACE_COST` (64), `_YIELD` (65), `_TARGET_HIDDEN` (66), `_TARGET_LOST` (67), `_TARGET_SILENT` (68), `_UNSEEN_AHEAD` (69), `_KEEPING_VIEW` (70), `_PASSAGE_AHEAD` (71) |
-| `code` (controller) | `EDGEFIRST_MSGS_REASON_CODE_OBSTACLE_AHEAD` (80), `_TURN_BLOCKED` (81), `_DYNAMIC_MARGIN` (82), `_UNSEEN_DIRECTION` (83), `_DATA_STALE` (84), `_NO_POSE` (85), `_BAD_COMMAND` (86), `_OPERATOR_STOP` (87), `_WAITING` (88), `_NO_PROGRESS` (89), `_ARRIVED` (90), `_NOT_IN_AUTO` (91), `_SPEED_CAPPED` (92), `_YIELDING` (93), `_TURN_LIMITED` (94), `_HOLDING` (95), `_AT_PASSAGE` (96), `_MANUAL_OVERRIDE` (97) |
+| `code` (controller) | `EDGEFIRST_MSGS_REASON_CODE_OBSTACLE_AHEAD` (80), `_TURN_BLOCKED` (81), `_DYNAMIC_MARGIN` (82), `_UNSEEN_DIRECTION` (83), `_DATA_STALE` (84), `_NO_POSE` (85), `_BAD_COMMAND` (86), `_OPERATOR_STOP` (87), `_WAITING` (88), `_NO_PROGRESS` (89), `_ARRIVED` (90), `_NOT_IN_AUTO` (91), `_SPEED_CAPPED` (92), `_YIELDING` (93), `_TURN_LIMITED` (94), `_HOLDING` (95), `_AT_PASSAGE` (96), `_MANUAL_OVERRIDE` (97), `_PREVIEW` (98) |
 | `code` (costmap: why the map began again) | `EDGEFIRST_MSGS_REASON_CODE_MAP_STARTED` (100), `_POSES_STARTED` (101), `_POSES_LOST` (102), `_POSES_RESTARTED` (103) |
 | `subject` | `EDGEFIRST_MSGS_REASON_SUBJECT_NONE` (0), `_OBSTACLE` (1), `_SURFACE` (2), `_VOID` (3), `_UNSEEN` (4), `_HIDDEN` (5), `_GRID_EDGE` (6), `_SENSOR` (7), `_TARGET` (8), `_PASSAGE` (9) |
 | `motion` | `EDGEFIRST_MSGS_REASON_MOTION_UNKNOWN` (0), `_STATIONARY` (1), `_TOWARDS` (2), `_AWAY` (3), `_CROSSING` (4), `_ALONG` (5), `_AGAINST` (6) |
@@ -2205,7 +2205,7 @@ Getters return 0 (or `NULL` for `frame_id` and `reason`) when `view` is `NULL`. 
 
 | Field | Constants |
 |-------|-----------|
-| `mode` | `EDGEFIRST_MSGS_CONTROLLER_STATUS_MODE_UNKNOWN` (0), `_WATCH` (1), `_DRIVE` (2) |
+| `mode` | `EDGEFIRST_MSGS_CONTROLLER_STATUS_MODE_UNKNOWN` (0), `_WATCH` (1), `_DRIVE` (2), `_PREVIEW` (3) |
 | `state` | `EDGEFIRST_MSGS_CONTROLLER_STATUS_STATE_UNKNOWN` (0), `_IDLE` (1), `_FOLLOWING` (2), `_YIELDING` (3), `_BLOCKED` (4), `_ARRIVED` (5), `_PAUSED` (6), `_HOLDING` (7), `_AT_PASSAGE` (8) |
 | `owner` | `EDGEFIRST_MSGS_CONTROLLER_STATUS_OWNER_NONE` (0), `_NAVIGATION` (1), `_FOLLOW` (2), `_TELEOP` (3), `_OPERATOR_STOP` (4) |
 | `robot_mode` | `EDGEFIRST_MSGS_CONTROLLER_STATUS_ROBOT_MODE_UNKNOWN` (0), `_MANUAL` (1), `_AUTO` (2), `_HOLD` (3), `_ESTOP` (4) |

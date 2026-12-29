@@ -39,6 +39,7 @@ uint32 blocks
 uint8 MODE_UNKNOWN = 0
 uint8 MODE_WATCH   = 1  # Watches the command the robot executes and can only stop it
 uint8 MODE_DRIVE   = 2  # Publishes the robot's commands
+uint8 MODE_PREVIEW = 3  # Reads the goal and the path and publishes no commands
 uint8 mode
 
 # Supervisor state.

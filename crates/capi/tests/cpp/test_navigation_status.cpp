@@ -714,6 +714,7 @@ TEST_CASE("ControllerStatusView constants match the schema", "[controller_status
     STATIC_REQUIRE(ControllerStatusView::MODE_UNKNOWN == 0);
     STATIC_REQUIRE(ControllerStatusView::MODE_WATCH == 1);
     STATIC_REQUIRE(ControllerStatusView::MODE_DRIVE == 2);
+    STATIC_REQUIRE(ControllerStatusView::MODE_PREVIEW == 3);
     STATIC_REQUIRE(ControllerStatusView::STATE_UNKNOWN == 0);
     STATIC_REQUIRE(ControllerStatusView::STATE_IDLE == 1);
     STATIC_REQUIRE(ControllerStatusView::STATE_FOLLOWING == 2);

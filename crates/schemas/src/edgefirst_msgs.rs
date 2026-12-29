@@ -3847,6 +3847,9 @@ pub mod reason {
     /// Controller: the base is driven from its transmitter while the
     /// motion controller is in its automatic mode.
     pub const CODE_MANUAL_OVERRIDE: u16 = 97;
+    /// Controller: the goal is not driven to while the service is in
+    /// `MODE_PREVIEW`.
+    pub const CODE_PREVIEW: u16 = 98;
 
     /// Costmap: the service started or was reset.
     pub const CODE_MAP_STARTED: u16 = 100;
@@ -6002,6 +6005,8 @@ pub mod controller_status {
     pub const MODE_WATCH: u8 = 1;
     /// Publishes the robot's commands.
     pub const MODE_DRIVE: u8 = 2;
+    /// Reads the goal and the path and publishes no commands.
+    pub const MODE_PREVIEW: u8 = 3;
 
     pub const STATE_UNKNOWN: u8 = 0;
     /// No goal, or not told to go.
