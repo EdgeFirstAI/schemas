@@ -5360,6 +5360,8 @@ impl PyReason {
     #[classattr]
     const CODE_MANUAL_OVERRIDE: u16 = reason::CODE_MANUAL_OVERRIDE;
     #[classattr]
+    const CODE_PREVIEW: u16 = reason::CODE_PREVIEW;
+    #[classattr]
     const CODE_MAP_STARTED: u16 = reason::CODE_MAP_STARTED;
     #[classattr]
     const CODE_POSES_STARTED: u16 = reason::CODE_POSES_STARTED;
@@ -6333,6 +6335,8 @@ impl PyControllerStatus {
     const MODE_WATCH: u8 = controller_status::MODE_WATCH;
     #[classattr]
     const MODE_DRIVE: u8 = controller_status::MODE_DRIVE;
+    #[classattr]
+    const MODE_PREVIEW: u8 = controller_status::MODE_PREVIEW;
     #[classattr]
     const STATE_UNKNOWN: u8 = controller_status::STATE_UNKNOWN;
     #[classattr]

@@ -90,6 +90,7 @@ uint16 CODE_TURN_LIMITED     = 94  # The turn is limited so the target's positio
 uint16 CODE_HOLDING          = 95  # At the standoff from the target; value = distance to the target, limit = standoff, metres
 uint16 CODE_AT_PASSAGE       = 96  # Stopped short of a passage that is not open; value = time stopped, limit = the wait limit, seconds
 uint16 CODE_MANUAL_OVERRIDE  = 97  # The base is driven from its transmitter while the motion controller is in its automatic mode
+uint16 CODE_PREVIEW          = 98  # The goal is not driven to while the service is in MODE_PREVIEW
 
 # Costmap: why the map began again.
 uint16 CODE_MAP_STARTED     = 100  # The service started or was reset
